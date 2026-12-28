@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="AyuStoryGhostPromptTitle">Включить режим призрака?</string>
+    <string name="AyuStoryGhostPromptMessage">Скрывать просмотры историй, пока открыт просмотрщик. После закрытия вернутся прежние настройки режима призрака.</string>
+    <string name="AyuStoryYes">Да</string>
+    <string name="AyuStoryNo">Нет</string>
+</resources>

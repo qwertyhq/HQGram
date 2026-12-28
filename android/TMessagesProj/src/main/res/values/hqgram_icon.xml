@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- AyuGram: change the default launcher pair here. User-selected aliases remain independent. -->
+    <item type="mipmap" name="hqgram_launcher">@mipmap/hqgram_ic_launcher</item>
+    <item type="mipmap" name="hqgram_launcher_round">@mipmap/hqgram_ic_launcher_round</item>
+    <color name="hqgram_icon_background">#00001B</color>
+</resources>

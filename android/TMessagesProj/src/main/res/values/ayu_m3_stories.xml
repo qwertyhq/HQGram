@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="AyuStoryGhostPromptTitle">Turn on ghost mode?</string>
+    <string name="AyuStoryGhostPromptMessage">Hide your story views until you close the story viewer. Your previous ghost mode settings will then return.</string>
+    <string name="AyuStoryYes">Yes</string>
+    <string name="AyuStoryNo">No</string>
+</resources>

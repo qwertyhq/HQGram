@@ -1,0 +1,31 @@
+HQGram for Android
+
+The combined work is distributed under GNU GPL version 3 (LICENSE).
+Original copyright notices and licenses of included components remain in effect.
+
+Telegram for Android, TelegramMessenger/Telegram-Android
+13.4.6 (7421), 4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7
+Copyright Nikolai Kudashov and Telegram contributors, GPL v2 or later.
+The upstream license is retained in LICENSE.telegram.
+
+AyuGram functionality and tests adapted from Keeperorowner/NagramXF
+9be49a2c8edb6f662ef8ca9e4a28fe7a62bf5dac, GPL v3.
+Credit to the NagramXF, Nagram and AyuGram contributors.
+Monet Light, Monet Dark and Monet Black palettes and their token conventions are
+adapted from the published NagramXF monet_*.attheme assets and MonetHelper at
+the same revision. HQGram adds Telegram 13.4.6 colors and live system palette
+resolution. Original semantic avatar colors are retained.
+AyuGram for Android (ayugram4a), 7013145676d36d82ee13c02a89f72097b7490dcd,
+was consulted for behavior.
+
+Registration date ranges use 144 local observations from NagramXF
+TMessagesProj/src/main/assets/id_date.json at the revision above.
+
+RE2/J 1.8 (com.google.re2j:re2j), derived from Russ Cox's RE2 in Go.
+The Go Authors' license is included in TMessagesProj/src/main/assets/licenses/re2j.txt.
+
+Tablet pane resizing adapts TabletSplitUiHelper.java from exteraGram,
+https://github.com/exteraSquad/exteraGram at b4d852f4. Copyright @exteraGram,
+2022-2026. GPL-3.0-or-later with the additional terms reproduced in
+EXTERAGRAM-ADDITIONAL_TERMS.md. HQGram changes pane bounds, orientation-scoped
+preferences, the touch target and default-width behavior.

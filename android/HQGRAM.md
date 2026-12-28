@@ -1,0 +1,55 @@
+# HQGram 13.4.6 for Android
+
+This arm64 build installs as `com.hqgram.messenger`. Telegram for Android supplies the UI, including the tablet layout and News feed. See [NOTICE](NOTICE) for the source revisions.
+
+## Build on macOS
+
+Clone https://github.com/qwertyhq/HQGram, run `git submodule update --init --recursive android` and work in the `android` folder; `../keys` below is then `HQGram/keys`, which git ignores. The build uses JDK 17, Android SDK 36, Build Tools 36.0.0, CMake 3.22.1 and NDK 27.2.12479018. The two test262 suites are unnecessary. No native prebuild scripts are needed.
+
+Keep the signing keystore at `../keys/hqgram.p12` (alias `hqgram`). Supply its password as `HQGRAM_STORE_PASSWORD` in the ignored root `local.properties`. Keep that file and the signing key private. Set `sdk.dir=/opt/homebrew/share/android-commandlinetools`. Supply both `TELEGRAM_APP_ID` and `TELEGRAM_APP_HASH` there to use your own Telegram API credentials. With either missing the build warns and uses the original upstream pair.
+
+```sh
+export JAVA_HOME="$(brew --prefix openjdk@17)/libexec/openjdk.jdk/Contents/Home"
+export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
+export CMAKE_BUILD_PARALLEL_LEVEL=8
+nice -n 10 ./gradlew -I gradle/hqgram.init.gradle --no-parallel --max-workers=8 \
+  -Pandroid.builder.sdkDownload=false \
+  :TMessagesProj:testDebugUnitTest \
+  :TMessagesProj_App:assembleAfatRelease
+```
+
+The release APK is written to `TMessagesProj_App/build/outputs/apk/afat/release/HQGram.apk`. The HQ artwork for the launcher, splash screen, intro and notifications lives in `TMessagesProj/src/main/res`.
+
+FCM is optional. Only the matching Android client from `../keys/google-services.json` is read. If the file exists but lacks a com.hqgram.messenger client, configuration fails. The build never searches source sets for Firebase configuration. The Google Services plugin is absent. Omit the external file or add `-Payu.disableFcm` to build without FCM. No service-account key belongs in this project.
+
+The init script skips the unused Media3 instrumentation-test CMake target that would otherwise request a second NDK. Telegram builds its own FFmpeg JNI. A shared Ninja job pool limits concurrent native compiles and links to eight.
+
+## Use
+
+In Settings → HQGram, configure ghost mode for the active account. The master switch starts off. Its first four options start on. Read on reply or reaction and delayed sending are opt-in. The chat overflow menu toggles ghost mode, marks a chat read on Telegram and opens saved deletions. Open the message menu for earlier revisions. See [the request audit](GHOST.md) for exceptions.
+
+Deleted messages and revisions are saved by default. Local copies can persist after someone deletes a message. The separate Room database and attachment directory are private to the application, indexed by Telegram user ID, and remain on the device when saving is switched off. Copies can include expiring messages and decoded attachments from the local cache. The archive has no separate encryption layer or automatic expiry. It consumes additional storage. Only data received locally can be preserved. Media that was never downloaded may no longer be available. Deleting messages, clearing history, deleting a chat or leaving it here removes the corresponding local history. Deletions on another device arrive as server updates and are archived like another participant’s deletion when saving is enabled. A failed request follows Telegram’s optimistic local removal, but grants no permission for later updates.
+
+Use Delete permanently on a marked message or selection to erase the local copies and their revisions. The deleted messages viewer also offers Clear for this chat across all topics. HQGram settings show media bytes plus an estimate of the account’s share of the Room database and journals, and offer Clear archive for that account. These actions require confirmation. Telegram’s separate cache and other snapshots can still retain shared media. SQLite may reuse freed pages internally. Uninstalling or clearing app data removes the archive. Future schema changes require a Room migration. Do not enable destructive fallback.
+
+## Service limitations
+
+The personal Firebase project is used for Cloud Messaging. The background connection and notification service default to on until the first token is received, then both stay off across launches. A process frozen by Android with that connection open would get its pushes late. Explicit choices in Notifications are preserved. Without a token or Google Play Services the app relies on its own connection. With the app stopped, force-closed or restricted by Android battery management, incoming messages and calls may not alert until the connection resumes. Firebase-based verification, Google sign-in, Google Maps tiles, official passkeys and Play billing are unavailable. Telegram determines login methods and may require a code in another active client. No new hosts or URLs are hardcoded. Messaging uses Google’s standard FCM and Firebase Installations services. No analytics, synchronization or update service was added.
+
+Message filters, forwarding from protected chats, sponsored message suppression and local display options are in Settings → HQGram. The archive uses official Telegram message cells and media viewers.
+
+## Accounts, updates and archive
+
+Up to 16 independent local accounts are supported. Before moving to a client with fewer slots, sign out of slots 4–15 and select a supported one. The archive uses Room schema 3, which has no downgrade migration.
+
+HQGram settings include daily GitHub release checks and a manual check. Downloads start only on a tap. The installer receives a private cache URI after validation of digest, package, version and signing certificates. The update window shows the common and Android sections of the release notes. The update source is the public qwertyhq/HQGram releases API. There is no Telegram update RPC.
+
+The archive stores lowercase Unicode text and sender IDs for search. The backup format HQB v1 uses the system document picker. Optional encryption uses Tink Streaming AEAD with AES-256-GCM and HKDF, a fresh salt and PBKDF2-HMAC-SHA1 with 650000 iterations for API 23 compatibility. Plain exports expose messages and attachments. Import requires the same Telegram user ID. Incomplete database writes roll back and committed attachment moves resume on startup. Files above 4 GiB, transfers above 64 GiB, more than one million rows or 100000 files are rejected. Archive-initiated downloads default to cached files only.
+
+Filters include a local hidden sender list and optional blocked-user filtering. Appearance includes confirmation for voice, round video, sticker and GIF sends and the profile ID format. See [GHOST.md](GHOST.md) for per-chat rules and story view privacy.
+
+## Notes for contributors
+
+TelegramBuildAppPlugin converts own strings into `assets/localization_*.bin`, and regular `values-ru` resources are not packaged. Keep own strings in `strings.xml` or in files matching `ayu_*.xml`, otherwise the application shows them in English.
+
+The launcher offers eight HQGram icon styles. If a selected alias no longer exists, the default icon returns on `MY_PACKAGE_REPLACED` without opening the application.

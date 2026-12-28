@@ -1,0 +1,16 @@
+#pragma once
+namespace Core {
+inline constexpr char kHQPublicKey[] = R"PEM(
+-----BEGIN PUBLIC KEY-----
+MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAm3z417v0O4ML+I0EpfSd
+D69y8XuCNYRSpNyacMLhLItjNAjsIhRBS5PKermEkTSIq8oAYTkShzReFLJIpJ2o
+TuOz6coJB+GrRtHml7Kol0sd+Z77BxhlrxyK0fY7Jb1tEqBVhhbkc0H2junWI7Lq
+0JeJw715fAdk4KkPKWm4sxzhWEtXNoYbe7E5cBsNLmIeefpiOHEUJlYh056bIWY7
+OjIrzGs0L3R+v6zoYXkDk6tZZTPwsTx7wpu5VzaC8+dfAr7EsiQQTWOj6ZMkoxtj
+aHMsSNf5BnpFtZUhOTLK6c0zNXsYAyWb3aqtAMV3Y+WqB/KNkJM063Cgqq2Louu/
+T6F1lXgixsjeNTbRmjpBxVfYHhL5UkXrXiRYBNqY/zHimkcsleR4UyDceImViiQd
+CxwHpKDReYbfP63COho/+uhW5DXGWhrWQd4nXviBcc/Qn2oATT7/9o3pSXTP309w
+5MAduFMSHSflLHEA7emoIXhU6A8LIcHVPvp55ruqC0HxAgMBAAE=
+-----END PUBLIC KEY-----
+)PEM";
+} // namespace Core

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="AyuShowCallsTab">Show Calls Tab</string>
+    <string name="AyuShowCallsTabInfo">Add Calls beside Chats while keeping the other tabs visible.</string>
+    <string name="AyuCallsTabShown">**Calls** tab is now visible</string>
+    <string name="AyuCallsTabHidden">**Calls** tab is now hidden</string>
+</resources>

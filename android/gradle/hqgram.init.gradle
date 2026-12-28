@@ -1,0 +1,11 @@
+// Media3 declares this native module for its own instrumentation tests only.
+// Skip the unused CMake project so AGP never provisions its default NDK.
+gradle.beforeProject { project ->
+    if (project.rootProject.name == 'androidx.media3' && project.name == 'lib-effect-ndk') {
+        project.pluginManager.withPlugin('com.android.library') {
+            project.androidComponents.finalizeDsl { dsl ->
+                dsl.externalNativeBuild.cmake.path = null
+            }
+        }
+    }
+}

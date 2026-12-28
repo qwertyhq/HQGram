@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="AyuArchiveSection">Archive</string>
+    <string name="AyuAppearanceSection">Appearance and local features</string>
+    <string name="AyuDisplayGhostStatus">Ghost icon in title</string>
+    <string name="AyuDisplayGhostHelp">Show the ghost icon beside the chat list title while ghost mode is on.</string>
+    <string name="AyuSuggestGhostMode">Ask before viewing stories</string>
+    <string name="AyuSuggestGhostHelp">Offer to hide story views until you close the story viewer.</string>
+    <string name="AyuGhostMessages">Read receipts</string>
+    <string name="AyuGhostStoryViews">Story views</string>
+    <string name="AyuGhostOnlineStatus">Online status</string>
+    <string name="AyuGhostTypingStatus">Typing status</string>
+    <string name="AyuGhostLockHelp">Selected options are hidden. Hold an option to lock its current state. The main switch leaves locked options unchanged.</string>
+    <string name="AyuReadOnActionTitle">Read on reply or reaction</string>
+    <string name="AyuReadOnActionHelp">Mark messages as read when you reply or react, even when read receipts are hidden.</string>
+    <string name="AyuGhostSendingHelp">In ghost mode, delayed messages are scheduled about 12 seconds ahead.</string>
+    <string name="AyuForwardHelp">Send messages from chats with restricted saving as your own new messages. Media is downloaded and uploaded again. Messages already sent remain after cancellation. This account’s ghost mode and delayed sending settings apply.</string>
+</resources>

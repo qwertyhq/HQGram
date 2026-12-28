@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<account-authenticator xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accountType="com.hqgram.messenger"
+    android:icon="@mipmap/hqgram_launcher"
+    android:smallIcon="@mipmap/hqgram_launcher"
+    android:label="HQGram"
+    android:accountPreferences="@xml/auth_menu"/>

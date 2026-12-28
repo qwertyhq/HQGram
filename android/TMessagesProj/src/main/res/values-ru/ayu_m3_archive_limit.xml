@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="AyuArchiveLimit">Предел размера</string>
+    <string name="AyuArchiveNoLimit">Без ограничений</string>
+    <string name="AyuArchiveLimit300MB">300 МБ</string>
+    <string name="AyuArchiveLimit1GB">1 ГБ</string>
+    <string name="AyuArchiveLimit2GB">2 ГБ</string>
+    <string name="AyuArchiveLimit5GB">5 ГБ</string>
+    <string name="AyuArchiveLimit16GB">16 ГБ</string>
+    <string name="AyuArchiveSizeOfLimit">%1$s из %2$s</string>
+    <string name="AyuArchiveLimitHelp">Предел учитывает вложения и долю базы архива этого аккаунта. Сначала удаляются самые старые вложения. Текст сообщений, история правок и пометки удаления остаются. Если тексты занимают больше лимита, удаляются только вложения, даже если после этого архив останется больше лимита.</string>
+    <string name="AyuArchiveLimitConfirm">Удалить старые вложения?</string>
+    <string name="AyuArchiveLimitConfirmInfo">Новый предел — %1$s. Освободится около %2$s. Текст сообщений, история правок и пометки удаления сохранятся.</string>
+</resources>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="AyuMonetLight">Monet Светлая</string>
+    <string name="AyuMonetDark">Monet Тёмная</string>
+    <string name="AyuMonetBlack">Monet Чёрная</string>
+</resources>

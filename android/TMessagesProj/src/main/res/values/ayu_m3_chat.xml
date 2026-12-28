@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="AyuM3ChatMenu">HQGram</string>
+    <string name="AyuM3ChatFilters">Filters for this chat</string>
+    <string name="AyuM3ChatReadReceipts">Read receipts</string>
+    <string name="AyuM3ChatTyping">Typing status</string>
+    <string name="AyuM3ChatSaving">Save deleted messages and edits</string>
+    <string name="AyuM3ChatDefault">Default</string>
+    <string name="AyuM3ChatNever">Never</string>
+    <string name="AyuM3ChatAlways">Always</string>
+    <string name="AyuM3ClearChatArchive">Clear this chat’s archive</string>
+    <string name="AyuM3ReadUntil">Read up to here</string>
+</resources>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="AyuArchiveLimit">Size limit</string>
+    <string name="AyuArchiveNoLimit">No limit</string>
+    <string name="AyuArchiveLimit300MB">300 MB</string>
+    <string name="AyuArchiveLimit1GB">1 GB</string>
+    <string name="AyuArchiveLimit2GB">2 GB</string>
+    <string name="AyuArchiveLimit5GB">5 GB</string>
+    <string name="AyuArchiveLimit16GB">16 GB</string>
+    <string name="AyuArchiveSizeOfLimit">%1$s of %2$s</string>
+    <string name="AyuArchiveLimitHelp">The limit includes saved attachments and this account’s share of the archive database. The oldest attachments are removed first. Message text, edit history and deleted marks stay. If text alone exceeds the limit, all attachments are removed and text stays.</string>
+    <string name="AyuArchiveLimitConfirm">Remove old attachments?</string>
+    <string name="AyuArchiveLimitConfirmInfo">The new limit is %1$s. About %2$s will be freed. Message text, edit history and deleted marks will stay.</string>
+</resources>

@@ -1,0 +1,6 @@
+foreach(key IN ITEMS API_ID API_HASH)
+    if ("$ENV{TELEGRAM_${key}}" STREQUAL "")
+        message(FATAL_ERROR "Missing TELEGRAM_${key}")
+    endif()
+    set(TDESKTOP_${key} "$ENV{TELEGRAM_${key}}" CACHE STRING "Local Telegram credential" FORCE)
+endforeach()

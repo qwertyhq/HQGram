@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="AyuIconNight">Ночь</string>
+    <string name="AyuIconSunset">Закат</string>
+    <string name="AyuIconEmerald">Изумруд</string>
+    <string name="AyuIconGold">Золото</string>
+    <string name="AyuIconLight">Светлый</string>
+    <string name="AyuIconNeon">Неон</string>
+    <string name="AyuIconPixel">Пиксели</string>
+</resources>

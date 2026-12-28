@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="AyuChatListTitle">HQGram</string>
+    <string name="AyuEnableGhostMode">Enable ghost mode</string>
+    <string name="AyuDisableGhostMode">Disable ghost mode</string>
+    <string name="AyuGhostModeEnabled">Ghost mode enabled</string>
+    <string name="AyuGhostModeDisabled">Ghost mode disabled</string>
+</resources>

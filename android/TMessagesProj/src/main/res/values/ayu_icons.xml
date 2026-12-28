@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="AyuIconNight">Night</string>
+    <string name="AyuIconSunset">Sunset</string>
+    <string name="AyuIconEmerald">Emerald</string>
+    <string name="AyuIconGold">Gold</string>
+    <string name="AyuIconLight">Light</string>
+    <string name="AyuIconNeon">Neon</string>
+    <string name="AyuIconPixel">Pixel</string>
+</resources>

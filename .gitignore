@@ -1,0 +1,8 @@
+# Signing keys, build output and the desktop dependency cache live next to the sources.
+/keys/
+/out/
+/Libraries/
+/ThirdParty/
+/win64/
+.DS_Store
+local.properties

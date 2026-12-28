@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="AyuChatListTitle">HQGram</string>
+    <string name="AyuEnableGhostMode">Включить режим призрака</string>
+    <string name="AyuDisableGhostMode">Выключить режим призрака</string>
+    <string name="AyuGhostModeEnabled">Режим призрака включён</string>
+    <string name="AyuGhostModeDisabled">Режим призрака выключен</string>
+</resources>

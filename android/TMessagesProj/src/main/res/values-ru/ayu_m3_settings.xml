@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="AyuArchiveSection">Архив</string>
+    <string name="AyuAppearanceSection">Оформление и функции</string>
+    <string name="AyuDisplayGhostStatus">Значок в заголовке</string>
+    <string name="AyuDisplayGhostHelp">Показывать значок рядом с заголовком списка чатов, пока включён режим призрака.</string>
+    <string name="AyuSuggestGhostMode">Запрос перед историями</string>
+    <string name="AyuSuggestGhostHelp">Предлагать скрыть просмотры историй до закрытия окна просмотра.</string>
+    <string name="AyuGhostMessages">Прочтение сообщений</string>
+    <string name="AyuGhostStoryViews">Просмотры историй</string>
+    <string name="AyuGhostOnlineStatus">Статус «В сети»</string>
+    <string name="AyuGhostTypingStatus">Набор текста</string>
+    <string name="AyuGhostLockHelp">Отмеченные действия скрыты. Удерживайте пункт, чтобы закрепить его состояние. Общий переключатель не меняет закреплённые пункты.</string>
+    <string name="AyuReadOnActionTitle">Читать при ответе или реакции</string>
+    <string name="AyuReadOnActionHelp">Отмечать сообщения прочитанными при ответе или реакции, даже если уведомления о прочтении скрыты.</string>
+    <string name="AyuGhostSendingHelp">При включённом режиме призрака сообщение будет отправлено примерно через 12 секунд.</string>
+    <string name="AyuForwardHelp">Отправлять сообщения из чатов с запретом сохранения как собственные новые сообщения. Медиа скачиваются и загружаются заново. Уже отправленные сообщения останутся после отмены. Применяются настройки режима призрака и отложенной отправки этого аккаунта.</string>
+</resources>

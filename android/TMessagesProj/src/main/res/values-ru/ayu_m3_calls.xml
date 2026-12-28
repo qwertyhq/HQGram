@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="AyuShowCallsTab">Вкладка «Звонки»</string>
+    <string name="AyuShowCallsTabInfo">Показывать звонки рядом с чатами, сохраняя остальные вкладки.</string>
+    <string name="AyuCallsTabShown">Вкладка **«Звонки»** показана</string>
+    <string name="AyuCallsTabHidden">Вкладка **«Звонки»** скрыта</string>
+    <string name="NewsTitle">Новости</string>
+    <string name="MainTabsChats">Чаты</string>
+    <string name="MainTabsContacts">Контакты</string>
+    <string name="MainTabsCalls">Звонки</string>
+    <string name="Settings">Настройки</string>
+    <string name="MainTabsProfile">Профиль</string>
+    <string name="HideCallTab">Скрыть вкладку «Звонки»</string>
+    <string name="GroupCallShowInMainTabs">Показать вкладку «Звонки»</string>
+</resources>
