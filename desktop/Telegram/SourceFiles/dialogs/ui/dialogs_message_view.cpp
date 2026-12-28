@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/ui/dialogs_message_view.h"
 
 #include "core/ui_integration.h"
+#include "data/data_session.h"
 #include "dialogs/ui/dialogs_layout.h"
 #include "dialogs/ui/dialogs_topics_view.h"
 #include "dialogs/dialogs_three_state_icon.h"
@@ -30,6 +31,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_dialogs.h"
 
 #include <QtGui/QPainter>
+
+// AyuGram includes
+#include "ayu/hq_lock.h"
+
 
 namespace {
 
@@ -151,6 +156,11 @@ bool MessageView::prepared(
 		not_null<const HistoryItem*> item,
 		Data::Forum *forum,
 		Data::SavedMessages *monoforum) const {
+	if (_closed != AyuLock::Closed(item->history()->peer)) {
+		return false;
+	} else if (_closed) {
+		return (_textCachedFor == item.get());
+	}
 	return (_textCachedFor == item.get())
 		&& (_unreadMedia == item->isUnreadMedia())
 		&& (!_quoteTargetMissing || !QuoteTargetLoaded(item))
@@ -167,6 +177,36 @@ void MessageView::prepare(
 		Data::SavedMessages *monoforum,
 		Fn<void()> customEmojiRepaint,
 		ToPreviewOptions options) {
+	const auto session = &item->history()->session();
+	if (_lockSession != session) {
+		_lockLifetime.destroy();
+		_lockSession = session;
+		AyuLock::Changes(session) | rpl::on_next([=] {
+			_textCachedFor = nullptr;
+			customEmojiRepaint();
+		}, _lockLifetime);
+	}
+	const auto closed = AyuLock::Closed(item->history()->peer);
+	if (closed) {
+		_closed = true;
+		_textCachedFor = item.get();
+		_senderCache = { st::dialogsTextWidthMin };
+		_textCache.setText(
+			st::dialogsTextStyle,
+			AyuLock::ClosedText(),
+			DialogTextOptions());
+		_topics = nullptr;
+		_imagesCache.clear();
+		_loadingContext = nullptr;
+		_spoiler = nullptr;
+		_leftIcon = nullptr;
+		_hasPlainLinkAtBegin = false;
+		_quoteTargetMissing = false;
+		return;
+	} else if (_closed) {
+		_textCachedFor = nullptr;
+	}
+	_closed = false;
 	if (!forum && !monoforum) {
 		_topics = nullptr;
 	} else if (!_topics
@@ -249,7 +289,11 @@ void MessageView::prepare(
 		const auto reply = (minFrom == std::numeric_limits<uint16>::max())
 			? item->Get<HistoryMessageReply>()
 			: nullptr;
-		const auto quote = (reply && reply->messageId())
+		const auto replyPeer = reply
+			? history->owner().peer(item->replyToFullId().peer).get()
+			: nullptr;
+		const auto quote = (reply && reply->messageId()
+				&& !AyuLock::Closed(replyPeer))
 			? reply->fields().displayQuote()
 			: TextWithEntities();
 		const auto quoted = quote.empty()

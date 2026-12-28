@@ -3,6 +3,8 @@
 #include "ayu/features/archive/hq_archive_search.h"
 #include "ayu/features/archive/hq_archive_budget.h"
 #include "ayu/hq_search_lang.h"
+#include "ayu/hq_locked_export.h"
+#include "ayu/hq_locked_export_lang.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "base/weak_ptr.h"
 #include "core/file_utilities.h"
@@ -100,6 +102,18 @@ void FillLocalCopy(
 		not_null<Ui::GenericBox*> box,
 		not_null<Window::SessionController*> controller,
 		const SearchRow &row) {
+	if (AyuLock::ArchiveClosed(&controller->session(), row.dialogId)) {
+		box->addRow(object_ptr<Ui::FlatLabel>(
+			box, AyuLock::SkippedMessages(1), st::boxLabel));
+		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
+		return;
+	}
+	AyuLock::Changes(&controller->session()) | rpl::on_next([=] {
+		if (AyuLock::ArchiveClosed(&controller->session(), row.dialogId)) {
+			box->hide();
+			box->closeBox();
+		}
+	}, box->lifetime());
 	box->setTitle(ArchiveTextValue(row.edited
 		? ArchivePhrase::Revision
 		: ArchivePhrase::LocalCopy));
@@ -120,11 +134,16 @@ void FillLocalCopy(
 	const auto attachment = Budget::Resolve(root, row.mediaPath);
 	if (!attachment.isEmpty()) {
 		box->addButton(ArchiveTextValue(ArchivePhrase::OpenAttachment), [=] {
-			File::ShowInFolder(attachment);
+			if (!AyuLock::ArchiveClosed(&controller->session(), row.dialogId)) {
+				File::ShowInFolder(attachment);
+			}
 		});
 	}
 	if (const auto peer = DialogPeer(&controller->session(), row.dialogId)) {
 		box->addButton(ArchiveTextValue(ArchivePhrase::OpenMessage), [=] {
+			if (AyuLock::ArchiveClosed(&controller->session(), row.dialogId)) {
+				return;
+			}
 			box->closeBox();
 			controller->showPeerHistory(
 				peer,
@@ -172,7 +191,9 @@ void RenderResults(
 		});
 	}
 	state->shown += int(result.rows.size());
-	state->status = state->shown ? QString() : ArchiveText(ArchivePhrase::NoResults);
+	state->status = result.skipped
+		? AyuLock::SkippedMessages(result.skipped)
+		: state->shown ? QString() : ArchiveText(ArchivePhrase::NoResults);
 	if (result.rows.size() == kPageSize) {
 		const auto more = state->rows->add(object_ptr<Ui::SettingsButton>(
 			state->rows,
@@ -194,6 +215,12 @@ void RunSearch(
 	append = append && text == state->query.text;
 	state->query.text = text;
 	state->query.offset = append ? state->shown : 0;
+	state->query.visibility = AyuLock::ArchiveVisibility(&controller->session());
+	if (!append) {
+		state->rows->clear();
+		state->more = nullptr;
+		state->shown = 0;
+	}
 	state->status = ArchiveText(ArchivePhrase::Searching);
 	const auto query = state->query;
 	const auto generation = ++state->generation;
@@ -213,6 +240,10 @@ void FillSenders(
 		not_null<Window::SessionController*> controller,
 		const std::vector<ID> &ids,
 		Fn<void(ID)> chosen) {
+	AyuLock::Changes(&controller->session()) | rpl::on_next([=] {
+		box->hide();
+		box->closeBox();
+	}, box->lifetime());
 	box->setTitle(ArchiveTextValue(ArchivePhrase::Sender));
 	struct State {
 		std::vector<ID> ids;
@@ -256,12 +287,15 @@ void ChooseSender(
 		not_null<Ui::GenericBox*> box,
 		not_null<Window::SessionController*> controller,
 		not_null<SearchState*> state) {
-	const auto query = state->query;
+	auto query = state->query;
+	query.visibility = AyuLock::ArchiveVisibility(&controller->session());
+	const auto generation = state->generation;
 	const auto weak = base::make_weak(box);
 	crl::async([=] {
-		auto result = Senders(u"./tdata/ayudata.db"_q, query.userId, query.dialogId);
+		auto result = Senders(u"./tdata/ayudata.db"_q,
+			query.userId, query.dialogId, query.visibility);
 		crl::on_main([=, result = std::move(result)] {
-			if (!weak) {
+			if (!weak || generation != state->generation) {
 				return;
 			} else if (!result.error.isEmpty()) {
 				state->status = ArchiveText(ArchivePhrase::Failed);
@@ -340,6 +374,11 @@ void FillSearch(
 	});
 	box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	state->field->submits() | rpl::on_next([=] {
+		RunSearch(box, controller, state, false);
+	}, box->lifetime());
+	AyuLock::Changes(&controller->session()) | rpl::on_next([=] {
+		state->query.senderId = 0;
+		state->sender = ArchiveText(ArchivePhrase::AllSenders);
 		RunSearch(box, controller, state, false);
 	}, box->lifetime());
 	box->setFocusCallback([=] { state->field->setFocus(); });

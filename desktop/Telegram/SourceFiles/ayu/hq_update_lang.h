@@ -33,12 +33,44 @@ inline QString UpdateChangesText() {
 
 inline QString UpdateRestartText() {
 	return UseRussian()
-		? u"Обновление загружено. HQGram закроется и через несколько секунд откроется сам."_q
-		: u"The update is ready. HQGram will close and open again in a few seconds."_q;
+		? u"Обновление скачано. HQGram перезапустится и установит его."_q
+		: u"Update downloaded. HQGram will restart to install it."_q;
 }
 
 inline QString UpdateRestartButtonText() {
-	return UseRussian() ? u"Перезапустить"_q : u"Restart"_q;
+	return UseRussian() ? u"Перезапустить и обновить"_q : u"Restart and update"_q;
+}
+
+inline QString UpdateLaterText() {
+	return UseRussian() ? u"Позже"_q : u"Later"_q;
+}
+
+inline QString UpdateAvailableText() {
+	return UseRussian() ? u"Доступно обновление"_q : u"Update available"_q;
+}
+
+inline QString UpdateReadyText() {
+	return UseRussian() ? u"Готово к установке"_q : u"Ready to install"_q;
+}
+
+inline QString UpdateVerifyingText() {
+	return UseRussian() ? u"Проверяем"_q : u"Verifying"_q;
+}
+
+inline QString UpdatePercentText(int percent) {
+	return (UseRussian() ? u"Скачиваем %1%"_q : u"Downloading %1%"_q).arg(percent);
+}
+
+inline QString UpdateVerifyErrorText() {
+	return UseRussian() ? u"Файл не прошёл проверку."_q : u"File verification failed."_q;
+}
+
+inline QString UpdateSaveErrorText() {
+	return UseRussian() ? u"Не удалось сохранить файл."_q : u"Could not save the file."_q;
+}
+
+inline QString UpdateNetworkErrorText() {
+	return UseRussian() ? u"Не удалось получить обновление."_q : u"Could not fetch the update."_q;
 }
 
 inline QString UpdateTitleText() {

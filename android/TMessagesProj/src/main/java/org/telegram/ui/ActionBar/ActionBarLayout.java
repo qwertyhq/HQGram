@@ -2061,6 +2061,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
     @Override
     public boolean presentFragment(NavigationParams params) {
         BaseFragment fragment = params.fragment;
+        if (com.radolyn.ayugram.lock.LockScreen.intercept(fragment, parentActivity, params.preview, () -> presentFragment(params))) return false;
         boolean removeLast = params.removeLast;
         boolean forceWithoutAnimation = params.noAnimation;
         boolean check = params.checkPresentFromDelegate;
@@ -2448,6 +2449,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
 
     @Override
     public boolean addFragmentToStack(BaseFragment fragment, int position) {
+        if (com.radolyn.ayugram.lock.LockScreen.intercept(fragment, parentActivity, false, () -> presentFragment(fragment))) return false;
         if (delegate != null && !delegate.needAddFragmentToStack(fragment, this) || !fragment.onFragmentCreate()) {
             return false;
         }

@@ -25,12 +25,29 @@ struct ChatRules {
 	friend bool operator==(const ChatRules &, const ChatRules &) = default;
 };
 
+enum class Status {
+	Off,
+	Partial,
+	On,
+};
+
 using Rules = std::map<std::uint64_t, ChatRules>;
 using AccountRules = std::map<std::uint64_t, Rules>;
 
 [[nodiscard]] constexpr bool Hide(Rule rule, bool global) {
 	return (rule == Rule::Enabled)
 		|| (rule == Rule::Default && global);
+}
+
+[[nodiscard]] constexpr Status Summarize(
+		bool read,
+		bool typing,
+		bool stories) {
+	return (read && typing && stories)
+		? Status::On
+		: (read || typing || stories)
+		? Status::Partial
+		: Status::Off;
 }
 
 [[nodiscard]] constexpr bool SendContents(

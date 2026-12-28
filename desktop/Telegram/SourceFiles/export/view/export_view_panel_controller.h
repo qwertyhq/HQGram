@@ -12,6 +12,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/unique_qptr.h"
 #include "base/timer.h"
 
+namespace AyuLock {
+class ExportFilter;
+} // namespace AyuLock
+
 namespace Ui {
 class SeparatePanel;
 class BoxContent;
@@ -74,6 +78,7 @@ private:
 	const not_null<Main::Session*> _session;
 	const not_null<Controller*> _process;
 	std::unique_ptr<Settings> _settings;
+	std::shared_ptr<AyuLock::ExportFilter> _lockedChats;
 	base::Timer _saveSettingsTimer;
 
 	base::unique_qptr<Ui::SeparatePanel> _panel;

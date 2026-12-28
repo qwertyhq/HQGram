@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 // AyuGram includes
 #include "ayu/ayu_settings.h"
 #include "ayu/hq_ghost.h"
+#include "ayu/hq_typing.h"
 
 
 namespace Api {
@@ -70,7 +71,7 @@ void SendProgressManager::update(
 		SendProgressType type,
 		int progress) {
 	const auto peer = history->peer;
-	if (peer->isSelf()
+	if (AyuTyping::Active(peer) || peer->isSelf()
 		|| (peer->isChannel()
 			&& !peer->isMegagroup()
 			&& type != SendProgressType::Speaking)) {
@@ -113,14 +114,44 @@ bool SendProgressManager::updated(const Key &key, bool doing) {
 	return true;
 }
 
-void SendProgressManager::send(const Key &key, int progress) {
-	if (skipRequest(key)) {
+void SendProgressManager::updatePersistent(
+		not_null<History*> history,
+		SendProgressType type) {
+	if (!AyuTyping::Active(history->peer)) {
 		return;
+	}
+	if (_stopTypingHistory == history) {
+		cancelTyping(history);
+	}
+	cancel(history, type);
+	send(Key{ history, 0, type }, 0, true);
+}
+
+void SendProgressManager::send(
+		const Key &key,
+		int progress,
+		bool persistent) {
+	if (!persistent && skipRequest(key)) {
+		return;
+	} else if (persistent) {
+		// Nobody sees the activity while the other person is away.
+		const auto user = key.history->peer->asUser();
+		const auto till = user ? user->lastseen().onlineTill() : TimeId();
+		if (till && till < base::unixtime::now() - kSendTypingsToOfflineFor) {
+			return;
+		}
 	}
 
 	// AyuGram sendUploadProgress
-	if (AyuGhost::hideTyping(key.history->peer)) {
+	if (!persistent && AyuGhost::hideTyping(key.history->peer)) {
 		DEBUG_LOG(("[AyuGram] Don't send upload progress"));
+		return;
+	}
+
+	const auto now = crl::now();
+	const auto previous = _lastActionSent.find(key.history);
+	if (persistent && previous != _lastActionSent.end()
+		&& now < previous->second + kSendMyTypingInterval) {
 		return;
 	}
 
@@ -145,19 +176,33 @@ void SendProgressManager::send(const Key &key, int progress) {
 		default: return MTP_sendMessageTypingAction();
 		}
 	}();
-	const auto requestId = _session->api().request(MTPmessages_SetTyping(
+	auto request = _session->api().request(MTPmessages_SetTyping(
 		MTP_flags(key.topMsgId
 			? MTPmessages_SetTyping::Flag::f_top_msg_id
 			: MTPmessages_SetTyping::Flag(0)),
 		key.history->peer->input(),
 		MTP_int(key.topMsgId),
 		action
-	)).done([=](const MTPBool &result, mtpRequestId requestId) {
+	));
+	const auto requestId = (persistent
+		? request.handleFloodErrors()
+		: request
+	).done([=](const MTPBool &result, mtpRequestId requestId) {
 		done(requestId);
+	}).fail([=](const MTP::Error &error, mtpRequestId requestId) {
+		done(requestId);
+		if (persistent) {
+			if (MTP::IsFloodError(error)) {
+				AyuTyping::StopSession(_session);
+			} else if (error.code() == 400 || error.code() == 403) {
+				AyuTyping::Stop(key.history->peer);
+			}
+		}
 	}).send();
 	_requests.emplace(key, requestId);
+	_lastActionSent[key.history] = now;
 
-	if (key.type == Type::Typing) {
+	if (!persistent && key.type == Type::Typing) {
 		_stopTypingHistory = key.history;
 		_stopTypingTimer.callOnce(kCancelTypingActionTimeout);
 	}

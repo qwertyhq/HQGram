@@ -16,6 +16,15 @@
 #include "ayu/ui/ayu_logo.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/hq_build.h"
+#include "ayu/hq_lock_ui.h"
+#include "ayu/hq_rotation.h"
+#include "ayu/hq_rotation_lang.h"
+#include "ayu/hq_online.h"
+#include "ayu/hq_online_lang.h"
+#include "ayu/hq_typing.h"
+#include "ayu/hq_typing_lang.h"
+#include "ayu/hq_news.h"
+#include "ayu/hq_news_lang.h"
 #include "ayu/hq_retention_lang.h"
 #include "ayu/ui/settings/hq_archive_settings.h"
 #include "ayu/hq_update_lang.h"
@@ -115,6 +124,40 @@ void BuildCategories(SectionBuilder &builder) {
 	});
 	const auto controller = builder.controller();
 	builder.addButton({
+		.id = u"hq/news"_q,
+		.title = rpl::single(Ayu::NewsText()),
+		.icon = { &st::menuIconShowAll },
+		.toggled = Ayu::NewsShownValue(),
+		.onClick = [] { Ayu::SetNewsShown(!Ayu::NewsShown()); },
+	});
+	builder.addButton({
+		.id = u"hq/typing"_q,
+		.title = rpl::single(AyuTyping::Text(AyuTyping::Phrase::Chats)),
+		.icon = { &st::menuIconChatBubble },
+		.onClick = [=] { AyuTyping::ShowChats(controller); },
+	});
+	builder.addButton({
+		.id = u"hq/online"_q,
+		.title = Ayu::Online::TextValue(Ayu::Online::Phrase::Setting),
+		.icon = { &st::menuIconGroupReactions },
+		.toggled = Ayu::Online::EnabledValue(builder.session()),
+		.onClick = [session = builder.session()] {
+			Ayu::Online::SetEnabled(session, !Ayu::Online::Enabled(session));
+		},
+	});
+	builder.addButton({
+		.id = u"hq/rotation"_q,
+		.title = AyuRotation::TextValue(AyuRotation::Phrase::Title),
+		.icon = { &st::menuIconTagFilter },
+		.onClick = [=] { AyuRotation::Show(controller); },
+	});
+	builder.addButton({
+		.id = u"hq/locked-chats"_q,
+		.title = rpl::single(AyuLock::SettingsText()),
+		.icon = { &st::menuIconLock },
+		.onClick = [=] { AyuLock::ShowSettings(controller); },
+	});
+	builder.addButton({
 		.id = u"hq/archive"_q,
 		.title = Ayu::Archive::TextValue(Ayu::Archive::ArchivePhrase::Title),
 		.icon = { &st::menuIconArchive },
@@ -163,9 +206,9 @@ void BuildLinks(SectionBuilder &builder) {
 	});
 	builder.addButton({
 		.id = u"hq/updates/check"_q,
-		.title = rpl::single(Ayu::UpdateCheckText()),
+		.title = Core::HQUpdateSettingsText(),
 		.icon = { &st::menuIconChannel },
-		.onClick = Core::CheckHQUpdate,
+		.onClick = Core::ShowHQUpdate,
 	});
 #endif // Q_OS_WIN || Q_OS_MAC
 	builder.addButton({

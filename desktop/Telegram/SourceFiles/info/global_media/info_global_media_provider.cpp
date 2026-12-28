@@ -23,6 +23,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "ui/text/format_song_document_name.h"
 
+// AyuGram includes
+#include "ayu/hq_lock.h"
+
+
 namespace Info::GlobalMedia {
 namespace {
 
@@ -111,6 +115,14 @@ Provider::Provider(not_null<AbstractController*> controller)
 , _type(_controller->section().mediaType())
 , _onlyForwardable(_controller->key().globalMediaOnlyForwardable())
 , _slice(sliceKey(_aroundId)) {
+	AyuLock::Changes(_session) | rpl::on_next([=] {
+		for (auto &[query, list] : _totalLists) {
+			_session->api().request(list.requestId).cancel();
+		}
+		_totalLists.clear();
+		_seenIds.clear();
+		restart();
+	}, _lifetime);
 	_controller->session().data().itemRemoved(
 	) | rpl::on_next([this](auto item) {
 		itemRemoved(item);
@@ -365,6 +377,10 @@ void Provider::requestMore(
 			list->list.reserve(
 				list->list.size() + result.messageIds.size());
 			for (const auto &position : result.messageIds) {
+				if (AyuLock::Closed(_session->data().peer(position.fullId.peer))) {
+					++list->filteredCount;
+					continue;
+				}
 				if (list->ids.contains(position.fullId)) {
 					continue;
 				}
@@ -612,6 +628,9 @@ void Provider::itemRemoved(not_null<const HistoryItem*> item) {
 Media::BaseLayout *Provider::getLayout(
 		FullMsgId itemId,
 		not_null<Overview::Layout::Delegate*> delegate) {
+	if (AyuLock::Closed(_session->data().peer(itemId.peer))) {
+		return nullptr;
+	}
 	auto it = _layouts.find(itemId);
 	if (it == _layouts.end()) {
 		if (auto layout = createLayout(itemId, delegate, _type)) {

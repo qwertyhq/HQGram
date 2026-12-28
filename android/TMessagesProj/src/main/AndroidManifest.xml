@@ -510,6 +510,10 @@
             android:exported="false"
             tools:targetApi="29" />
 
+        <receiver android:name="com.radolyn.ayugram.rotation.Rotation" android:exported="false" />
+        <service android:name="com.radolyn.ayugram.export.ExportService"
+            android:exported="false" android:foregroundServiceType="dataSync" />
+
         <service
             android:name=".AuthenticatorService"
             android:exported="true"

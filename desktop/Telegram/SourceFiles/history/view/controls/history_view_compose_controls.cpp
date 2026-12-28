@@ -149,6 +149,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QWindow>
 
 // AyuGram includes
+#include "ayu/hq_graffiti.h"
+#include "ayu/hq_lock.h"
+#include "storage/storage_media_prepare.h"
+#include "styles/style_boxes.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/features/forward/ayu_forward.h"
 #include "data/data_ai_compose_tones.h"
@@ -388,6 +392,13 @@ void FieldHeader::updateTopicRootId(MsgId topicRootId) {
 }
 
 void FieldHeader::init() {
+	AyuLock::Changes(&_data->session()) | rpl::on_next([=] {
+		if (_shownMessage) {
+			_shownMessageHasPreview = false;
+			_shownMessagePreviewRect = {};
+			setShownMessage(_shownMessage);
+		}
+	}, lifetime());
 	sizeValue(
 	) | rpl::on_next([=](QSize size) {
 		updateControlsGeometry(size);
@@ -423,7 +434,7 @@ void FieldHeader::init() {
 		} else if (isEditingMessage()) {
 			st::historyEditIcon.paint(p, position, width());
 		} else if (const auto reply = displayedReplyingToMessage(); reply.replying()) {
-			if (!HistoryView::Reply::ComposePreviewQuote(reply).empty()) {
+			if (!HistoryView::Reply::ComposePreviewQuote(_data, reply).empty()) {
 				st::historyQuoteIcon.paint(p, position, width());
 			} else {
 				st::historyReplyIcon.paint(p, position, width());
@@ -594,10 +605,12 @@ void FieldHeader::updateShownMessageText() {
 		.repaint = [=] { customEmojiRepaint(); },
 	});
 	const auto reply = displayedReplyingToMessage();
-	const auto &quote = HistoryView::Reply::ComposePreviewQuote(reply);
+	const auto quote = HistoryView::Reply::ComposePreviewQuote(_data, reply);
 	_shownMessageText.setMarkedText(
 		st::messageTextStyle,
-		((isEditingMessage()
+		(AyuLock::Closed(_shownMessage->history()->peer)
+			? TextWithEntities{ AyuLock::ClosedText() }
+			: (isEditingMessage()
 				|| quote.empty()
 				|| !_shownMessage->computeUnavailableReason().isEmpty())
 			? _shownMessage->inReplyText()
@@ -773,7 +786,8 @@ void FieldHeader::paintEditOrReplyToMessage(QPainter &p, bool paused) {
 		return;
 	}
 
-	const auto media = _shownMessage->computeUnavailableReason().isEmpty()
+	const auto closed = AyuLock::Closed(_shownMessage->history()->peer);
+	const auto media = (!closed && _shownMessage->computeUnavailableReason().isEmpty())
 		? _shownMessage->media()
 		: nullptr;
 	const auto poll = media ? media->poll() : nullptr;
@@ -789,7 +803,9 @@ void FieldHeader::paintEditOrReplyToMessage(QPainter &p, bool paused) {
 	const auto pollMediaHasPreview = pollMediaPtr
 		&& (pollMediaPtr->photo || pollMediaPtr->document);
 	const auto hasMediaPreview = media && media->hasReplyPreview();
-	const auto preview = _mediaEditManager
+	const auto preview = closed
+		? nullptr
+		: _mediaEditManager
 		? _mediaEditManager.mediaPreview()
 		: pollMediaHasPreview
 		? (pollMediaPtr->photo
@@ -799,7 +815,7 @@ void FieldHeader::paintEditOrReplyToMessage(QPainter &p, bool paused) {
 		? media->replyPreview()
 		: nullptr;
 	_shownMessageHasPreview = preview || pollMediaHasPreview || hasMediaPreview;
-	const auto spoilered = _mediaEditManager.spoilered();
+	const auto spoilered = !closed && _mediaEditManager.spoilered();
 	if (!spoilered) {
 		_shownPreviewSpoiler = nullptr;
 	} else if (!_shownPreviewSpoiler) {
@@ -841,7 +857,7 @@ void FieldHeader::paintEditOrReplyToMessage(QPainter &p, bool paused) {
 		_mediaEditManager.paintCoverUpload(p, to);
 	}
 
-	if (_suggestOptions) {
+	if (_suggestOptions && !closed) {
 		_suggestOptions->paintLines(p, textLeft, 0, width());
 		return;
 	}
@@ -6291,6 +6307,58 @@ void ComposeControls::updateAttachBotsMenu() {
 		}),
 		crl::guard(_wrap.get(), [=] {
 			migrateFieldToRichEditor();
+		}),
+		crl::guard(_wrap.get(), [=] {
+			Ayu::ShowGraffiti(
+				_panelsParent,
+				_regularWindow,
+				crl::guard(_wrap.get(), [=](
+						QImage &&image,
+						QByteArray &&content,
+						bool sticker) {
+					if (!_sendAsFileConfirmed || !_history) {
+						return;
+					}
+					auto list = Storage::PrepareMediaFromImage(
+						std::move(image),
+						std::move(content),
+						st::sendMediaPreviewSize);
+					list.overrideSendImagesAsPhotos = !sticker;
+					const auto peer = _history->peer;
+					const auto sendType = (_mode == Mode::Scheduled)
+						? (CanScheduleUntilOnline(peer)
+							? Api::SendType::ScheduledToUser
+							: Api::SendType::Scheduled)
+						: Api::SendType::Normal;
+					auto confirmed = crl::guard(_wrap.get(), [=](
+							std::shared_ptr<Ui::PreparedBundle> bundle,
+							Api::SendOptions options,
+							FullReplyTo replyTo) {
+						if (!replyTo.messageId && replyingToMessage().messageId) {
+							cancelReplyMessage();
+						}
+						_sendAsFileConfirmed(std::move(bundle), options);
+					});
+					auto box = Box<SendFilesBox>(SendFilesBoxDescriptor{
+						.show = _show,
+						.list = std::move(list),
+						.caption = TextWithTags{},
+						.toPeer = peer,
+						.limits = DefaultLimitsForPeer(peer),
+						.check = DefaultCheckForPeer(_show, peer),
+						.sendType = sendType,
+						.sendMenuDetails = _sendMenuDetails,
+						.stOverride = &_st,
+						.confirmed = std::move(confirmed),
+						.replyTo = replyingToMessage(),
+					});
+					box->setComposerReplyTo(_sendAsFileReplyTo);
+					_sendAsFileBox = box.data();
+					if (_sendAsFileSetupBox) {
+						_sendAsFileSetupBox(box.data(), nullptr);
+					}
+					_show->show(std::move(box));
+				}));
 		}));
 	if (!_attachBotsMenu) {
 		return;

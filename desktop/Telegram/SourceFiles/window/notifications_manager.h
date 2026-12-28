@@ -219,6 +219,7 @@ private:
 		DocumentId id);
 
 	void registerThread(not_null<Data::Thread*> thread);
+	void watchHistory(not_null<History*> history);
 
 	base::flat_map<
 		not_null<Data::Thread*>,
@@ -259,6 +260,12 @@ private:
 	base::flat_map<
 		not_null<Data::SavedSublist*>,
 		rpl::lifetime> _watchedSublists;
+
+	struct LockWatch {
+		base::flat_map<not_null<History*>, bool> histories;
+		rpl::lifetime lifetime;
+	};
+	base::flat_map<not_null<Main::Session*>, LockWatch> _lockWatches;
 
 	int _lastForwardedCount = 0;
 	uint64 _lastHistorySessionId = 0;
@@ -338,6 +345,7 @@ public:
 		const QString &actionId);
 
 	struct DisplayOptions {
+		bool chatClosed : 1 = false;
 		bool hideNameAndPhoto : 1 = false;
 		bool hideMessageText : 1 = false;
 		bool hideMarkAsRead : 1 = false;
@@ -346,7 +354,8 @@ public:
 	};
 	[[nodiscard]] DisplayOptions getNotificationOptions(
 		HistoryItem *item,
-		Data::ItemNotificationType type) const;
+		Data::ItemNotificationType type,
+		PeerData *contextPeer = nullptr) const;
 	[[nodiscard]] static TextWithEntities ComposeReactionEmoji(
 		not_null<Main::Session*> session,
 		const Data::ReactionId &reaction);

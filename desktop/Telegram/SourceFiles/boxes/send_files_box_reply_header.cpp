@@ -30,6 +30,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
 
+// AyuGram includes
+#include "ayu/hq_lock.h"
+
+
 namespace SendFiles {
 namespace {
 
@@ -56,6 +60,11 @@ ReplyPillHeader::ReplyPillHeader(
 	});
 
 	setShownMessage(_data->message(_replyTo.messageId));
+	AyuLock::Changes(&_data->session()) | rpl::on_next([=] {
+		if (_shownMessage) {
+			setShownMessage(_shownMessage);
+		}
+	}, lifetime());
 
 	_data->session().changes().messageUpdates(
 		Data::MessageUpdate::Flag::Edited
@@ -174,10 +183,12 @@ void ReplyPillHeader::updateShownMessageText() {
 		.session = &_data->session(),
 		.repaint = [=] { customEmojiRepaint(); },
 	});
-	const auto &quote = HistoryView::Reply::ComposePreviewQuote(_replyTo);
+	const auto quote = HistoryView::Reply::ComposePreviewQuote(_data, _replyTo);
 	_shownMessageText.setMarkedText(
 		st::messageTextStyle,
-		((quote.empty()
+		(AyuLock::Closed(_shownMessage->history()->peer)
+			? TextWithEntities{ AyuLock::ClosedText() }
+			: (quote.empty()
 				|| !_shownMessage->computeUnavailableReason().isEmpty())
 			? _shownMessage->inReplyText()
 			: quote),
@@ -266,7 +277,7 @@ void ReplyPillHeader::paintEvent(QPaintEvent *e) {
 
 	const auto iconPos = st::sendFilesReplyIconPosition
 		+ QPoint(pillRect.left(), pillRect.top());
-	if (!HistoryView::Reply::ComposePreviewQuote(_replyTo).empty()) {
+	if (!HistoryView::Reply::ComposePreviewQuote(_data, _replyTo).empty()) {
 		st::historyQuoteIcon.paint(p, iconPos, width());
 	} else {
 		st::historyReplyIcon.paint(p, iconPos, width());
@@ -308,7 +319,8 @@ void ReplyPillHeader::paintEvent(QPaintEvent *e) {
 		return;
 	}
 
-	const auto media = _shownMessage->computeUnavailableReason().isEmpty()
+	const auto media = (!AyuLock::Closed(_shownMessage->history()->peer)
+			&& _shownMessage->computeUnavailableReason().isEmpty())
 		? _shownMessage->media()
 		: nullptr;
 	const auto hasPreview = media && media->hasReplyPreview();

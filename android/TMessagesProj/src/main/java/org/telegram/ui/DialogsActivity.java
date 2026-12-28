@@ -356,6 +356,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     private boolean storiesOverscrollCalled;
     private boolean wasDrawn;
     public boolean hasMainTabs;
+    private com.radolyn.ayugram.online.OnlineNow onlineNow;
+    private boolean onlineOverlay;
 
     public MessagesStorage.TopicKey getOpenedDialogId() {
         return openedDialogId;
@@ -588,6 +590,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     @Nullable
     private ActionBarMenuSubItem removeFromFolderItem;
     @Nullable
+    private ActionBarMenuSubItem lockItem;
     private ActionBarMenuSubItem archiveItem;
     @Nullable
     private ActionBarMenuSubItem clearItem;
@@ -2992,6 +2995,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     public void onFragmentDestroy() {
         AndroidUtilities.cancelRunOnUIThread(resortAfterTopicsLoaded);
         endListViews();
+        if (onlineNow != null) onlineNow.stop();
         super.onFragmentDestroy();
         if (observersGroup != null) {
             observersGroup.removeAllObservers();
@@ -3130,6 +3134,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         if (dialogStoriesCell != null) {
             dialogStoriesCell.setTitleOverlayText(title, titleId);
         }
+        onlineOverlay = title != null;
+        if (onlineNow != null) onlineNow.overlay(onlineOverlay);
     }
 
     @Override
@@ -3962,6 +3968,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                         undoView.showWithAction(did, UndoView.ACTION_REMOVED_FROM_FOLDER, neverShow.size(), filter, null, null);
                     }
                     hideActionMode(false);
+                } else if (id == com.radolyn.ayugram.lock.LockScreen.ACTION) {
+                    if (selectedDialogs.size() == 1) com.radolyn.ayugram.lock.LockScreen.toggle(DialogsActivity.this, selectedDialogs.get(0), () -> hideActionMode(true));
                 } else if (id == com.radolyn.ayugram.ghost.ChatGhost.ACTION) {
                     com.radolyn.ayugram.ghost.ChatGhost.choose(DialogsActivity.this, new ArrayList<>(selectedDialogs), () -> hideActionMode(true));
                 } else if (id == pin || id == read || id == delete || id == clear || id == mute || id == archive || id == block || id == archive2 || id == pin2) {
@@ -6717,6 +6725,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         pin2Item = otherItem.addSubItem(pin2, R.drawable.msg_pin, LocaleController.getString(R.string.DialogPin));
         addToFolderItem = otherItem.addSubItem(add_to_folder, R.drawable.msg_addfolder, LocaleController.getString(R.string.FilterAddTo));
         removeFromFolderItem = otherItem.addSubItem(remove_from_folder, R.drawable.msg_removefolder, LocaleController.getString(R.string.FilterRemoveFrom));
+        lockItem = otherItem.addSubItem(com.radolyn.ayugram.lock.LockScreen.ACTION, R.drawable.msg_mini_lock2, getString(R.string.HqLockChat));
         otherItem.addSubItem(com.radolyn.ayugram.ghost.ChatGhost.ACTION, R.drawable.ayu_ghost, getString(R.string.HqHere));
         readItem = otherItem.addSubItem(read, R.drawable.msg_markread, LocaleController.getString(R.string.MarkAsRead));
         clearItem = otherItem.addSubItem(clear, R.drawable.msg_clear, LocaleController.getString(R.string.ClearHistory));
@@ -7033,6 +7042,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     @Override
     public void onResume() {
         super.onResume();
+        if (hasMainTabs && folderId == 0 && communityId == 0 && !onlySelect && isMainDialogList()) {
+            if (onlineNow == null) onlineNow = new com.radolyn.ayugram.online.OnlineNow(this);
+            onlineNow.overlay(onlineOverlay);
+            onlineNow.start();
+        }
         // AyuGram
         updateStatus(UserConfig.getInstance(currentAccount).getCurrentUser(), false);
         listViewTick();
@@ -7265,6 +7279,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
     @Override
     public void onPause() {
+        if (onlineNow != null) onlineNow.stop();
         super.onPause();
         endListViews();
         if (storiesBulletin != null) {
@@ -8494,6 +8509,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     public boolean showChatPreview(DialogCell cell) {
+        if (com.radolyn.ayugram.lock.ChatLocks.closed(currentAccount, cell.getDialogId())) return false;
         final boolean isCommunityCell = cell.isDialogCommunity();
         if (isCommunityCell) {
         //    return false;
@@ -9951,6 +9967,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             return;
         }
         int count = selectedDialogs.size();
+        if (lockItem != null) {
+            lockItem.setVisibility(count == 1 ? View.VISIBLE : View.GONE);
+            if (count == 1) lockItem.setText(getString(com.radolyn.ayugram.lock.LockScreen.label(currentAccount, selectedDialogs.get(0))));
+        }
         long selfUserId = getUserConfig().getClientUserId();
         SharedPreferences preferences = getNotificationsSettings();
         for (int a = 0; a < count; a++) {

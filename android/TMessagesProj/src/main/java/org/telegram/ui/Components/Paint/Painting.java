@@ -671,7 +671,7 @@ public class Painting {
         }
 
         final Slice slice = new Slice(getPaintingData(rect, true, blurTex, false).data, blurTex ? 1 : 0, rect, delegate.requestDispatchQueue());
-        delegate.requestUndoStore().registerUndo(UUID.randomUUID(), () -> restoreSlice(slice));
+        recordSlice(slice);
 
         return slice;
     }
@@ -697,13 +697,17 @@ public class Painting {
         return slice1; // ehm...
     }
 
+    protected void recordSlice(Slice slice) {
+        delegate.requestUndoStore().registerUndo(UUID.randomUUID(), () -> restoreSlice(slice));
+    }
+
     private void restoreSlice(final Slice slice) {
         renderView.performInContext(() -> {
             restoreSliceInternal(slice, true);
         });
     }
 
-    private void restoreSliceInternal(final Slice slice, boolean forget) {
+    protected void restoreSliceInternal(final Slice slice, boolean forget) {
         if (slice == null) {
             return;
         }

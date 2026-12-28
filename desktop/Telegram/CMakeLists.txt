@@ -198,6 +198,45 @@ set(ayugram_files
         ayu/ui/settings/hq_archive_settings.h
         ayu/hq_story_privacy.h
         ayu/hq_story_lang.h
+        ayu/hq_typing.cpp
+        ayu/hq_typing.h
+        ayu/hq_typing_lang.h
+        ayu/hq_typing_policy.h
+        ayu/hq_typing_ui.cpp
+        ayu/hq_online.cpp
+        ayu/hq_online.h
+        ayu/hq_online_lang.h
+        ayu/hq_online_policy.h
+        ayu/hq_graffiti.cpp
+        ayu/hq_graffiti.h
+        ayu/hq_graffiti_image.h
+        ayu/hq_graffiti_lang.h
+        ayu/hq_rotation.cpp
+        ayu/hq_rotation.h
+        ayu/hq_rotation_lang.h
+        ayu/hq_rotation_policy.h
+        ayu/hq_rotation_ui.cpp
+        ayu/hq_voice.cpp
+        ayu/hq_voice.h
+        ayu/hq_voice_convert.cpp
+        ayu/hq_voice_convert.h
+        ayu/hq_voice_lang.h
+        ayu/hq_lock.cpp
+        ayu/hq_lock.h
+        ayu/hq_lock_lang.h
+        ayu/hq_lock_navigation.cpp
+        ayu/hq_lock_navigation.h
+        ayu/hq_lock_policy.h
+        ayu/hq_lock_storage.h
+        ayu/hq_lock_ui.cpp
+        ayu/hq_lock_ui.h
+        ayu/hq_locked_export.h
+        ayu/hq_locked_export_lang.h
+        ayu/hq_locked_export_policy.h
+        ayu/hq_notifications_lang.h
+        ayu/hq_unlock.cpp
+        ayu/hq_unlock.h
+        ayu/hq_unlock_lang.h
         ayu/hq_ghost.cpp
         ayu/hq_ghost.h
         ayu/hq_ghost_policy.h

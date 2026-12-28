@@ -8,6 +8,8 @@
 
 #include "apiwrap.h"
 #include "ayu/features/message_shot/message_shot.h"
+#include "ayu/hq_lock.h"
+#include "ayu/hq_locked_export_lang.h"
 #include "ayu/ui/message_history/history_inner.h"
 #include "base/timer.h"
 #include "core/shortcuts.h"
@@ -92,6 +94,9 @@ object_ptr<Window::SectionWidget> SectionMemento::createWidget(
 	Window::Column column,
 	const QRect &geometry) {
 	if (column == Window::Column::Third) {
+		return nullptr;
+	} else if (AyuLock::Closed(_peer)) {
+		controller->showToast(AyuLock::SkippedChats(1));
 		return nullptr;
 	}
 	auto result = object_ptr<Widget>(
@@ -362,6 +367,16 @@ Widget::Widget(
 		peer,
 		itemId,
 		topicId));
+	AyuLock::Changes(&peer->session()) | rpl::on_next([=] {
+		if (AyuLock::Closed(peer)) {
+			hideChildren();
+			update();
+			crl::on_main(this, [=] {
+				controller->showBackFromStack();
+				controller->showToast(AyuLock::SkippedChats(1));
+			});
+		}
+	}, lifetime());
 	_inner->scrollToSignal(
 	) | rpl::on_next([=](int top) {
 		_scroll->scrollToY(top);

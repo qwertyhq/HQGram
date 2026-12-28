@@ -32,9 +32,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Export {
 namespace View {
-namespace {
-
-constexpr auto kMegabyte = int64(1024) * 1024;
 
 [[nodiscard]] PeerId ReadPeerId(
 		not_null<Main::Session*> session,
@@ -55,6 +52,10 @@ constexpr auto kMegabyte = int64(1024) * 1024;
 		return PeerId(0);
 	});
 }
+
+namespace {
+
+constexpr auto kMegabyte = int64(1024) * 1024;
 
 [[nodiscard]] bool SizeLimitFitsOptionLine(
 		int outerWidth,

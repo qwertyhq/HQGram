@@ -1,0 +1,14 @@
+<resources>
+    <string name="HqTyping">Постоянно печатает</string>
+    <string name="HqTypeText">Печатает…</string>
+    <string name="HqTypeVoice">Записывает голосовое…</string>
+    <string name="HqTypeRound">Записывает кружок…</string>
+    <string name="HqTypeSticker">Выбирает стикер…</string>
+    <string name="HqTypeOff">Выключить</string>
+    <string name="HqTypeForever">До выключения</string>
+    <string name="HqTypeHint">Пока приложение работает, собеседники видят это действие даже в режиме призрака.</string>
+    <string name="HqTypeLimit">Сначала выключите действие в одном из трёх чатов.</string>
+    <string name="HqTypeUnavailable">В этом чате действие недоступно.</string>
+    <string name="HqTypeEmpty">Нет активных чатов.</string>
+    <string name="HqTypeAll">Остановить все</string>
+</resources>

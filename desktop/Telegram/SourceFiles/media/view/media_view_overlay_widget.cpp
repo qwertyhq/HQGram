@@ -135,6 +135,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <kurlmimedata.h>
 
 // AyuGram includes
+#include "ayu/hq_lock.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/ayu_state.h"
 #include "ayu/features/streamer_mode/streamer_mode.h"
@@ -4831,6 +4832,21 @@ void OverlayWidget::show(OpenRequest request) {
 	const auto call = story ? story->call() : request.call();
 	const auto contextItem = request.item();
 	const auto contextPeer = request.peer();
+	const auto origin = std::get_if<Data::FileOriginMessage>(
+		&request.fileOrigin().data);
+	const auto owner = document
+		? &document->owner()
+		: photo
+		? &photo->owner()
+		: nullptr;
+	if (origin && owner && AyuLock::Closed(owner->peer(origin->peer))) {
+		return;
+	}
+	if ((contextItem && AyuLock::Closed(contextItem->history()->peer))
+		|| (contextPeer && AyuLock::Closed(contextPeer))
+		|| (story && AyuLock::Closed(story->peer()))) {
+		return;
+	}
 	const auto contextTopicRootId = request.topicRootId();
 	const auto contextMonoforumPeerId = request.monoforumPeerId();
 	_drawButtonEnabled = request.showDrawButton();
@@ -8229,7 +8245,9 @@ OverlayWidget::Entity OverlayWidget::entityForItemId(const FullMsgId &itemId) co
 	Expects(_session != nullptr);
 
 	const auto item = _session->data().message(itemId);
-	if (!item || !item->computeUnavailableReason().isEmpty()) {
+	if (!item
+		|| AyuLock::Closed(item->history()->peer)
+		|| !item->computeUnavailableReason().isEmpty()) {
 		return { v::null, nullptr };
 	} else if (const auto media = item->media()) {
 		if (const auto photo = media->photo()) {
@@ -8376,6 +8394,19 @@ void OverlayWidget::setSession(not_null<Main::Session*> session) {
 	_session = session;
 	_window->setWindowIcon(Window::CreateIcon(session));
 
+	AyuLock::Changes(session) | rpl::on_next([=] {
+		const auto origin = std::get_if<Data::FileOriginMessage>(
+			&_openFileOrigin.data);
+		const auto story = _stories ? _stories->story() : nullptr;
+		if ((origin && AyuLock::Closed(session->data().peer(origin->peer)))
+			|| (story && AyuLock::Closed(story->peer()))
+			|| (_message && AyuLock::Closed(_message->history()->peer))
+			|| (_peer && AyuLock::Closed(_peer))) {
+			close();
+			clearSession();
+		}
+	}, _sessionLifetime);
+
 	session->downloaderTaskFinished(
 	) | rpl::on_next([=] {
 		if (!isHidden()) {
@@ -8476,6 +8507,9 @@ bool OverlayWidget::moveToNext(int delta) {
 }
 
 bool OverlayWidget::moveToEntity(const Entity &entity, int preloadDelta) {
+	if (entity.item && AyuLock::Closed(entity.item->history()->peer)) {
+		return false;
+	}
 	if (!entity.valid()) {
 		return false;
 	}

@@ -43,7 +43,7 @@ enum class PasscodeAttempt : uchar {
 // Empty and Flood are answered at once, before any derivation. Otherwise the
 // derivation runs on a worker and done runs on the main thread with the
 // verdict, after the bad tries counters were bumped for a wrong one. Busy
-// while any lock screen's attempt is in flight: nothing starts and done is
+// while another passcode attempt is in flight: nothing starts and done is
 // never invoked. Does not unlock: Core::App().unlockPasscode() destroys the
 // main lock screen widget, so the caller runs it as its own last statement.
 [[nodiscard]] PasscodeAttempt TryPasscode(

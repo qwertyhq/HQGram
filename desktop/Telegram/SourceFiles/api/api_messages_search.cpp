@@ -17,6 +17,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item.h"
 #include "main/main_session.h"
 
+// AyuGram includes
+#include "ayu/hq_lock.h"
+
+
 namespace Api {
 namespace {
 
@@ -28,7 +32,10 @@ constexpr auto kSearchPerPage = 50;
 	auto result = MessageIdsList();
 	for (const auto &message : messages) {
 		const auto peerId = PeerFromMessage(message);
-		if (data->peerLoaded(peerId)) {
+		if (const auto peer = data->peerLoaded(peerId)) {
+			if (AyuLock::Closed(peer)) {
+				continue;
+			}
 			if (DateFromMessage(message)) {
 				const auto item = data->addNewMessage(
 					message,
@@ -102,6 +109,10 @@ void MessagesSearch::searchMore() {
 }
 
 void MessagesSearch::searchRequest() {
+	if (AyuLock::Closed(_history->peer)) {
+		_messagesFounds.fire({ 0, MessageIdsList(), RequestToToken(_request) });
+		return;
+	}
 	const auto nextToken = RequestToToken(_request);
 	if (!_offsetId) {
 		const auto it = _cacheOfStartByToken.find(nextToken);
@@ -167,6 +178,11 @@ void MessagesSearch::searchReceived(
 		mtpRequestId requestId,
 		const QString &nextToken) {
 	if (requestId != _requestId) {
+		return;
+	}
+	if (AyuLock::Closed(_history->peer)) {
+		_requestId = 0;
+		_messagesFounds.fire({ 0, MessageIdsList(), nextToken });
 		return;
 	}
 	auto &owner = _history->owner();

@@ -467,6 +467,7 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
                         for (int a = 0; a < res.messages.size(); a++) {
                             TLRPC.Message message = res.messages.get(a);
                             long did = MessageObject.getDialogId(message);
+                            if (com.radolyn.ayugram.lock.ChatLocks.closed(currentAccount, did)) continue;
                             int maxId = MessagesController.getInstance(currentAccount).deletedHistory.get(did);
                             if (maxId != 0 && message.id <= maxId) {
                                 continue;
@@ -625,6 +626,7 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
                         for (int a = 0; a < res.messages.size(); a++) {
                             TLRPC.Message message = res.messages.get(a);
                             long did = MessageObject.getDialogId(message);
+                            if (com.radolyn.ayugram.lock.ChatLocks.closed(currentAccount, did)) continue;
                             int maxId = MessagesController.getInstance(currentAccount).deletedHistory.get(did);
                             if (maxId != 0 && message.id <= maxId) {
                                 continue;
@@ -1333,6 +1335,7 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
                             MessagesController.getInstance(currentAccount).putChats(msgs.chats, false);
                             for (int i = 0; i < msgs.messages.size(); ++i) {
                                 TLRPC.Message msg = msgs.messages.get(i);
+                                if (com.radolyn.ayugram.lock.ChatLocks.closed(currentAccount, MessageObject.getDialogId(msg))) continue;
                                 publicPosts.add(new MessageObject(currentAccount, msg, false, true));
                             }
                             if (delegate != null) {

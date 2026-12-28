@@ -246,6 +246,13 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     // [NEWS-TRANSLATE] the feeds' translation and For you's question about it (0 the question, 1 the languages)
     private final NewsTranslator translator = new NewsTranslator(currentAccount, this::onPostTranslated);
     private int translateStep;
+    private boolean standalone;
+    public static NewsActivity standalone() {
+        NewsActivity screen = new NewsActivity();
+        screen.standalone = true;
+        return screen;
+    }
+
     private boolean translateFolding;
     private final HashSet<String> translateSkipPicked = new HashSet<>();
 
@@ -269,6 +276,8 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         return true;
     }
 
+    private int hqLocks = com.radolyn.ayugram.lock.ChatLocks.generation();
+
     @Override public void didReceivedNotification(int id, int account, Object... args) {
         if (id == NotificationCenter.channelNewsUpdated) {
             loadFeed(1, true);
@@ -288,6 +297,10 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
             getMessagesStorage().updateNewsFeedState(1, state.offset, state.readPosition);
             updateNewPostsPill(1, true);
         } else if (id == NotificationCenter.dialogsNeedReload) {
+            if (hqLocks != com.radolyn.ayugram.lock.ChatLocks.generation()) {
+                hqLocks = com.radolyn.ayugram.lock.ChatLocks.generation();
+                for (FeedState feed : feeds) if (feed != null) update(feed);
+            }
             // [NEWS-SOURCES] the archive's channels, as they load, are what the archive question counts
             if (NewsHints.isArchiveAnswered(currentAccount)) return;
             int count = NewsSettings.countArchivedChannels(currentAccount);
@@ -353,7 +366,8 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         // A glass header as in Settings: the For you / Added switch in the middle, the "…" pill on the right.
         simpleActionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override public void onItemClick(int id) {
-                if (id == MODE_TOGGLE) setExpandedMode(!expandedMode);
+                if (id == -1 && standalone) finishFragment();
+                else if (id == MODE_TOGGLE) setExpandedMode(!expandedMode);
                 else if (id == -1 && NewsAds.CONSTRUCTOR) showAdsMenu(); // [NEWS-ADS] the trial ads' constructor in the left corner
                 else if (id == -1) openNewsSettings(); // [NEWS-SETTINGS] the gear
             }
@@ -364,7 +378,10 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         modeToggle = menu.addItem(MODE_TOGGLE, expandedMode ? R.drawable.news_compact : R.drawable.news_expanded);
         updateModeToggle(false);
         // [NEWS-ADS] The left corner island switches the trial ad designs.
-        if (NewsAds.CONSTRUCTOR) {
+        if (standalone) {
+            simpleActionBar.setBackButtonImage(R.drawable.ic_ab_back);
+            simpleActionBar.setBackButtonContentDescription(getString(R.string.Back));
+        } else if (NewsAds.CONSTRUCTOR) {
             simpleActionBar.setBackButtonImage(R.drawable.msg_palette);
             simpleActionBar.setBackButtonContentDescription("Ad designs");
         } else {
@@ -619,6 +636,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
             for (Object object : state.items) {
                 if (object instanceof MessageObject) {
                     MessageObject message = (MessageObject) object;
+                    if (com.radolyn.ayugram.lock.ChatLocks.quiet(message)) continue;
                     if (hiddenChannels != null && hiddenChannels.contains(-message.getDialogId())) continue;
                     // never two prompts side by side
                     if (hint != null && shownPosts == pinchHintSlot) {
@@ -1030,6 +1048,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     }
 
     private void loadFeed(int page, boolean refresh) {
+        if (destroyed || !standalone && !com.radolyn.ayugram.ui.NewsTab.enabled(currentAccount)) return;
         FeedState state = feeds[page];
         if (destroyed) return;
         if (state.loading) {
@@ -1352,6 +1371,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     }
 
     private void loadCategories() {
+        if (destroyed || !standalone && !com.radolyn.ayugram.ui.NewsTab.enabled(currentAccount)) return;
         if (categoriesLoading || destroyed) return;
         categoriesLoading = true;
         categoriesError = false;
@@ -2166,7 +2186,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         for (FeedState state : feeds) {
             if (state.readRunnable != null) {
                 AndroidUtilities.cancelRunOnUIThread(state.readRunnable);
-                state.readRunnable.run();
+                if (standalone || com.radolyn.ayugram.ui.NewsTab.enabled(currentAccount)) state.readRunnable.run();
             }
             state.list = null;
             state.scrollHelper = null;
@@ -4176,6 +4196,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     }
 
     private void loadFeedOpenRefresh(int page) {
+        if (destroyed || !standalone && !com.radolyn.ayugram.ui.NewsTab.enabled(currentAccount)) return;
         if (destroyed || page != 0 && page != 1) return;
         FeedState state = feeds[page];
         if (state.openRefreshInFlight || state.loading) return;

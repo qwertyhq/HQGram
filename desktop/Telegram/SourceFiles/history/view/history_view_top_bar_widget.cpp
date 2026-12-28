@@ -76,6 +76,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/hq_typing.h"
 #include "boxes/peers/edit_participants_box.h"
 #include "data/data_chat_filters.h"
 #include "history/admin_log/history_admin_log_section.h"
@@ -145,6 +146,8 @@ TopBarWidget::TopBarWidget(
 , _titlePeerText(st::windowMinWidth / 3)
 , _onlineUpdater([=] { updateOnlineDisplay(); }) {
 	setAttribute(Qt::WA_OpaquePaintEvent);
+
+	AyuTyping::Changes() | rpl::on_next([=] { update(); }, lifetime());
 
 	_clear->setTextTransform(Ui::RoundButtonTextTransform::ToUpper);
 	_forward->setTextTransform(Ui::RoundButtonTextTransform::ToUpper);
@@ -807,6 +810,17 @@ bool TopBarWidget::paintSendAction(
 		int outerWidth,
 		style::color fg,
 		crl::time now) {
+	const auto peer = _activeChat.key.peer();
+	if (peer && AyuTyping::Active(peer)) {
+		p.setPen(fg);
+		Ui::DrawTextLeft(
+			p,
+			x,
+			y,
+			outerWidth,
+			st::dialogsTextFont->elided(AyuTyping::Indicator(peer), availableWidth));
+		return true;
+	}
 	if (!_sendAction) {
 		return false;
 	}

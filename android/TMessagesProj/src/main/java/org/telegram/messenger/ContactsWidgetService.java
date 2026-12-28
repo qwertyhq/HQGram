@@ -102,6 +102,10 @@ class ContactsRemoteViewsFactory implements RemoteViewsService.RemoteViewsFactor
                 rv.setViewVisibility(a == 0 ? R.id.contacts_widget_item1 : R.id.contacts_widget_item2, View.VISIBLE);
 
                 Long id = dids.get(position * 2 + a);
+                if (com.radolyn.ayugram.lock.ChatLocks.configured(accountInstance.getCurrentAccount(), id)) {
+                    rv.setViewVisibility(a == 0 ? R.id.contacts_widget_item1 : R.id.contacts_widget_item2, View.INVISIBLE);
+                    continue;
+                }
                 String name;
 
                 TLRPC.FileLocation photoPath = null;

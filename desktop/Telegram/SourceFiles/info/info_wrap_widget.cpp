@@ -54,6 +54,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_layers.h"
 
 // AyuGram includes
+#include "ayu/hq_lock.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/features/filters/filters_cache_controller.h"
 #include "ayu/ui/settings/filters/edit_filter.h"
@@ -170,6 +171,25 @@ WrapWidget::WrapWidget(
 	}, lifetime());
 	restoreHistoryStack(memento->takeStack());
 	subscribeToThreadDestroyed();
+	AyuLock::Changes(&window->session()) | rpl::on_next([=] {
+		const auto session = &_controller->session();
+		std::erase_if(_historyStack, [=](const auto &entry) {
+			return entry.section->key().isLocked(session);
+		});
+		if (!key().isLocked(session)) {
+			return;
+		}
+		hide();
+		if (_wrap.current() == Wrap::Layer) {
+			window->hideSpecialLayer();
+		} else if (_wrap.current() == Wrap::Narrow) {
+			window->showBackFromStack(Window::SectionShow(
+				anim::type::instant,
+				anim::activation::background));
+		} else {
+			_removeRequests.fire({});
+		}
+	}, lifetime());
 }
 
 void WrapWidget::subscribeToThreadDestroyed() {
@@ -347,6 +367,9 @@ void WrapWidget::injectActiveProfile(Dialogs::Key key) {
 }
 
 void WrapWidget::injectActivePeerProfile(not_null<PeerData*> peer) {
+	if (AyuLock::Closed(peer)) {
+		return;
+	}
 	const auto firstPeer = hasStackHistory()
 		? _historyStack.front().section->peer()
 		: _controller->peer();
@@ -1038,6 +1061,9 @@ bool WrapWidget::showInternal(
 			return false;
 		}
 		auto content = infoMemento->content();
+		if (content->key().isLocked(&_controller->session())) {
+			return true;
+		}
 		auto skipInternal = hasStackHistory()
 			&& (params.way == Window::SectionShow::Way::ClearStack);
 		if (_controller->validateMementoPeer(content)) {
@@ -1124,6 +1150,9 @@ bool WrapWidget::returnToFirstStackFrame(
 void WrapWidget::showNewContent(
 		not_null<ContentMemento*> memento,
 		const Window::SectionShow &params) {
+	if (memento->key().isLocked(&_controller->session())) {
+		return;
+	}
 	const auto saveToStack = (_content != nullptr)
 		&& (params.way == Window::SectionShow::Way::Forward);
 	const auto needAnimation = (_content != nullptr)

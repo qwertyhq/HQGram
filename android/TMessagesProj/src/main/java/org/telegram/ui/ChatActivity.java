@@ -18,6 +18,7 @@ import static org.telegram.messenger.LocaleController.formatString;
 import static org.telegram.messenger.LocaleController.getString;
 import static org.telegram.ui.bots.AffiliateProgramFragment.percents;
 
+import com.radolyn.ayugram.voice.VoiceFile;
 import android.Manifest;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
@@ -2728,6 +2729,7 @@ public class ChatActivity extends BaseFragment implements
 
     @Override
     public boolean onFragmentCreate() {
+        if (com.radolyn.ayugram.lock.ChatLocks.closed(currentAccount, com.radolyn.ayugram.lock.LockScreen.peer(this))) return false;
         if (arguments.getBoolean("from_news", false)) {
             getMessagesController().setSkipPeerDialogOnLoad(classGuid, true);
         }
@@ -16849,7 +16851,7 @@ public class ChatActivity extends BaseFragment implements
     }
 
     public void updateMessagesVisiblePart(boolean inLayout) {
-        if (chatListView == null || fragmentView == null) {
+        if (chatListView == null || fragmentView == null || com.radolyn.ayugram.lock.LockScreen.covered(this)) {
             return;
         }
         int count = chatListView.getChildCount();
@@ -35224,6 +35226,9 @@ public class ChatActivity extends BaseFragment implements
                 updatePinnedMessageView(false);
                 break;
             }
+            case VoiceFile.ACTION:
+                VoiceFile.received(this, selectedObject);
+                break;
             case AyuChatActions.OPTION_READ_UNTIL: {
                 if (chatMode == MODE_DEFAULT && !isThreadChat() && !isTopic) {
                     AyuGhost.readUntil(currentAccount, selectedObject);
@@ -47537,6 +47542,13 @@ public class ChatActivity extends BaseFragment implements
         allowPin = allowPin && message.getId() > 0 && (message.messageOwner.action == null || message.messageOwner.action instanceof TLRPC.TL_messageActionEmpty) && !message.isExpiredStory() && message.type != MessageObject.TYPE_STORY_MENTION;
         boolean noforwards = isPeerNoForwards() || message.messageOwner.noforwards || getDialogId() == UserObject.VERIFY;
         boolean noforwardsOrPaidMedia = noforwards || message.type == MessageObject.TYPE_PAID_MEDIA;
+        if (!noforwardsOrPaidMedia && !isEphemeral && message.messageOwner.ttl == 0 &&
+                message.getDocument() != null && !message.isVoiceOnce() && !message.isRoundOnce() &&
+                VoiceFile.audio(message.getDocumentName(), message.getMimeType()) && VoiceFile.allowed(this)) {
+            items.add(getString(R.string.HqAsVoice));
+            options.add(VoiceFile.ACTION);
+            icons.add(R.drawable.input_mic);
+        }
         boolean allowUnpin = !isEphemeral && message.getDialogId() != mergeDialogId && allowPin && (pinnedMessageObjects.containsKey(message.getId()) || groupedMessages != null && !groupedMessages.messages.isEmpty() && pinnedMessageObjects.containsKey(groupedMessages.messages.get(0).getId())) && !message.isExpiredStory();
         boolean allowEdit = !isEphemeral && message.canEditMessage(currentChat) && !chatActivityEnterView.hasAudioToSend() && message.getDialogId() != mergeDialogId && message.type != MessageObject.TYPE_STORY && message.type != MessageObject.TYPE_POLL;
         if (allowEdit && groupedMessages != null) {

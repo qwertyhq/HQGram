@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_news_settings.h"
 #include "apiwrap.h"
 #include "core/application.h"
+#include "core/core_settings.h"
 #include "data/components/sponsored_messages.h"
 #include "data/data_channel.h"
 #include "data/data_histories.h"
@@ -25,7 +26,40 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/hq_news.h"
 
+
+namespace Ayu {
+namespace {
+
+constexpr auto kShowNewsPref = "hqgram/show-news";
+
+rpl::event_stream<> &NewsChanges() {
+	static auto changes = rpl::event_stream<>();
+	return changes;
+}
+
+} // namespace
+
+bool NewsShown() {
+	return Core::App().settings().readPref<bool>(kShowNewsPref, true);
+}
+
+void SetNewsShown(bool shown) {
+	if (NewsShown() == shown) {
+		return;
+	}
+	Core::App().settings().writePref<bool>(kShowNewsPref, shown);
+	NewsChanges().fire({});
+}
+
+rpl::producer<bool> NewsShownValue() {
+	return NewsChanges().events_starting_with({}) | rpl::map([] {
+		return NewsShown();
+	});
+}
+
+} // namespace Ayu
 
 namespace Api {
 namespace {
@@ -239,6 +273,9 @@ constexpr auto kVisitBackgroundTimeout = 5 * 60 * crl::time(1000);
 } // namespace
 
 bool NewsAvailable(not_null<Main::Session*> session) {
+	if (!Ayu::NewsShown()) {
+		return false;
+	}
 	const auto value = session->appConfig().get<QString>(
 		u"news_feed"_q,
 		u"enabled"_q);
@@ -251,7 +288,8 @@ rpl::producer<bool> NewsAvailableValue(not_null<Main::Session*> session) {
 	const auto weak = base::make_weak(session);
 	return rpl::merge(
 		session->appConfig().value(),
-		Data::AmPremiumValue(session) | rpl::to_empty
+		Data::AmPremiumValue(session) | rpl::to_empty,
+		Ayu::NewsShownValue() | rpl::to_empty
 	) | rpl::take_while([=] {
 		return weak != nullptr;
 	}) | rpl::map([=] {
@@ -305,10 +343,16 @@ NewsFeed::NewsFeed(
 , _query(query)
 , _api(&session->mtp()) {
 	Expects(query.isEmpty() || type == NewsFeedType::ForYou);
+	Ayu::NewsShownValue() | rpl::on_next([=](bool shown) {
+		if (!shown) {
+			_api.request(base::take(_requestId)).cancel();
+			_api.request(base::take(_adsRequestId)).cancel();
+		}
+	}, _lifetime);
 }
 
 void NewsFeed::requestNext(int limit) {
-	if (_requestId || _full) {
+	if (!Ayu::NewsShown() || _requestId || _full) {
 		return;
 	} else if (_type == NewsFeedType::ForYou) {
 		requestForYou(limit);
@@ -356,7 +400,10 @@ void NewsFeed::requestForYou(int limit) {
 }
 
 void NewsFeed::requestAds(Fn<void(Data::SponsoredForNews&&)> done) {
-	if (_adsRequestId || _adsFinished || !_query.isEmpty()) {
+	if (!Ayu::NewsShown()
+		|| _adsRequestId
+		|| _adsFinished
+		|| !_query.isEmpty()) {
 		return;
 	} else if (AyuSettings::getInstance().disableAds()) {
 		_adsFinished = true;
@@ -496,6 +543,13 @@ NewsReadMark::NewsReadMark(not_null<ApiWrap*> api)
 : _session(&api->session())
 , _api(&api->instance())
 , _retryTimer([=] { send(); }) {
+	Ayu::NewsShownValue() | rpl::on_next([=](bool shown) {
+		if (!shown) {
+			dropPending();
+			_sent = Read();
+			_api.request(base::take(_requestId)).cancel();
+		}
+	}, _lifetime);
 }
 
 Data::MessagePosition NewsReadMark::issuedTill() const {
@@ -575,7 +629,10 @@ void NewsReadMark::applyMark(Data::MessagePosition mark) {
 }
 
 void NewsReadMark::send() {
-	if (_requestId) {
+	if (!Ayu::NewsShown()) {
+		dropPending();
+		return;
+	} else if (_requestId) {
 		return;
 	} else if (!NewsFeedBefore(_mark, _pending.till)) {
 		dropPending();
@@ -607,6 +664,11 @@ void NewsReadMark::sendDone(const MTPUpdates &result) {
 }
 
 void NewsReadMark::requestConfirmation(Data::MessagePosition till) {
+	if (!Ayu::NewsShown()) {
+		_requestId = 0;
+		_sent = Read();
+		return;
+	}
 	const auto revision = _session->api().newsSettings().nextSourcesRevision();
 	_requestId = _api.request(MTPfeed_GetFeed(
 		MTP_flags(0),

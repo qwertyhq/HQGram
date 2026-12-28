@@ -10,6 +10,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/flags.h"
 #include "base/flat_map.h"
 
+#include <memory>
+
+namespace AyuLock {
+class ExportFilter;
+} // namespace AyuLock
+
 namespace Export {
 namespace Output {
 enum class Format;
@@ -120,6 +126,8 @@ struct Settings {
 };
 
 struct Environment {
+	std::shared_ptr<AyuLock::ExportFilter> lockedChats;
+	QString skippedChatsText;
 	QString internalLinksDomain;
 	QByteArray aboutTelegram;
 	QByteArray aboutContacts;

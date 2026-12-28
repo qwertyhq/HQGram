@@ -3009,6 +3009,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         return;
                     }
                     finishFragment();
+                } else if (id == com.radolyn.ayugram.export.ExportChat.ACTION) {
+                    com.radolyn.ayugram.export.ExportChat.show(ProfileActivity.this, getDialogId());
+                } else if (id == com.radolyn.ayugram.lock.LockScreen.ACTION) {
+                    com.radolyn.ayugram.lock.LockScreen.toggle(ProfileActivity.this, getDialogId(), () -> createActionBarMenu(false));
                 } else if (id == com.radolyn.ayugram.ghost.ChatGhost.ACTION) {
                     com.radolyn.ayugram.ghost.ChatGhost.choose(ProfileActivity.this, getDialogId(), () -> createActionBarMenu(false));
                 } else if (id == HiddenPeers.ACTION) {
@@ -13040,6 +13044,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
         Context context = actionBar.getContext();
         otherItem.removeAllSubItems();
+        if (getDialogId() != 0 && !DialogObject.isEncryptedDialog(getDialogId())) {
+            otherItem.addSubItem(com.radolyn.ayugram.export.ExportChat.ACTION, R.drawable.msg_view_file, getString(R.string.HqChatExport));
+        }
+        if (getDialogId() != 0 && getDialogId() != getUserConfig().getClientUserId()) otherItem.addSubItem(com.radolyn.ayugram.lock.LockScreen.ACTION, R.drawable.msg_mini_lock2,
+            getString(com.radolyn.ayugram.lock.LockScreen.label(currentAccount, getDialogId())));
         if (getDialogId() != 0 && getDialogId() != getUserConfig().getClientUserId()) {
             otherItem.addSubItem(com.radolyn.ayugram.ghost.ChatGhost.ACTION, R.drawable.ayu_ghost, getString(R.string.HqHere));
         }

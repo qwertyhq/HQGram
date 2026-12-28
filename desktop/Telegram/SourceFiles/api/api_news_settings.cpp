@@ -105,12 +105,15 @@ NewsSettings::NewsSettings(not_null<ApiWrap*> api)
 			_refreshTimer.callEach(kRefreshEach);
 		} else {
 			_refreshTimer.cancel();
+			_api.request(base::take(_loadRequestId)).cancel();
+			_api.request(base::take(_sourcesRequestId)).cancel();
+			_api.request(base::take(_foldersRequestId)).cancel();
 		}
 	}, _lifetime);
 }
 
 void NewsSettings::reload() {
-	if (_loadRequestId || _saveRequestId) {
+	if (!NewsAvailable(_session) || _loadRequestId || _saveRequestId) {
 		return;
 	}
 	const auto revision = _revision;
@@ -232,6 +235,14 @@ void NewsSettings::saveSources(
 		std::optional<base::flat_set<int>> filterIds,
 		Fn<void()> done,
 		Fn<void(const MTP::Error &)> fail) {
+	if (!NewsAvailable(_session)) {
+		if (fail) {
+			fail(MTP::Error(MTP_rpc_error(
+				MTP_int(406),
+				MTP_string(QString()))));
+		}
+		return;
+	}
 	using Flag = MTPDfeedSourcesSettings::Flag;
 	const auto &current = _sources.current();
 	const auto exclude = excludeArchive.value_or(_sourcesRequestId

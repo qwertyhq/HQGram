@@ -52,6 +52,20 @@ public final class AyuChatActions {
             layout.setFitItems(true);
             addItem(chat, layout, R.drawable.msg_arrow_back, R.string.Back,
                     () -> header.getPopupLayout().getSwipeBack().closeForeground());
+            addItem(chat, layout, R.drawable.msg_secret, com.radolyn.ayugram.lock.LockScreen.label(account, dialogId), () -> {
+                header.toggleSubMenu();
+                com.radolyn.ayugram.lock.LockScreen.toggle(chat, dialogId, null);
+            });
+            if (!org.telegram.messenger.DialogObject.isEncryptedDialog(dialogId)) {
+                addItem(chat, layout, R.drawable.msg_edit, R.string.HqTyping, () -> {
+                    header.toggleSubMenu();
+                    com.radolyn.ayugram.typing.Typing.choose(chat, topicId);
+                });
+                addItem(chat, layout, R.drawable.msg_view_file, R.string.HqChatExport, () -> {
+                    header.toggleSubMenu();
+                    com.radolyn.ayugram.export.ExportChat.show(chat, dialogId);
+                });
+            }
             read = addItem(chat, layout, R.drawable.msg_check_s, R.string.AyuMarkRead, () -> {
                 header.toggleSubMenu();
                 markRead.run();

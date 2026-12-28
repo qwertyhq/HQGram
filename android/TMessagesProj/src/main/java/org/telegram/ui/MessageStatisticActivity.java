@@ -90,7 +90,8 @@ import org.telegram.ui.Stories.StoriesUtilities;
 import java.util.ArrayList;
 import java.util.HashSet;
 
-public class MessageStatisticActivity extends BaseFragment implements NotificationCenter.NotificationCenterDelegate {
+public class MessageStatisticActivity extends BaseFragment implements NotificationCenter.NotificationCenterDelegate, com.radolyn.ayugram.lock.LockScreen.ProtectedScreen {
+    @Override public long lockDialogId() { return -chatId; }
 
     private TLRPC.ChatFull chat;
     private final long chatId;

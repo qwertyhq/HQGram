@@ -29,6 +29,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/format_values.h"
 #include "ui/unread_badge.h"
 
+// AyuGram includes
+#include "ayu/hq_lock.h"
+
+
 namespace Dialogs {
 namespace {
 
@@ -70,7 +74,10 @@ namespace {
 		not_null<History*> history,
 		not_null<PeerData*> peer) {
 	QStringList parts;
-	if (item->isService()) {
+	if (AyuLock::Closed(peer)) {
+		parts << AyuLock::ClosedText();
+		return parts;
+	} else if (item->isService()) {
 		return parts;
 	}
 	const auto dateTime = ItemDateTime(item);
@@ -242,13 +249,15 @@ QString RowAccessibilityName(
 		parts << tr::lng_sr_chat_pinned(tr::now);
 	}
 
-	if (const auto draft = history->cloudDraft(MsgId(0), PeerId(0))) {
-		if (!draft->textWithTags.text.isEmpty()) {
-			parts << tr::lng_from_draft(tr::now);
-		}
-	} else if (const auto localDraft = history->localDraft(MsgId(0), PeerId(0))) {
-		if (!localDraft->textWithTags.text.isEmpty()) {
-			parts << tr::lng_from_draft(tr::now);
+	if (!AyuLock::Closed(peer)) {
+		if (const auto draft = history->cloudDraft(MsgId(0), PeerId(0))) {
+			if (!draft->textWithTags.text.isEmpty()) {
+				parts << tr::lng_from_draft(tr::now);
+			}
+		} else if (const auto localDraft = history->localDraft(MsgId(0), PeerId(0))) {
+			if (!localDraft->textWithTags.text.isEmpty()) {
+				parts << tr::lng_from_draft(tr::now);
+			}
 		}
 	}
 
@@ -385,6 +394,20 @@ QString SubItemValue(
 	const auto peer = history->peer;
 	if (!peer) {
 		return {};
+	}
+
+	if (AyuLock::Closed(peer)) {
+		switch (item) {
+		case SubItem::Draft:
+		case SubItem::Sender:
+		case SubItem::Delivery:
+		case SubItem::Reactions:
+			return {};
+		case SubItem::Message:
+			return AyuLock::ClosedText();
+		default:
+			break;
+		}
 	}
 
 	switch (item) {

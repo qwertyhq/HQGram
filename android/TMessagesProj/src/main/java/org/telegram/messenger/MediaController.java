@@ -3709,6 +3709,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     }
 
     public boolean playMessage(final MessageObject messageObject, boolean silent) {
+        if (com.radolyn.ayugram.lock.ChatLocks.hidden(messageObject)) return false;
         if (messageObject == null) {
             return false;
         }

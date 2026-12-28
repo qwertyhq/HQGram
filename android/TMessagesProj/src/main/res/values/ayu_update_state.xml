@@ -1,0 +1,12 @@
+<resources>
+    <string name="HqUpdateReady">Update downloaded</string>
+    <string name="HqUpdateInstall">Install update</string>
+    <string name="HqInstallNow">Install</string>
+    <string name="HqUpdateLater">Later</string>
+    <string name="HqUpdatePercent">Downloading %1$d%%</string>
+    <string name="HqUpdateChannel">HQGram updates</string>
+    <string name="HqUpdateTap">Tap to install</string>
+    <string name="HqUpdateInterrupted">Download interrupted</string>
+    <string name="HqUpdateNetwork">Could not download the file</string>
+    <string name="HqUpdateCorrupt">File verification failed</string>
+</resources>

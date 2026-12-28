@@ -680,6 +680,7 @@ public abstract class BaseFragment {
 
     @CallSuper
     public void onResume() {
+        com.radolyn.ayugram.lock.LockScreen.resume(this);
         isPaused = false;
         if (actionBar != null) {
             actionBar.onResume();
@@ -692,6 +693,7 @@ public abstract class BaseFragment {
 
     @CallSuper
     public void onPause() {
+        com.radolyn.ayugram.lock.LockScreen.pause(this);
         if (actionBar != null) {
             actionBar.onPause();
         }

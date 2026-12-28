@@ -1,0 +1,15 @@
+<resources>
+    <string name="HqGraffiti">Граффити</string>
+    <string name="HqUndo">Отменить</string>
+    <string name="HqRedo">Повторить</string>
+    <string name="HqClear">Очистить</string>
+    <string name="HqPen">Перо</string>
+    <string name="HqArrow">Стрелка</string>
+    <string name="HqMarker">Маркер</string>
+    <string name="HqNeon">Неон</string>
+    <string name="HqEraser">Ластик</string>
+    <string name="HqThickness">Толщина</string>
+    <string name="HqAsSticker">Стикером</string>
+    <string name="HqAsPicture">Картинкой</string>
+    <string name="HqDrawError">Не удалось сохранить рисунок. Проверьте холст и попробуйте ещё раз.</string>
+</resources>

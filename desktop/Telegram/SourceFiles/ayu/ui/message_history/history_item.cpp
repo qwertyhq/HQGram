@@ -7,6 +7,7 @@
 #include "ayu/ui/message_history/history_item.h"
 
 #include "ayu/hq_ui_lang.h"
+#include "ayu/hq_lock.h"
 
 #include "api/api_text_entities.h"
 #include "ayu/data/entities.h"
@@ -79,6 +80,9 @@ void GenerateItems(
 	not_null<History*> history,
 	const AyuMessageBase &message,
 	Fn<void(OwnedItem item, TimeId sentDate, MsgId)> callback) {
+	if (AyuLock::Closed(history->peer)) {
+		return;
+	}
 	const auto owner = &history->owner();
 	const auto from = [&]() -> PeerData* {
 		if (const auto user = owner->userLoaded(message.fromId)) {

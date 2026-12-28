@@ -21,4 +21,8 @@ void Migrate(not_null<PeerData*> from, not_null<PeerData*> to);
 [[nodiscard]] bool hideStories(not_null<PeerData*> peer);
 [[nodiscard]] rpl::producer<> Changes(not_null<Main::Session*> session);
 
+// What really applies to the chat: its own rules over the general mode.
+[[nodiscard]] Status CurrentStatus(not_null<PeerData*> peer);
+[[nodiscard]] rpl::producer<Status> StatusValue(not_null<PeerData*> peer);
+
 } // namespace AyuGhost

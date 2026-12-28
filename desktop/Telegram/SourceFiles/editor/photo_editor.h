@@ -111,6 +111,7 @@ private:
 	bool _colorLineShown = false;
 	rpl::event_stream<PhotoModifications> _done;
 	rpl::event_stream<> _cancel;
+	const bool _graffiti = false;
 	const bool _hasSaveButton = false;
 	bool _saveEnabled = true;
 	rpl::event_stream<PhotoModifications> _save;

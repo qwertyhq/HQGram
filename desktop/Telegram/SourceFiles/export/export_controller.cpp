@@ -15,6 +15,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "export/output/export_output_stats.h"
 #include "mtproto/mtp_instance.h"
 
+// AyuGram includes
+#include "ayu/hq_locked_export_policy.h"
+
+
 namespace Export {
 namespace {
 
@@ -88,6 +92,7 @@ private:
 	void exportSessions();
 	void exportOtherData();
 	void exportDialogs();
+	bool locked(PeerId peer) const;
 	void exportNextDialog();
 	void exportTopic();
 
@@ -120,6 +125,7 @@ private:
 
 	Data::DialogsInfo _dialogsInfo;
 	int _dialogIndex = -1;
+	int _skippedChats = 0;
 
 	int _messagesWritten = 0;
 	int _messagesCount = 0;
@@ -453,6 +459,13 @@ void ControllerObject::collectDialogsList() {
 		}
 		return true;
 	}, [=](Data::DialogsInfo &&result) {
+		const auto remove = [&](auto &list) {
+			_skippedChats += int(std::erase_if(list, [&](const auto &dialog) {
+				return locked(dialog.peerId);
+			}));
+		};
+		remove(result.chats);
+		remove(result.left);
 		_dialogsInfo = std::move(result);
 		exportNext();
 	});
@@ -577,6 +590,11 @@ void ControllerObject::exportOtherData() {
 	});
 }
 
+bool ControllerObject::locked(PeerId peer) const {
+	return !_environment.lockedChats
+		|| _environment.lockedChats->closed(peer.value);
+}
+
 void ControllerObject::exportDialogs() {
 	if (ioCatchError(_writer->writeDialogsStart(_dialogsInfo))) {
 		return;
@@ -587,7 +605,11 @@ void ControllerObject::exportDialogs() {
 
 void ControllerObject::exportNextDialog() {
 	const auto index = ++_dialogIndex;
-	const auto info = _dialogsInfo.item(index);
+	auto info = _dialogsInfo.item(index);
+	while (info && locked(info->peerId)) {
+		++_skippedChats;
+		info = _dialogsInfo.item(++_dialogIndex);
+	}
 	if (info) {
 		_api.requestMessages(*info, [=](const Data::DialogInfo &info) {
 			if (ioCatchError(_writer->writeDialogStart(info))) {
@@ -763,6 +785,11 @@ int ControllerObject::substepsInStep(Step step) const {
 }
 
 void ControllerObject::exportTopic() {
+	if (locked(PeerId(_topicPeerId))) {
+		++_skippedChats;
+		exportNext();
+		return;
+	}
 	auto topicInfo = Data::DialogInfo();
 	topicInfo.type = Data::DialogInfo::Type::PublicSupergroup;
 	topicInfo.name = _topicTitle.toUtf8();
@@ -829,6 +856,7 @@ ProcessingState ControllerObject::stateTopic(
 
 void ControllerObject::setFinishedState() {
 	setState(FinishedState{
+		_skippedChats ? _environment.skippedChatsText.arg(_skippedChats) : QString(),
 		_writer->mainFilePath(),
 		_stats.filesCount(),
 		_stats.bytesCount() });

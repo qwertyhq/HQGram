@@ -3452,12 +3452,13 @@ void ActionsFiller::fill() {
 	startBlock();
 	const auto controller = _controller->parentController();
 	const auto peer = _peer;
-	AddActionButton(
+	const auto ghost = AddActionButton(
 		_wrap,
 		rpl::single(AyuGhost::Text(AyuGhost::Phrase::Here)),
 		rpl::single(true),
 		[=] { AyuGhost::ShowChatSettings(controller, peer); },
-		&st::menuIconGroupReactions);
+		nullptr);
+	AyuGhost::SetupProfileButton(ghost->entity(), peer);
 	if (const auto user = _peer->asUser()) {
 		fillUserActions(user);
 	} else if (const auto channel = _peer->asChannel()) {

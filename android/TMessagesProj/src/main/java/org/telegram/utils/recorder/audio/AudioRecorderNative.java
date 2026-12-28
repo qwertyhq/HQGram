@@ -8,7 +8,7 @@ import java.nio.ByteBuffer;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Owns one native Ogg/Opus encoder context. */
-final class AudioRecorderNative {
+public final class AudioRecorderNative {
 
     private long nativeHandle;
     private final AtomicBoolean released = new AtomicBoolean(false);
@@ -17,7 +17,7 @@ final class AudioRecorderNative {
         this.nativeHandle = nativeHandle;
     }
 
-    static @Nullable AudioRecorderNative create(
+    public static @Nullable AudioRecorderNative create(
             @NonNull File outputFile,
             int sampleRate,
             @Nullable File prefixFile,
@@ -34,7 +34,7 @@ final class AudioRecorderNative {
         return handle == 0L ? null : new AudioRecorderNative(handle);
     }
 
-    int writeFrame(@NonNull ByteBuffer frame, int length) {
+    public int writeFrame(@NonNull ByteBuffer frame, int length) {
         checkNotReleased();
         return nWriteFrame(nativeHandle, frame, length);
     }
@@ -44,7 +44,7 @@ final class AudioRecorderNative {
         return nFlush(nativeHandle);
     }
 
-    boolean finish() {
+    public boolean finish() {
         if (!released.compareAndSet(false, true)) {
             return false;
         }
@@ -53,7 +53,7 @@ final class AudioRecorderNative {
         return handle != 0L && nFinish(handle);
     }
 
-    void recycle() {
+    public void recycle() {
         if (!released.compareAndSet(false, true)) {
             return;
         }
@@ -73,7 +73,7 @@ final class AudioRecorderNative {
         return nCropOpusFile(source, destination, startMs, endMs);
     }
 
-    static @Nullable byte[] getWaveform(@NonNull String path) {
+    public static @Nullable byte[] getWaveform(@NonNull String path) {
         return nGetWaveform(path);
     }
 

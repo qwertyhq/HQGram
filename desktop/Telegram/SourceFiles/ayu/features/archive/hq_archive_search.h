@@ -4,9 +4,22 @@
 
 #include <QtCore/QString>
 
+#include <set>
+
 namespace Ayu::Archive {
 
+// The closed chats, or the opened ones if the list could not be read.
+struct Visibility {
+	std::set<ID> dialogs;
+	bool failed = false;
+
+	[[nodiscard]] bool closed(ID dialogId) const {
+		return failed != dialogs.contains(dialogId);
+	}
+};
+
 struct SearchQuery {
+	Visibility visibility;
 	ID userId = 0;
 	ID dialogId = 0;
 	ID senderId = 0;
@@ -29,6 +42,7 @@ struct SearchRow {
 };
 
 struct SearchResult {
+	qint64 skipped = 0;
 	std::vector<SearchRow> rows;
 	QString error;
 };
@@ -44,6 +58,7 @@ struct SenderResult {
 [[nodiscard]] SenderResult Senders(
 	const QString &databasePath,
 	ID userId,
-	ID dialogId = 0);
+	ID dialogId = 0,
+	const Visibility &visibility = {});
 
 } // namespace Ayu::Archive

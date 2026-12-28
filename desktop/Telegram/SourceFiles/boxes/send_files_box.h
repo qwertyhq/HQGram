@@ -279,7 +279,11 @@ private:
 	void preparePreview();
 	void generatePreviewFrom(int fromBlock);
 
-	void send(Api::SendOptions options, bool ctrlShiftEnter = false);
+	void send(
+		Api::SendOptions options,
+		bool ctrlShiftEnter = false,
+		bool voiceApproved = false);
+	void convertToVoice(int fileIndex);
 	void stash();
 	[[nodiscard]] Fn<void(Api::SendOptions)> sendCallback();
 	void captionResized();

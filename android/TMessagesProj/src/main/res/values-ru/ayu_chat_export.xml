@@ -1,0 +1,26 @@
+<resources>
+    <string name="HqChatExport">Экспорт переписки</string>
+    <string name="HqExportLimit">Размер файла до, МБ</string>
+    <string name="HqExportFrom">С</string>
+    <string name="HqExportUntil">По</string>
+    <string name="HqExportAll">За всё время</string>
+    <string name="HqExportStart">Выбрать место для ZIP</string>
+    <string name="HqExportDelay">Telegram разрешит экспорт через %1$s. После этого запустите его ещё раз.</string>
+    <string name="HqExportWait">Пауза по запросу Telegram — %1$s</string>
+    <string name="HqExportFailed">Экспорт не удался. Проверьте интернет и свободное место.</string>
+    <string name="HqExportDone">Экспорт завершён</string>
+    <string name="HqExportBusy">Идёт экспорт</string>
+    <string name="HqExportCount">Сохранено сообщений — %1$d</string>
+    <string name="HqExportRound">Видеосообщения</string>
+    <string name="HqExportVoice">Голосовые сообщения</string>
+    <string name="HqExportFiles">Файлы</string>
+    <string name="HqExportStickers">Стикеры</string>
+    <string name="HqExportPhotos">Фото</string>
+    <string name="HqExportVideos">Видео</string>
+    <string name="HqExportZipInfo">В ZIP сообщения будут открытым текстом. Экспорт секретных чатов через Telegram недоступен.</string>
+    <string name="HqExportCancel">Экспорт отменён</string>
+    <string name="HqExportBoth">HTML и JSON</string>
+    <string name="HqExportOffline">Ждём связь с Telegram</string>
+    <string name="HqExportTooLong">Android остановил экспорт: он шёл больше шести часов. Сохраните переписку по частям, выбрав даты.</string>
+    <string name="HqExportMissing">Экспорт завершён. Telegram не отдал файлов — %1$d</string>
+</resources>

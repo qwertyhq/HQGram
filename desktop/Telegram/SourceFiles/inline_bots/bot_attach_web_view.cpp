@@ -111,6 +111,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/hq_graffiti_lang.h"
 
 
 namespace InlineBots {
@@ -3162,7 +3163,8 @@ std::unique_ptr<Ui::DropdownMenu> MakeAttachBotsMenu(
 		Fn<SendMenu::Details()> sendMenuDetails,
 		Fn<void(bool)> attach,
 		Fn<TextWithTags()> composeFieldText,
-		Fn<void()> composeFieldMigrated) {
+		Fn<void()> composeFieldMigrated,
+		Fn<void()> graffiti) {
 	auto result = std::make_unique<Ui::DropdownMenu>(
 		parent,
 		st::dropdownMenuWithIcons);
@@ -3172,6 +3174,15 @@ std::unique_ptr<Ui::DropdownMenu> MakeAttachBotsMenu(
 		raw->addAction(tr::lng_attach_photo_or_video(tr::now), [=] {
 			attach(true);
 		}, &st::menuIconPhoto);
+	}
+	if (graffiti && Data::CanSendAnyOf(
+			peer,
+			ChatRestriction::SendPhotos | ChatRestriction::SendStickers,
+			false)) {
+		raw->addAction(
+			Ayu::GraffitiText(Ayu::GraffitiPhrase::Title),
+			std::move(graffiti),
+			&st::menuIconPhoto);
 	}
 	const auto fileTypes = ChatRestriction::SendVideos
 		| ChatRestriction::SendGifs

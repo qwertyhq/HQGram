@@ -36,7 +36,8 @@ import java.util.function.Consumer;
 import static org.telegram.messenger.LocaleController.getString;
 
 /** Local saved messages rendered with Telegram's message cells and media viewer. */
-abstract class AyuMessageArchive extends BaseFragment {
+abstract class AyuMessageArchive extends BaseFragment implements com.radolyn.ayugram.lock.LockScreen.ProtectedScreen {
+    @Override public long lockDialogId() { return archiveDialogId(); }
     private final int title;
     private final int emptyText;
     private final ArrayList<MessageObject> messages = new ArrayList<>();

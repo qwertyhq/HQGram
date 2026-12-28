@@ -898,6 +898,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void markAllTopicsAsRead(long did) {
+        if (com.radolyn.ayugram.lock.ChatLocks.closed(currentAccount, did)) return;
         getMessagesStorage().loadTopics(did, topics -> {
             AndroidUtilities.runOnUIThread(() -> {
                 if (topics != null) {
@@ -2446,6 +2447,7 @@ public class MessagesController extends BaseController implements NotificationCe
 
         TLObject r;
         if (myself) {
+            com.radolyn.ayugram.rotation.Rotation.manual(currentAccount,true);
             TL_account.updateEmojiStatus req = new TL_account.updateEmojiStatus();
             req.emoji_status = newStatus;
             r = req;
@@ -4951,6 +4953,7 @@ public class MessagesController extends BaseController implements NotificationCe
             return;
         }
         if (chat.migrated_to != null) com.radolyn.ayugram.ghost.AyuExclusions.migrate(currentAccount, -chat.id, -chat.migrated_to.channel_id);
+        if (chat.migrated_to != null) com.radolyn.ayugram.lock.ChatLocks.migrate(currentAccount, -chat.id, -chat.migrated_to.channel_id);
         TLRPC.Chat oldChat = chats.get(chat.id);
         if (oldChat == chat) {
             return;
@@ -9534,6 +9537,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public boolean sendTyping(long dialogId, long threadMsgId, int action, String emojicon, int classGuid) {
+        if (com.radolyn.ayugram.typing.Typing.running(currentAccount, dialogId)) return false;
         if (action < 0 || action >= sendingTypings.length || dialogId == 0) {
             return false;
         }
@@ -12591,6 +12595,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void markMessageContentAsRead(MessageObject messageObject) {
+        if (com.radolyn.ayugram.lock.ChatLocks.hidden(messageObject)) return;
         if (messageObject.scheduled) {
             return;
         }
@@ -12631,6 +12636,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void markMentionMessageAsRead(int mid, long channelId, long did) {
+        if (com.radolyn.ayugram.lock.ChatLocks.closed(currentAccount, did)) return;
         getMessagesStorage().markMentionMessageAsRead(-channelId, mid, did);
         if (channelId != 0) {
             TLRPC.TL_channels_readMessageContents req = new TLRPC.TL_channels_readMessageContents();
@@ -12677,10 +12683,12 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void markMessageAsRead2(long dialogId, int mid, TLRPC.InputChannel inputChannel, int ttl, long taskId) {
+        if (com.radolyn.ayugram.lock.ChatLocks.closed(currentAccount, dialogId)) return;
         markMessageAsRead2(dialogId, mid, inputChannel, ttl, taskId, true);
     }
 
     public void markMessageAsRead2(long dialogId, int mid, TLRPC.InputChannel inputChannel, int ttl, long taskId, boolean createDeleteTask) {
+        if (com.radolyn.ayugram.lock.ChatLocks.closed(currentAccount, dialogId)) return;
         if (mid == 0 || ttl < 0) {
             return;
         }
@@ -12740,6 +12748,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void markMessageAsRead(long dialogId, long randomId, int ttl) {
+        if (com.radolyn.ayugram.lock.ChatLocks.closed(currentAccount, dialogId)) return;
         if (randomId == 0 || dialogId == 0 || ttl <= 0 && ttl != Integer.MIN_VALUE) {
             return;
         }
@@ -12839,6 +12848,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void markDialogAsReadNow(long dialogId, long replyId) {
+        if (com.radolyn.ayugram.lock.ChatLocks.closed(currentAccount, dialogId)) return;
         Utilities.stageQueue.postRunnable(() -> {
             if (replyId != 0) {
                 String key = dialogId + "_" + replyId;
@@ -12862,6 +12872,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void markMentionsAsRead(long dialogId, long topicId) {
+        if (com.radolyn.ayugram.lock.ChatLocks.closed(currentAccount, dialogId)) return;
         if (DialogObject.isEncryptedDialog(dialogId) || dialogId == getUserConfig().getClientUserId()) {
             return;
         }
@@ -12876,6 +12887,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void markDialogAsRead(long dialogId, int maxPositiveId, int maxNegativeId, int maxDate, boolean popup, long threadId, int countDiff, boolean readNow, int scheduledCount) {
+        if (com.radolyn.ayugram.lock.ChatLocks.closed(currentAccount, dialogId)) return;
         boolean createReadTask;
 
         if (threadId != 0) {
@@ -19881,6 +19893,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void markReactionsAsRead(long dialogId, long topicId) {
+        if (com.radolyn.ayugram.lock.ChatLocks.closed(currentAccount, dialogId)) return;
         if (topicId == 0) {
             TLRPC.Dialog dialog = dialogs_dict.get(dialogId);
             if (dialog != null) {
@@ -19912,6 +19925,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void markPollVotesAsRead(long dialogId, long topicId) {
+        if (com.radolyn.ayugram.lock.ChatLocks.closed(currentAccount, dialogId)) return;
         if (topicId == 0) {
             TLRPC.Dialog dialog = dialogs_dict.get(dialogId);
             if (dialog != null) {

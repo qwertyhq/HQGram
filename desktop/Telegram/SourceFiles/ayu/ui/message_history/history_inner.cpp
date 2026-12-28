@@ -6,6 +6,7 @@
 // Copyright @Radolyn, 2026
 #include "ayu/ui/message_history/history_inner.h"
 
+#include "ayu/hq_lock.h"
 #include "ayu/hq_ui_lang.h"
 
 #include "api/api_attached_stickers.h"
@@ -809,6 +810,9 @@ void InnerWidget::applySearch(const QString &query) {
 }
 
 void InnerWidget::preloadMore(Direction direction) {
+	if (AyuLock::Closed(_peer)) {
+		return;
+	}
 	auto &loadedFlag = (direction == Direction::Up) ? _upLoaded : _downLoaded;
 	auto &loadingFlag = (direction == Direction::Up) ? _loadingUp : _loadingDown;
 
@@ -863,7 +867,8 @@ void InnerWidget::preloadMore(Direction direction) {
 		}
 
 		crl::on_main([=, messages = std::move(messages)] {
-			if (!weak || reqNum != _loadRequestNum) {
+			if (!weak || reqNum != _loadRequestNum
+				|| AyuLock::Closed(_peer)) {
 				return;
 			}
 			auto &loadingFlagRef = (direction == Direction::Up)
@@ -1017,6 +1022,9 @@ void InnerWidget::restoreScrollPosition() {
 }
 
 void InnerWidget::paintEvent(QPaintEvent *e) {
+	if (AyuLock::Closed(_peer)) {
+		return;
+	}
 	if (_controller->contentOverlapped(this, e)) {
 		return;
 	}

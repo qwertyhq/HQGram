@@ -188,7 +188,11 @@ class ChatsRemoteViewsFactory implements RemoteViewsService.RemoteViewsFactory {
 
         MessageObject message = messageObjects.get(id);
         TLRPC.Dialog dialog = dialogs.get(id);
-        if (message != null) {
+        if (com.radolyn.ayugram.lock.ChatLocks.configured(accountInstance.getCurrentAccount(), id)) {
+            rv.setTextViewText(R.id.shortcut_widget_item_text, "");
+            rv.setImageViewResource(R.id.shortcut_widget_item_avatar, 0);
+            rv.setTextViewText(R.id.shortcut_widget_item_message, LocaleController.getString(R.string.HqLockMessage));
+        } else if (message != null) {
             TLRPC.User fromUser = null;
             TLRPC.Chat fromChat = null;
             long fromId = message.getFromChatId();

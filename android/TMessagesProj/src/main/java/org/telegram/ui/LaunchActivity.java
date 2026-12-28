@@ -13,6 +13,7 @@ import static org.telegram.messenger.LocaleController.formatPluralString;
 import static org.telegram.messenger.LocaleController.formatString;
 import static org.telegram.ui.Components.Premium.LimitReachedBottomSheet.TYPE_BOOSTS_FOR_USERS;
 
+import com.radolyn.ayugram.voice.VoiceFile;
 import android.Manifest;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
@@ -1437,7 +1438,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                     chatFragment.onFragmentDestroy();
                     chatFragment.setParentLayout(null);
                     fragmentStack.remove(chatFragment);
-                    rightActionBarLayout.addFragmentToStack(chatFragment);
+                    if (!com.radolyn.ayugram.lock.LockScreen.dropOnMove(chatFragment)) rightActionBarLayout.addFragmentToStack(chatFragment);
                     a--;
                 }
                 if (passcodeDialog == null || passcodeDialog.passcodeView.getVisibility() != View.VISIBLE) {
@@ -1461,7 +1462,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                     chatFragment.onFragmentDestroy();
                     chatFragment.setParentLayout(null);
                     fragmentStack.remove(chatFragment);
-                    actionBarLayout.addFragmentToStack(chatFragment);
+                    if (!com.radolyn.ayugram.lock.LockScreen.dropOnMove(chatFragment)) actionBarLayout.addFragmentToStack(chatFragment);
                     a--;
                 }
                 if (passcodeDialog == null || passcodeDialog.passcodeView.getVisibility() != View.VISIBLE) {
@@ -1518,6 +1519,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     }
 
     public void showPasscodeActivity(boolean fingerprint, boolean animated, int x, int y, Runnable onShow, Runnable onStart) {
+        com.radolyn.ayugram.lock.LockScreen.background(true);
         if (drawerLayoutContainer == null || isFinishing()) {
             return;
         }
@@ -1602,7 +1604,10 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     }
 
     public boolean allowShowFingerprintDialog(PasscodeView passcodeView) {
-        return overlayPasscodeViews.isEmpty() && this.passcodeDialog != null ? passcodeView == this.passcodeDialog.passcodeView : overlayPasscodeViews.get(overlayPasscodeViews.size() - 1) == passcodeView;
+        if (overlayPasscodeViews.isEmpty()) {
+            return passcodeDialog != null && passcodeView == passcodeDialog.passcodeView;
+        }
+        return overlayPasscodeViews.get(overlayPasscodeViews.size() - 1) == passcodeView;
     }
 
     private boolean handleIntent(Intent intent, boolean isNew, boolean restore, boolean fromPassword) {
@@ -1649,6 +1654,10 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 passcodeSaveIntentIsRestore = restore;
                 return false;
             }
+        }
+        if (com.radolyn.ayugram.updates.HqUpdates.openNotification(action)) {
+            intent.setAction(Intent.ACTION_MAIN);
+            return true;
         }
         boolean pushOpened = false;
         long push_user_id = 0;
@@ -1832,6 +1841,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                                             } else if (type != null && type.startsWith("audio/ogg") && type.contains("codecs=opus") && MediaController.isOpusFile(path) == 1) {
                                                 voicePath = path;
                                             } else {
+                                                if (type != null && type.startsWith("audio/")) documentsMimeType = type;
                                                 if (documentsPathsArray == null) {
                                                     documentsPathsArray = new ArrayList<>();
                                                     documentsOriginalPathsArray = new ArrayList<>();
@@ -2712,6 +2722,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                                         url = url.replace("tg:addtheme", "tg://telegram.org").replace("tg://addtheme", "tg://telegram.org");
                                         data = Uri.parse(url);
                                         theme = data.getQueryParameter("slug");
+                                    } else if ("tg:news".equals(url) || "tg://news".equals(url) || "tg://news/".equals(url)) {
+                                        open_settings = 74707;
                                     } else if (url.startsWith("tg:settings") || url.startsWith("tg://settings")) {
                                         if (url.contains("themes") || url.contains("theme")) {
                                             open_settings = 2;
@@ -3268,7 +3280,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             } else if (open_settings != 0) {
                 BaseFragment fragment;
                 boolean closePrevious = false;
-                if (open_settings == 1) {
+                if (open_settings == 74707) {
+                    fragment = MessagesController.getInstance(currentAccount).newsFeedAllowed() ? NewsActivity.standalone() : null;
+                } else if (open_settings == 1) {
                     fragment = new SettingsActivity();
                 } else if (open_settings == 2) {
                     fragment = new ThemeActivity(ThemeActivity.THEME_TYPE_BASIC);
@@ -6594,7 +6608,25 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                             captionToSend = sendingText;
                             sendingText = null;
                         }
-                        SendMessagesHelper.prepareSendingDocuments(accountInstance, documentsPathsArray, documentsOriginalPathsArray, documentsUrisArray, captionToSend, documentsMimeType, did, replyToMsg, replyToMsg, null, null, null, notify, scheduleDate, null, null, 0, false, 0);
+                        final String audioPath = documentsPathsArray != null && documentsPathsArray.size() == 1 ? documentsPathsArray.get(0) : null;
+                        if (attachesCount == 1 && scheduleDate == 0 && VoiceFile.allowed(fragment) &&
+                                VoiceFile.audio(audioPath, documentsMimeType) && (audioPath != null || documentsUrisArray != null)) {
+                            final var paths = documentsPathsArray;
+                            final var originals = documentsOriginalPathsArray;
+                            final var uris = documentsUrisArray;
+                            final var caption = captionToSend;
+                            final var mime = documentsMimeType;
+                            final var reply = replyToMsg;
+                            Uri input = audioPath == null ? uris.get(0) : Uri.fromFile(new File(audioPath));
+                            AndroidUtilities.runOnUIThread(() -> {
+                                if (VoiceFile.allowed(fragment) && fragment.getParentActivity() != null) {
+                                    VoiceFile.share(fragment, input, () -> SendMessagesHelper.prepareSendingDocuments(accountInstance,
+                                        paths, originals, uris, caption, mime, did, reply, reply, null, null, null, notify, scheduleDate, null, null, 0, false, 0));
+                                }
+                            }, 350);
+                        } else {
+                            SendMessagesHelper.prepareSendingDocuments(accountInstance, documentsPathsArray, documentsOriginalPathsArray, documentsUrisArray, captionToSend, documentsMimeType, did, replyToMsg, replyToMsg, null, null, null, notify, scheduleDate, null, null, 0, false, 0);
+                        }
                     }
                     if (voicePath != null) {
                         File file = new File(voicePath);
@@ -6966,6 +6998,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     @Override
     protected void onStop() {
         super.onStop();
+        com.radolyn.ayugram.lock.LockScreen.background(false);
         GramWalletStorageAuth.onActivityStopped(this);
         isStarted = false;
         PipCoordinator.getInstance().onActivityStop(this);

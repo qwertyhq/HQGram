@@ -51,6 +51,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/features/filters/filters_controller.h"
+#include "ayu/hq_lock.h"
 #include "styles/style_ayu_icons.h"
 
 
@@ -78,7 +79,7 @@ const auto kPsaBadgePrefix = "cloud_lng_badge_psa_";
 
 [[nodiscard]] bool ShowSendActionInDialogs(Data::Thread *thread) {
 	const auto history = thread ? thread->owningHistory().get() : nullptr;
-	if (!history || thread->asSublist()) {
+	if (!history || thread->asSublist() || AyuLock::Closed(history->peer)) {
 		return false;
 	} else if (const auto user = history->peer->asUser()) {
 		return !user->lastseen().isHidden();
@@ -479,6 +480,11 @@ void PaintRow(
 
 	const auto history = entry->asHistory();
 	const auto thread = entry->asThread();
+	const auto closed = thread && AyuLock::Closed(thread->peer());
+	if (closed) {
+		draft = nullptr;
+		badgesState.reaction = false;
+	}
 	const auto sublist = entry->asSublist();
 	const auto itemIsFiltered = item && FiltersController::filtered(item);
 	const auto itemIsEmpty = item && (item->isEmpty() || itemIsFiltered);
@@ -647,6 +653,34 @@ void PaintRow(
 			availableWidth,
 			st::dialogsTextFont->height);
 		PaintFolderEntryText(p, folder, context, rect);
+	} else if (closed) {
+		if (!promoted) {
+			PaintDialogDate(p, entry, fakeRow, date, rectForName, context);
+		}
+		const auto pinned = entry->isPinnedDialog(context.filter)
+			&& (context.filter || !entry->fixedOnTopIndex());
+		const auto available = PaintWideCounter(
+			p,
+			context,
+			badgesState,
+			texttop,
+			namewidth,
+			pinned);
+		auto text = Text::String(st::dialogsTextWidthMin);
+		text.setText(
+			st::dialogsTextStyle,
+			AyuLock::ClosedText(),
+			DialogTextOptions());
+		p.setPen(context.active
+			? st::dialogsTextFgActive
+			: context.selected
+			? st::dialogsTextFgOver
+			: st::dialogsTextFg);
+		text.draw(p, {
+			.position = { nameleft, texttop },
+			.availableWidth = available,
+			.elisionLines = 1,
+		});
 	} else if (const auto info = CommunityListInfo(history)) {
 		// Unlike the Archive folder (fixed on top), a collapsed community is
 		// a movable pinned entry, so it shows the pinned icon when pinned and
@@ -860,7 +894,7 @@ void PaintRow(
 		}
 	}
 	const auto sendStateIcon = [&]() -> const style::icon* {
-		if (!thread) {
+		if (!thread || closed) {
 			return nullptr;
 		} else if (const auto topic = thread->asTopic()
 			; !context.search && topic && topic->closed()) {
@@ -1346,7 +1380,9 @@ void RowPainter::Paint(
 	auto cloudDraft = nullptr;
 	const auto from = [&]() -> PeerData* {
 		const auto in = row->searchInChat();
-		if (topic && (in.topic() != topic)) {
+		if (AyuLock::Closed(item->history()->peer)) {
+			return item->history()->peer;
+		} else if (topic && (in.topic() != topic)) {
 			return nullptr;
 		} else if (in && !itemIsFiltered) {
 			return item->displayFrom();
@@ -1358,7 +1394,7 @@ void RowPainter::Paint(
 			: history->peer.get();
 	}();
 	const auto hiddenSenderInfo = [&]() -> const HiddenSenderInfo* {
-		if (itemIsFiltered) {
+		if (itemIsFiltered || AyuLock::Closed(item->history()->peer)) {
 			return nullptr;
 		}
 		if (const auto searchChat = row->searchInChat()) {

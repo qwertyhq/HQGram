@@ -14,6 +14,8 @@ import static org.telegram.messenger.AndroidUtilities.lerp;
 import static org.telegram.messenger.LocaleController.formatPluralString;
 import static org.telegram.messenger.LocaleController.getString;
 
+import com.radolyn.ayugram.graffiti.Graffiti;
+import com.radolyn.ayugram.voice.VoiceFile;
 import android.Manifest;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
@@ -2706,6 +2708,9 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
                         showLayout(restrictedLayout = new ChatAttachRestrictedLayout(1, this, getContext(), resourcesProvider));
                     }
                     showLayout(photoLayout);
+                } else if (num == Graffiti.ACTION && baseFragment instanceof ChatActivity chat) {
+                    dismiss(true);
+                    chat.presentFragment(new Graffiti(chat));
                 } else if (num == LAYOUT_TYPE_MONEY) {
                     if (gramLayout == null && baseFragment instanceof ChatActivity) {
                         final TLRPC.User recipient = ((ChatActivity) baseFragment).getCurrentUser();
@@ -3898,6 +3903,17 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
             }
 
             ItemOptions options = ItemOptions.makeOptions(containerView, resourcesProvider, writeButton);
+            if (baseFragment instanceof ChatActivity voiceChat && VoiceFile.allowed(voiceChat) && messageObjects.size() == 1) {
+                String source = currentAttachLayout == audioLayout ? messageObjects.get(0).messageOwner.attachPath :
+                    currentAttachLayout == documentLayout && documentLayout.selectedFilesOrder.size() == 1 ?
+                        documentLayout.selectedFilesOrder.get(0) : null;
+                if (source != null && (currentAttachLayout == audioLayout || VoiceFile.audio(source, null))) {
+                    options.add(R.drawable.input_mic, getString(R.string.HqAsVoice), () -> {
+                        dismiss(true);
+                        AndroidUtilities.runOnUIThread(() -> VoiceFile.start(voiceChat, android.net.Uri.fromFile(new File(source))), 300);
+                    });
+                }
+            }
             if (messageWithCaption != null && (currentAttachLayout == photoLayout || currentAttachLayout == photoPreviewLayout)) {
                 MessagePreviewView.ToggleButton button = new MessagePreviewView.ToggleButton(
                     context,
@@ -8331,6 +8347,7 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
 
         private int documentButton;
         private int moneyButton;
+        private int graffitiButton;
         private int musicButton;
         private int pollButton;
         private int todoButton;
@@ -8367,6 +8384,7 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
             if (position == moneyButton) return getString(R.string.WalletAttachMoney);
             if (position == documentButton) return getString(R.string.ChatDocument);
             if (position == locationButton) return getString(R.string.ChatLocation);
+            if (position == graffitiButton) return getString(R.string.HqGraffiti);
             if (position == musicButton) return getString(R.string.AttachMusic);
             if (position == pollButton) return getString(R.string.Poll);
             if (position == contactButton) return getString(R.string.AttachContact);
@@ -8459,6 +8477,9 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
                     } else if (position == locationButton) {
                         attachButton.setTextAndIcon(6, getString(R.string.ChatLocation), GlassTabView.TabAnimation.LOCATION);
                         attachButton.setTag(6);
+                    } else if (position == graffitiButton) {
+                        attachButton.setTextAndIcon(Graffiti.ACTION, getString(R.string.HqGraffiti), GlassTabView.TabAnimation.COLORS);
+                        attachButton.setTag(Graffiti.ACTION);
                     } else if (position == musicButton) {
                         attachButton.setTextAndIcon(3, getString(R.string.AttachMusic), GlassTabView.TabAnimation.MUSIC);
                         attachButton.setTag(3);
@@ -8548,6 +8569,7 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
             galleryButton = -1;
             documentButton = -1;
             moneyButton = -1;
+            graffitiButton = -1;
             musicButton = -1;
             pollButton = -1;
             todoButton = -1;
@@ -8628,6 +8650,10 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
                     contactButton = buttonsCount++;
                 }
                 musicButton = buttonsCount++;
+                if (baseFragment instanceof ChatActivity target && !target.isInScheduleMode() &&
+                        target.getChatMode() == ChatActivity.MODE_DEFAULT && (photosEnabled || chat == null || ChatObject.canSendStickers(chat))) {
+                    graffitiButton = buttonsCount++;
+                }
                 if (todoEnabled) {
                     todoButton = buttonsCount++;
                 }

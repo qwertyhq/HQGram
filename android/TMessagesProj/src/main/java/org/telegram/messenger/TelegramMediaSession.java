@@ -228,7 +228,7 @@ public class TelegramMediaSession {
     }
 
     public ArrayList<MessageObject> getMusicMessages(long dialogId) {
-        return musicObjects.get(dialogId);
+        return com.radolyn.ayugram.lock.ChatLocks.closed(currentAccount, dialogId) ? null : musicObjects.get(dialogId);
     }
 
     public Bitmap getRoundedAvatar(File path) {
@@ -265,6 +265,10 @@ public class TelegramMediaSession {
         }
 
         long did = getDialogIdFromMediaId(parentMediaId);
+        if (com.radolyn.ayugram.lock.ChatLocks.closed(currentAccount, did)) {
+            callback.onResult(new ArrayList<>());
+            return;
+        }
         if (did != 0 && musicObjects.get(did) == null) {
             loadMusicForDialog(did, () -> callback.onResult(loadChildrenSync(parentMediaId)));
             return;
@@ -439,6 +443,7 @@ public class TelegramMediaSession {
         if (MEDIA_ID_ROOT.equals(parentMediaId)) {
             for (int a = 0; a < dialogs.size(); a++) {
                 long dialogId = dialogs.get(a);
+                if (com.radolyn.ayugram.lock.ChatLocks.closed(currentAccount, dialogId)) continue;
                 android.media.MediaDescription.Builder builder = new android.media.MediaDescription.Builder()
                         .setMediaId(MEDIA_ID_CHAT_PREFIX + dialogId);
                 TLRPC.FileLocation avatar = null;
@@ -482,7 +487,7 @@ public class TelegramMediaSession {
             } catch (Exception e) {
                 FileLog.e(e);
             }
-            ArrayList<MessageObject> arrayList = musicObjects.get(did);
+            ArrayList<MessageObject> arrayList = getMusicMessages(did);
             if (arrayList != null) {
                 for (int a = 0; a < arrayList.size(); a++) {
                     MessageObject messageObject = arrayList.get(a);
@@ -499,7 +504,7 @@ public class TelegramMediaSession {
 
     private void applyQueueFor(long did) {
         if (did == 0) return;
-        ArrayList<MessageObject> arrayList = musicObjects.get(did);
+        ArrayList<MessageObject> arrayList = getMusicMessages(did);
         ArrayList<MediaSessionCompat.QueueItem> queueList = musicQueues.get(did);
         if (arrayList == null || arrayList.isEmpty() || queueList == null) return;
         session.setQueue(queueList);
@@ -715,8 +720,9 @@ public class TelegramMediaSession {
             if (args.length != 2) return;
             try {
                 long did = Long.parseLong(args[0]);
+                if (com.radolyn.ayugram.lock.ChatLocks.closed(currentAccount, did)) return;
                 int id = Integer.parseInt(args[1]);
-                ArrayList<MessageObject> arrayList = musicObjects.get(did);
+                ArrayList<MessageObject> arrayList = getMusicMessages(did);
                 if (arrayList == null) {
                     loadMusicForDialog(did, () -> onPlayFromMediaId(mediaId, extras));
                     return;
@@ -748,6 +754,7 @@ public class TelegramMediaSession {
             String q = query.toLowerCase();
             for (int a = 0; a < dialogs.size(); a++) {
                 long did = dialogs.get(a);
+                if (com.radolyn.ayugram.lock.ChatLocks.closed(currentAccount, did)) continue;
                 if (DialogObject.isUserDialog(did)) {
                     TLRPC.User user = users.get(did);
                     if (user == null) continue;

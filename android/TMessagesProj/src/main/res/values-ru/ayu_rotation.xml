@@ -1,0 +1,19 @@
+<resources>
+    <string name="HqRotation">Автосмена</string>
+    <string name="HqBio">О себе</string>
+    <string name="HqEmojiStatus">Эмодзи-статус</string>
+    <string name="HqRotateOn">Включить автосмену</string>
+    <string name="HqRotateRandom">В случайном порядке</string>
+    <string name="HqRotateInterval">Интервал</string>
+    <string name="HqRotateAdd">Добавить</string>
+    <string name="HqRotateRemove">Убрать из списка?</string>
+    <string name="HqRotatePremium">Для эмодзи-статусов нужен Premium.</string>
+    <string name="HqRotateStop">Вы изменили значение вручную. Автосмена остановлена.</string>
+    <string name="HqRotateRestore">Восстанавливаем прежнее значение…</string>
+    <string name="HqRotateGift">Заменить коллекционный статус? При выключении он вернётся.</string>
+    <string name="HqRotateNeed">Сначала добавьте значение.</string>
+    <string name="HqRotateError">Не удалось обновить профиль. Автосмена остановлена.</string>
+    <string name="HqRotateInfo">При выключении вернётся прежнее значение. Если изменить его вручную, автосмена остановится.</string>
+    <string name="HqRotateLimit">Введите до %1$d символов.</string>
+    <string name="HqRotateWait">Telegram попросил подождать. Интервал увеличен.</string>
+</resources>

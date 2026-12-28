@@ -120,6 +120,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <ksandbox.h>
 
 // AyuGram includes
+#include "ayu/hq_lock.h"
 #include "ayu/ayu_infra.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/features/streamer_mode/streamer_mode.h"
@@ -392,6 +393,11 @@ void Application::run() {
 		settings().ignoreBatterySavingValue()
 	) | rpl::on_next([=](bool saving, bool ignore) {
 		PowerSaving::SetForceAll(saving && !ignore);
+	}, _lifetime);
+
+	Platform::ApplicationHiddenValue(
+	) | rpl::on_next([](bool hidden) {
+		AyuLock::SetApplicationHidden(hidden);
 	}, _lifetime);
 
 	style::ShortAnimationPlaying(
@@ -1023,6 +1029,9 @@ Stickers::EmojiImages &Application::emojiImages() {
 }
 
 void Application::setScreenIsLocked(bool locked) {
+	if (locked) {
+		AyuLock::CloseAll();
+	}
 	_screenIsLocked = locked;
 }
 
@@ -1035,6 +1044,7 @@ rpl::producer<bool> Application::screenIsLockedValue() const {
 }
 
 void Application::notifySystemSleep() {
+	AyuLock::CloseAll();
 	_systemSleep.fire({});
 }
 
@@ -1446,6 +1456,7 @@ void Application::updateWindowTitles() {
 
 void Application::lockByPasscode() {
 	_passcodeLock = true;
+	AyuLock::CloseAll();
 	// After the lock observers: closing windows may run queued callbacks.
 	closeAdditionalWindows();
 	enumerateWindows([&](not_null<Window::Controller*> w) {
@@ -1607,6 +1618,9 @@ void Application::checkAutoLockIn(crl::time time) {
 }
 
 void Application::localPasscodeChanged() {
+	if (!_domain->local().hasPasscode()) {
+		AyuLock::ClearAll();
+	}
 	_shouldLockAt = 0;
 	_autoLockTimer.cancel();
 	checkAutoLock(crl::now());

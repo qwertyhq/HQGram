@@ -22,6 +22,9 @@
 #include "ayu/utils/telegram_helpers.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/hq_ghost.h"
+#include "ayu/hq_lock_ui.h"
+#include "ayu/hq_typing.h"
+#include "ayu/hq_typing_lang.h"
 #include "ayu/hq_ghost_lang.h"
 #include "ayu/ui/hq_ghost_ui.h"
 #include "ayu/ui/settings/hq_archive_settings.h"
@@ -304,9 +307,19 @@ void AddAyuGramActions(
 		.icon = &st::menuIconGroupReactions,
 		.fillSubmenu = [=](not_null<Ui::PopupMenu*> menu) {
 			const auto addAction = Ui::Menu::CreateAddActionCallback(menu);
+			addAction(AyuLock::ActionText(peerData), [=] {
+				AyuLock::Toggle(sessionController, peerData);
+			}, &st::menuIconLock);
+			if (AyuTyping::Available(peerData)) {
+				addAction(AyuTyping::Text(AyuTyping::Phrase::Title), [=] {
+					AyuTyping::ShowChatSettings(sessionController, peerData);
+				}, &st::menuIconChatBubble);
+			}
 			addAction(AyuGhost::Text(AyuGhost::Phrase::Here), [=] {
 				AyuGhost::ShowChatSettings(sessionController, peerData);
-			}, &st::ayuGhostIcon);
+			}, (AyuGhost::CurrentStatus(peerData) == AyuGhost::Status::Off)
+				? &st::ayuGhostIcon
+				: &st::ayuGhostActiveIcon);
 			addAction(Ayu::Archive::Text(Ayu::Archive::ArchivePhrase::ChatSettings), [=] {
 				Ayu::Archive::ShowChatSettings(sessionController, peerData);
 			}, &st::menuIconArchive);

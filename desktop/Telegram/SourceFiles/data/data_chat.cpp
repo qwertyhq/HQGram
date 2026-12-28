@@ -21,6 +21,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 
 // AyuGram includes
+#include "ayu/hq_lock.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/hq_ghost.h"
 #include "ayu/utils/telegram_helpers.h"
@@ -226,6 +227,7 @@ void ChatData::setMigrateToChannel(ChannelData *channel) {
 	if (_migratedTo != channel) {
 		if (channel) {
 			AyuGhost::Migrate(this, channel);
+			AyuLock::Migrate(this, channel);
 		}
 		_migratedTo = channel;
 		if (channel->amIn()) {

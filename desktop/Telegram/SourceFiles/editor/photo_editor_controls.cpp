@@ -33,6 +33,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QRegion>
 #include <QtGui/QGuiApplication>
 
+// AyuGram includes
+#include "ayu/hq_graffiti_lang.h"
+
+
 namespace Editor {
 namespace {
 
@@ -722,6 +726,15 @@ PhotoEditorControls::PhotoEditorControls(
 , _undoButton(base::make_unique_q<Ui::IconButton>(
 	_paintTopButtons,
 	st::photoEditorUndoButton))
+, _clearButton(data.graffiti
+	? base::make_unique_q<EdgeButton>(
+		_paintTopButtons,
+		Ayu::GraffitiText(Ayu::GraffitiPhrase::Clear),
+		_buttonHeight,
+		st::photoEditorEdgeButtonBg,
+		st::mediaviewCaptionFg,
+		st::photoEditorRotateButton.ripple)
+	: nullptr)
 , _redoButton(base::make_unique_q<Ui::IconButton>(
 	_paintTopButtons,
 	st::photoEditorRedoButton))
@@ -741,7 +754,7 @@ PhotoEditorControls::PhotoEditorControls(
 	st::photoEditorShapesButton))
 , _paintDone(base::make_unique_q<EdgeButton>(
 	_paintBottomButtons,
-	tr::lng_box_done(tr::now),
+	(data.graffiti ? data.confirm : tr::lng_box_done(tr::now)),
 	_buttonHeight,
 	st::photoEditorEdgeButtonBg,
 	st::mediaviewTextLinkFg,
@@ -1097,6 +1110,13 @@ rpl::producer<int> PhotoEditorControls::rotateRequests() const {
 
 rpl::producer<> PhotoEditorControls::flipRequests() const {
 	return _flipButton->clicks() | rpl::to_empty;
+}
+
+rpl::producer<> PhotoEditorControls::clearRequests() const {
+	if (_clearButton) {
+		return _clearButton->clicks() | rpl::to_empty;
+	}
+	return rpl::never<>();
 }
 
 rpl::producer<> PhotoEditorControls::paintModeRequests() const {

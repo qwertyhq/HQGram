@@ -1,0 +1,8 @@
+<resources>
+    <string name="HqAsVoice">Отправить как голосовое</string>
+    <string name="HqVoiceConvert">Подготовка голосового…</string>
+    <string name="HqVoiceFail">Не удалось обработать аудио. Скачайте его или выберите другой файл.</string>
+    <string name="HqVoiceHour">Выберите аудио не длиннее часа.</string>
+    <string name="HqVoiceListen">Прослушать</string>
+    <string name="HqVoiceOriginal">Отправить оригинал</string>
+</resources>

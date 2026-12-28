@@ -1,0 +1,26 @@
+<resources>
+    <string name="HqChatExport">Export chat history</string>
+    <string name="HqExportLimit">Maximum file size, MB</string>
+    <string name="HqExportFrom">From</string>
+    <string name="HqExportUntil">Through</string>
+    <string name="HqExportAll">All dates</string>
+    <string name="HqExportStart">Choose ZIP destination</string>
+    <string name="HqExportDelay">Telegram will allow export in %1$s. Start it again then.</string>
+    <string name="HqExportWait">Telegram asked to wait %1$s</string>
+    <string name="HqExportFailed">Export failed. Check your connection and free space.</string>
+    <string name="HqExportDone">Export complete</string>
+    <string name="HqExportBusy">Export in progress</string>
+    <string name="HqExportCount">Messages saved: %1$d</string>
+    <string name="HqExportRound">Video messages</string>
+    <string name="HqExportVoice">Voice messages</string>
+    <string name="HqExportFiles">Files</string>
+    <string name="HqExportStickers">Stickers</string>
+    <string name="HqExportPhotos">Photos</string>
+    <string name="HqExportVideos">Videos</string>
+    <string name="HqExportZipInfo">The ZIP contains readable messages. Secret chats cannot be exported through Telegram.</string>
+    <string name="HqExportCancel">Export cancelled</string>
+    <string name="HqExportBoth">HTML and JSON</string>
+    <string name="HqExportOffline">Waiting for Telegram</string>
+    <string name="HqExportTooLong">Android stopped the export after six hours. Save the chat in parts by choosing dates.</string>
+    <string name="HqExportMissing">Export complete. Files Telegram did not provide: %1$d</string>
+</resources>

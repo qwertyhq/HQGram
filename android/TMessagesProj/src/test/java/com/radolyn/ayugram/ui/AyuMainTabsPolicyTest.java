@@ -4,6 +4,15 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class AyuMainTabsPolicyTest {
+    @Test public void hidingNewsRequiresNoServerConfigChange() {
+        for (boolean server : new boolean[]{true,false}) for (boolean calls : new boolean[]{true,false}) {
+            AyuMainTabsPolicy hidden = AyuMainTabsPolicy.of(AyuMainTabsPolicy.newsVisible(server,false),calls);
+            assertEquals(-1,hidden.position(AyuMainTabsPolicy.NEWS));
+            assertEquals(0,hidden.position(AyuMainTabsPolicy.CHATS));
+            assertEquals(server,AyuMainTabsPolicy.newsVisible(server,true));
+        }
+    }
+
     @Test public void cachedMapsRemainImmutable() {
         AyuMainTabsPolicy map = AyuMainTabsPolicy.of(true, true);
         assertSame(map, AyuMainTabsPolicy.of(true, true));

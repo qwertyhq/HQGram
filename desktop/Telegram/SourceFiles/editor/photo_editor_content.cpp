@@ -938,6 +938,10 @@ void PhotoEditorContent::applyBrushToSelectedShape(const Brush &brush) {
 	_paint->applyBrushToSelectedShape(brush);
 }
 
+void PhotoEditorContent::clearPainting() {
+	_paint->clearPainting();
+}
+
 void PhotoEditorContent::clearSelection() {
 	_paint->clearSelection();
 }

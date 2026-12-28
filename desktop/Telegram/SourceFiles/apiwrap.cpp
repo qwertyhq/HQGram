@@ -121,6 +121,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_session_controller.h"
 
 // AyuGram includes
+#include "ayu/hq_rotation.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/hq_ghost.h"
 #include "ayu/ayu_worker.h"
@@ -6334,6 +6335,7 @@ void ApiWrap::requestBotCommonGroups(
 }
 
 void ApiWrap::saveSelfBio(const QString &text) {
+	AyuRotation::ManualBio(_session);
 	if (_bio.requestId) {
 		if (text != _bio.requestedText) {
 			request(_bio.requestId).cancel();

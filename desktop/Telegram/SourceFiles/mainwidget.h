@@ -179,6 +179,8 @@ public:
 		not_null<Data::Thread*> thread,
 		not_null<const QMimeData*> data);
 
+	[[nodiscard]] bool showsChat(Fn<bool(PeerData*)> matches) const;
+
 	void sendBotCommand(Bot::SendCommandRequest request);
 	void hideSingleUseKeyboard(FullMsgId replyToId);
 
@@ -209,6 +211,7 @@ public:
 		not_null<PeerData*> peer,
 		std::optional<bool> show);
 
+	void hideLockedChat();
 	void showHistory(
 		PeerId peer,
 		const SectionShow &params,
@@ -356,6 +359,7 @@ private:
 	bool isThreeColumn() const;
 
 	const not_null<Window::SessionController*> _controller;
+	bool _hidingLockedChat = false;
 
 	std::unique_ptr<Window::SlideAnimation> _showAnimation;
 

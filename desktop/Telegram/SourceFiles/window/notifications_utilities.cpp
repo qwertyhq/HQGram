@@ -15,6 +15,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "styles/style_window.h"
 
+// AyuGram includes
+#include "ayu/hq_lock.h"
+
+
 namespace Window::Notifications {
 namespace {
 
@@ -24,6 +28,13 @@ constexpr int kNotifyDeletePhotoAfterMs = 60000;
 } // namespace
 
 QImage GenerateUserpic(not_null<PeerData*> peer, Ui::PeerUserpicView &view) {
+	if (AyuLock::Locked(peer)) {
+		return LogoNoMargin().scaled(
+			st::notifyMacPhotoSize,
+			st::notifyMacPhotoSize,
+			Qt::IgnoreAspectRatio,
+			Qt::SmoothTransformation);
+	}
 	return peer->isSelf()
 		? Ui::EmptyUserpic::GenerateSavedMessages(st::notifyMacPhotoSize)
 		: peer->isRepliesChat()
@@ -51,8 +62,9 @@ QString CachedUserpics::get(
 		const InMemoryKey &key,
 		not_null<PeerData*> peer,
 		Ui::PeerUserpicView &view) {
+	const auto safeKey = AyuLock::Locked(peer) ? InMemoryKey() : key;
 	auto ms = crl::now();
-	auto i = _images.find(key);
+	auto i = _images.find(safeKey);
 	if (i != _images.cend()) {
 		if (i->until) {
 			i->until = ms + kNotifyDeletePhotoAfterMs;
@@ -60,7 +72,7 @@ QString CachedUserpics::get(
 		}
 	} else {
 		Image v;
-		if (key.first) {
+		if (safeKey.first) {
 			v.until = ms + kNotifyDeletePhotoAfterMs;
 			clearInMs(-kNotifyDeletePhotoAfterMs);
 		} else {
@@ -69,12 +81,12 @@ QString CachedUserpics::get(
 		v.path = u"%1tdata/temp/%2.png"_q.arg(
 			cWorkingDir(),
 			QString::number(base::RandomValue<uint64>(), 16));
-		if (key.first || key.second) {
+		if (safeKey.first || safeKey.second) {
 			GenerateUserpic(peer, view).save(v.path, "PNG");
 		} else {
 			LogoNoMargin().save(v.path, "PNG");
 		}
-		i = _images.insert(key, v);
+		i = _images.insert(safeKey, v);
 		_someSavedFlag = true;
 	}
 	return i->path;

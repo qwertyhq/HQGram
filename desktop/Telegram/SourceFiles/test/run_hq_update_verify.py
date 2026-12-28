@@ -47,6 +47,11 @@ add_executable(hq_update_verify
     "{source}/test/test_hq_update_verify.cpp")
 target_include_directories(hq_update_verify PRIVATE "{work}/include" "{source}")
 target_link_libraries(hq_update_verify PRIVATE Qt6::Core OpenSSL::Crypto)
+add_executable(hq_update_cache
+    "{source}/core/update_hq_verify.cpp"
+    "{source}/test/test_hq_update_cache.cpp")
+target_include_directories(hq_update_cache PRIVATE "{work}/include" "{source}")
+target_link_libraries(hq_update_cache PRIVATE Qt6::Core OpenSSL::Crypto)
 ''')
         subprocess.run(['cmake', '-S', str(work), '-B', str(work / 'build'),
                         '-DCMAKE_BUILD_TYPE=Debug',
@@ -55,6 +60,8 @@ target_link_libraries(hq_update_verify PRIVATE Qt6::Core OpenSSL::Crypto)
         subprocess.run(['cmake', '--build', str(work / 'build'), '--parallel', '2'],
                        check=True)
         subprocess.run([str(work / 'build/hq_update_verify'), str(private),
+                        str(foreign)], check=True)
+        subprocess.run([str(work / 'build/hq_update_cache'), str(private),
                         str(foreign)], check=True)
 
 

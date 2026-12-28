@@ -23,7 +23,13 @@ public final class HqUpdates {
     private static final Context context = ApplicationLoader.applicationContext;
     private static final SharedPreferences prefs = context.getSharedPreferences("hq_updates", 0);
     private static final File dir = new File(context.getCacheDir(), "updates");
-    public static boolean checking, downloading, verifying, paused;
+    public static boolean checking;
+    public static UpdateState state = UpdateState.NONE;
+    public static int failure = R.string.HqUpdateNetwork;
+    private static boolean pendingSheet;
+    private static boolean restored;
+    private static boolean startAfterCheck;
+    private static java.lang.ref.WeakReference<HqUpdateSheet> sheet = new java.lang.ref.WeakReference<>(null);
     public static int percent;
     public static TLRPC.TL_help_appUpdate update;
     public static long loaded;
@@ -31,6 +37,41 @@ public final class HqUpdates {
 
     public static boolean enabled() { return prefs.getBoolean("enabled", true); }
     public static void toggle() { prefs.edit().putBoolean("enabled", !enabled()).apply(); }
+    public static String label() {
+        return switch (state) {
+            case DOWNLOADING -> LocaleController.formatString(R.string.HqUpdatePercent,percent);
+            case VERIFYING -> LocaleController.getString(R.string.HqVerifying);
+            case READY -> LocaleController.getString(R.string.HqUpdateInstall);
+            case FAILED -> LocaleController.getString(R.string.HqRetry);
+            case AVAILABLE -> LocaleController.getString(R.string.HqUpdateTitle);
+            case NONE -> checking ? LocaleController.getString(R.string.HqChecking) : null;
+        };
+    }
+
+    private static void transition(UpdateState next) {
+        state = next;
+        UpdateNotice.changed();
+        notifyBar();
+    }
+
+    public static void onDismiss() {
+        if (state == UpdateState.FAILED) UpdateNotice.cancel();
+    }
+
+    public static boolean openNotification(String action) {
+        if (!UpdateNotice.ACTION.equals(action)) return false;
+        if (update != null) show();
+        else {
+            pendingSheet = true;
+            check(false,null);
+        }
+        return true;
+    }
+
+    private static File file(TLRPC.TL_help_appUpdate item) {
+        return item == null ? null : new File(dir,item.url.substring(item.url.lastIndexOf('/') + 1));
+    }
+
     private static void notifyBar() {
         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.appUpdateAvailable);
     }
@@ -111,54 +152,89 @@ public final class HqUpdates {
     }
 
     public static void check(boolean manual, Browser.Progress progress) {
-        long now = System.currentTimeMillis();
-        boolean fetch = manual || ReleasePolicy.due(now, prefs.getLong("last", 0), enabled());
         if (!manual) reportInstalled();
-        if (manual && downloading) show();
-        if (checking || downloading || (!fetch && (update != null || !enabled()))) {
+        long now = System.currentTimeMillis();
+        boolean fetch = manual || ReleasePolicy.due(now,prefs.getLong("last",0),enabled());
+        if (manual && state.busy()) {
+            show();
+            if (progress != null) progress.end();
+            return;
+        }
+        if (checking || state.busy() || !fetch && restored && !pendingSheet) {
+            if (manual) pendingSheet = true;
             if (progress != null) progress.end();
             return;
         }
         checking = true;
-        if (manual) notifyBar();
+        pendingSheet |= manual;
         if (progress != null) progress.init();
-        if (fetch) prefs.edit().putLong("last", now).apply();
+        if (manual) notifyBar();
         io.execute(() -> {
             try {
-                File[] files = dir.listFiles();
-                if (files != null) for (File f : files) {
-                    if (f.getName().endsWith(".part") || ReleasePolicy.version(f.getName()) <= SharedConfig.buildVersion()) f.delete();
+                Release selected;
+                boolean offline = false;
+                try {
+                    selected = latest(fetch);
+                    if (fetch) prefs.edit().putLong("last",now).apply();
+                } catch (Exception network) {
+                    selected = latest(false);
+                    offline = true;
                 }
-                Release release = latest(fetch);
+                final Release release = selected;
+                final boolean failed = offline;
+                File apk = file(release.item);
+                if (apk != null && apk.isFile()) AndroidUtilities.runOnUIThread(() -> {
+                    update = release.item;
+                    digest = release.digest;
+                    transition(UpdateState.VERIFYING);
+                });
+                UpdateState result = UpdateState.restore(dir,apk,release.item == null ? 0 : release.item.document.size,
+                    candidate -> verified(candidate,release.digest,release.item.id));
                 AndroidUtilities.runOnUIThread(() -> {
                     update = release.item;
                     digest = release.digest;
-                    notifyBar();
-                    if (manual) {
-                        if (update == null) toast(R.string.YourVersionIsLatest);
+                    checking = false;
+                    restored = true;
+                    percent = result == UpdateState.READY ? 100 : 0;
+                    loaded = result == UpdateState.READY ? release.item.document.size : 0;
+                    transition(result);
+                    boolean begin = startAfterCheck;
+                    startAfterCheck = false;
+                    if (begin && update != null) start(update);
+                    if (pendingSheet) {
+                        pendingSheet = false;
+                        if (update == null) toast(failed ? R.string.HqCheckFailed : R.string.YourVersionIsLatest);
                         else show();
                     }
                 });
-            } catch (Exception e) {
-                if (manual) AndroidUtilities.runOnUIThread(() -> toast(R.string.HqCheckFailed));
-            } finally {
+            } catch (Exception invalid) {
                 AndroidUtilities.runOnUIThread(() -> {
                     checking = false;
-                    if (manual) notifyBar();
-                    if (progress != null) progress.end();
+                    startAfterCheck = false;
+                    if (pendingSheet) toast(R.string.HqCheckFailed);
+                    pendingSheet = false;
+                    notifyBar();
                 });
+            } finally {
+                if (progress != null) AndroidUtilities.runOnUIThread(progress::end);
             }
         });
     }
+
     public static void show() {
         LaunchActivity a = LaunchActivity.instance;
-        if (a != null && !a.isFinishing() && update != null)
-            new HqUpdateSheet(a, update, UserConfig.selectedAccount).show();
+        HqUpdateSheet current = sheet.get();
+        if (a == null || a.isFinishing() || update == null || current != null && current.isShowing()) return;
+        current = new HqUpdateSheet(a,update,UserConfig.selectedAccount);
+        sheet = new java.lang.ref.WeakReference<>(current);
+        current.show();
     }
+
     /** Says once that the new build is running. */
     private static void reportInstalled() {
         int now = SharedConfig.buildVersion(), before = prefs.getInt("build", 0);
         if (before == now) return;
+        UpdateNotice.cancel();
         prefs.edit().putInt("build", now).apply();
         if (before > 0 && before < now) {
             Toast.makeText(context, LocaleController.formatString(R.string.HqUpdated, now), Toast.LENGTH_LONG).show();
@@ -186,8 +262,10 @@ public final class HqUpdates {
                         shown = now;
                         long done = total;
                         AndroidUtilities.runOnUIThread(() -> {
+                            if (update != item || state != UpdateState.DOWNLOADING) return;
                             loaded = done;
                             percent = (int) (done * 100 / item.document.size);
+                            UpdateNotice.changed();
                             notifyBar();
                         });
                     }
@@ -219,44 +297,51 @@ public final class HqUpdates {
         return ours != null && ours.length > 0 && Arrays.equals(ours, theirs);
     }
     public static void start(TLRPC.TL_help_appUpdate item) {
-        if (item != update || checking || downloading) return;
+        if (item == null || item != update || state.busy()) return;
+        if (checking) {
+            // A check is still running: the download begins as soon as it is over.
+            startAfterCheck = true;
+            return;
+        }
         final String expected = digest;
-        downloading = true;
-        paused = false;
-        percent = 0;
-        loaded = 0;
-        notifyBar();
+        final boolean installing = state == UpdateState.READY;
+        percent = installing ? 100 : 0;
+        loaded = installing ? item.document.size : 0;
+        transition(installing ? UpdateState.VERIFYING : UpdateState.DOWNLOADING);
         io.execute(() -> {
             dir.mkdirs();
-            File apk = new File(dir, item.url.substring(item.url.lastIndexOf('/') + 1));
-            File tmp = new File(dir, apk.getName() + ".part");
-            boolean checked = false;
+            File apk = file(item);
+            File tmp = new File(dir,apk.getName()+".part");
+            boolean verifying = installing;
             try {
-                if (!apk.exists()) {
-                    download(item, tmp);
+                if (!installing) {
+                    download(item,tmp);
                     if (!tmp.renameTo(apk)) throw new IOException();
+                    verifying = true;
+                    AndroidUtilities.runOnUIThread(() -> transition(UpdateState.VERIFYING));
                 }
-                checked = true;
-                AndroidUtilities.runOnUIThread(() -> { verifying = true; notifyBar(); });
-                if (!verified(apk, expected, item.id)) throw new IOException();
+                if (apk.length() != item.document.size || !verified(apk,expected,item.id)) throw new IOException();
                 AndroidUtilities.runOnUIThread(() -> {
+                    if (update != item) return;
+                    transition(UpdateState.READY);
+                    LaunchActivity activity = LaunchActivity.instance;
+                    if (activity == null || activity.isFinishing() || ApplicationLoader.mainInterfacePaused) return;
                     try {
-                        context.startActivity(new Intent(Intent.ACTION_VIEW)
-                            .setDataAndType(FileProvider.getUriForFile(context, context.getPackageName() + ".provider", apk),
+                        activity.startActivity(new Intent(Intent.ACTION_VIEW)
+                            .setDataAndType(FileProvider.getUriForFile(context,context.getPackageName()+".provider",apk),
                                 "application/vnd.android.package-archive")
-                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK));
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
                     } catch (Exception e) { toast(R.string.HqInstallFailed); }
                 });
             } catch (Exception e) {
                 tmp.delete();
                 apk.delete();
-                boolean invalid = checked;
+                final boolean invalid = verifying;
                 AndroidUtilities.runOnUIThread(() -> {
-                    paused = true;
-                    toast(invalid ? R.string.HqInvalidApk : R.string.HqPaused);
+                    failure = invalid ? R.string.HqUpdateCorrupt : R.string.HqUpdateNetwork;
+                    transition(installing ? UpdateState.AVAILABLE : UpdateState.FAILED);
+                    if (installing) toast(R.string.HqInvalidApk);
                 });
-            } finally {
-                AndroidUtilities.runOnUIThread(() -> { downloading = verifying = false; notifyBar(); });
             }
         });
     }

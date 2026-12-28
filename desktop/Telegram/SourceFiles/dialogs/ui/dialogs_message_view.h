@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "rpl/lifetime.h"
+
 #include <any>
 
 class QPainter;
@@ -33,6 +35,10 @@ struct ToPreviewOptions;
 struct ItemPreviewImage;
 struct ItemPreview;
 } // namespace HistoryView
+
+namespace Main {
+class Session;
+} // namespace Main
 
 namespace Dialogs::Ui {
 
@@ -109,6 +115,9 @@ private:
 	mutable bool _hasPlainLinkAtBegin = false;
 	mutable bool _unreadMedia = false;
 	mutable bool _quoteTargetMissing = false;
+	bool _closed = false;
+	Main::Session *_lockSession = nullptr;
+	rpl::lifetime _lockLifetime;
 
 };
 

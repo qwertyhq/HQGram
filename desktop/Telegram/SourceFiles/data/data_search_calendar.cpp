@@ -19,6 +19,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "ui/dynamic_thumbnails.h"
 
+// AyuGram includes
+#include "ayu/hq_lock.h"
+
+
 namespace Api {
 namespace {
 
@@ -42,6 +46,10 @@ SearchCalendarController::SearchCalendarController(
 void SearchCalendarController::monthThumbnails(
 		TimeId date,
 		Fn<void(std::vector<DayThumbnail>)> onFinish) {
+	if (AyuLock::Closed(_session->data().peer(_peerId))) {
+		onFinish({});
+		return;
+	}
 	const auto parsed = base::unixtime::parse(date).date();
 	const auto key = MonthKey{
 		.peerId = _peerId,
@@ -99,6 +107,10 @@ void SearchCalendarController::sendDeferredRequests() {
 
 void SearchCalendarController::performMonthRequest(const MonthKey &key) {
 	const auto peer = _session->data().peer(key.peerId);
+	if (AyuLock::Closed(peer)) {
+		finishMonth(_months[key]);
+		return;
+	}
 	const auto filter = PrepareSearchFilter(_type);
 
 	const auto month = QDate(key.year, key.month, 1);
@@ -122,6 +134,10 @@ void SearchCalendarController::performMonthRequest(const MonthKey &key) {
 	)).done([=](const MTPmessages_SearchResultsCalendar &result) {
 		auto &data = _months[key];
 		data.requestId = 0;
+		if (AyuLock::Closed(peer)) {
+			finishMonth(data);
+			return;
+		}
 		const auto &fields = result.data();
 		_session->data().processUsers(fields.vusers());
 		_session->data().processChats(fields.vchats());
@@ -306,6 +322,9 @@ void SearchCalendarController::processMonthData(
 std::vector<DayThumbnail> SearchCalendarController::thumbnails(
 		const MonthData &data) const {
 	auto result = std::vector<DayThumbnail>();
+	if (AyuLock::Closed(_session->data().peer(_peerId))) {
+		return result;
+	}
 	result.reserve(data.cache.size());
 	for (const auto &day : data.cache) {
 		auto image = day.photo
@@ -334,6 +353,9 @@ void SearchCalendarController::finishMonth(MonthData &data) {
 
 std::optional<MsgId> SearchCalendarController::resolveMsgIdByDate(
 		TimeId date) const {
+	if (AyuLock::Closed(_session->data().peer(_peerId))) {
+		return std::nullopt;
+	}
 	const auto parsed = base::unixtime::parse(date).date();
 	const auto key = MonthKey{
 		.peerId = _peerId,

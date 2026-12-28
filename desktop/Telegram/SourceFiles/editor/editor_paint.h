@@ -82,6 +82,7 @@ public:
 	void armShapeTool(ShapeType shape, const Brush &brush, bool fill);
 	void disarmShapeTool();
 	void clearSelection();
+	void clearPainting();
 	void removeAudio();
 	void setAudioSelected(bool selected);
 	[[nodiscard]] bool canEqualizeDurations() const;

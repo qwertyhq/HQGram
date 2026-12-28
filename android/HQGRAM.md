@@ -53,3 +53,37 @@ Filters include a local hidden sender list and optional blocked-user filtering. 
 TelegramBuildAppPlugin converts own strings into `assets/localization_*.bin`, and regular `values-ru` resources are not packaged. Keep own strings in `strings.xml` or in files matching `ayu_*.xml`, otherwise the application shows them in English.
 
 The launcher offers eight HQGram icon styles. If a selected alias no longer exists, the default icon returns on `MY_PACKAGE_REPLACED` without opening the application.
+
+## Locked chats
+
+Use HQGram in the chat menu, the profile menu or the chat list selection menu to lock a chat with the Telegram app passcode. Settings → HQGram → Locked chats controls the list and the time before relocking. Backgrounding the app revokes access. This setting only hides chats in HQGram on this device. It does not change Telegram storage or access from other clients. Turning off the app passcode clears locks for all accounts.
+
+Locked chats keep their name, avatar and unread count in the chat list. Notifications omit identifying details. Archive backups skip closed chats and their indexed attachments. When recents have no source chat information, the recent files, stickers and GIF lists are hidden while any chat in the account is closed.
+
+## App updates
+
+The update sheet, tab bar, settings and quiet update notification share the download state. A completed APK is verified again after restart and before each installation attempt. Cancelling Android’s installer keeps the Install action available. Denying notifications leaves the in-app controls available.
+
+### Экспорт переписки
+
+В меню чата или профиля выберите «Экспорт переписки», даты, формат и вложения. В выбранной папке появится ZIP. Распакуйте его и откройте messages.html без подключения к сети или используйте result.json. Архив содержит обычные файлы, доступ к ним уже не защищает код приложения. Для запросов takeout использован код exteraGram © 2022–2026 (GPLv3+, [исходный проект](https://github.com/exteraSquad/exteraGram)).
+
+### Голосовое из файла
+
+В «Музыке» или «Файлах» выберите одну запись и удерживайте кнопку отправки. Пункт «Отправить как голосовое» есть и в меню полученной записи. При отправке одной записи через «Поделиться» в один чат можно выбрать оригинал или голосовое. Длина записи — до часа. Перед отправкой можно прослушать результат.
+
+### Граффити
+
+В меню вложений откройте «Граффити». Под холстом находятся палитра и прокручиваемая строка кистей с регулировкой толщины. Шахматный фон обозначает прозрачность. Стикер сохраняет прозрачность, а у картинки фон белый.
+
+### Автосмена
+
+В настройках HQGram добавьте тексты «О себе» или эмодзи для статуса, выберите порядок и интервал. Эмодзи доступны с Premium. Нажатие на элемент позволяет убрать его. При выключении приложение возвращает прежнее значение, если вы не меняли его вручную. В фоне время приблизительное, спящий телефон не просыпается.
+
+### Новости
+
+В «Оформлении и функциях» можно выключить вкладку «Новости». Удержание самой вкладки открывает меню с настройками и командой скрытия. При скрытии на её место в наборе вкладок возвращаются контакты. Ссылка tg://news открывает ленту отдельным экраном, если она доступна аккаунту.
+
+### Сейчас в сети
+
+В «Оформлении и функциях» включите «Сейчас в сети». Под заголовком чатов появится число людей с действующим статусом онлайн среди контактов и личных чатов. Нажмите на число, чтобы открыть список по имени. Данные берутся из уже полученных статусов Telegram. Скрытое время посещения не считается статусом онлайн.

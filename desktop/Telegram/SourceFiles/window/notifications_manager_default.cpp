@@ -49,6 +49,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QScreen>
 
 // AyuGram includes
+#include "ayu/hq_lock.h"
+#include "ayu/hq_notifications_lang.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/features/streamer_mode/streamer_mode.h"
 #include "ayu/utils/telegram_helpers.h"
@@ -942,7 +944,8 @@ void Notification::updateNotifyDisplay() {
 		_item,
 		(_reaction.empty()
 			? Data::ItemNotificationType::Message
-			: Data::ItemNotificationType::Reaction));
+			: Data::ItemNotificationType::Reaction),
+		_peer);
 	_hideReplyButton = options.hideReplyButton;
 
 	int32 w = width(), h = height();
@@ -1062,7 +1065,9 @@ void Notification::updateNotifyDisplay() {
 				st::notifyPhotoPos.x() + st::notifyPhotoSize + st::notifyTextLeft,
 				st::notifyItemTop + st::semiboldFont->height + st::dialogsTextFont->ascent,
 				st::dialogsTextFont->elided(
-					tr::lng_notification_preview(tr::now),
+					(options.chatClosed
+						? AyuLock::NotificationText()
+						: tr::lng_notification_preview(tr::now)),
 					itemWidth));
 		}
 
@@ -1077,9 +1082,11 @@ void Notification::updateNotifyDisplay() {
 			: reminder
 			? tr::lng_notification_reminder(tr::now, tr::marked)
 			: topicWithChat();
-		const auto fullTitle = manager()->addTargetAccountName(
-			std::move(title),
-			&_history->session());
+		const auto fullTitle = options.chatClosed
+			? title
+			: manager()->addTargetAccountName(
+				std::move(title),
+				&_history->session());
 		const auto context = Core::TextContext({
 			.session = &_history->session(),
 			.repaint = [=] { customEmojiCallback(); },
@@ -1101,6 +1108,9 @@ void Notification::updateNotifyDisplay() {
 }
 
 void Notification::updatePeerPhoto() {
+	if (!_history || AyuLock::Locked(_history->peer)) {
+		return;
+	}
 	if (_userpicLoaded) {
 		return;
 	}
@@ -1141,6 +1151,7 @@ bool Notification::unlinkItem(HistoryItem *deleted) {
 bool Notification::canReply() const {
 	return !_hideReplyButton
 		&& (_item != nullptr)
+		&& !AyuLock::Locked(_peer)
 		&& !Core::App().passcodeLocked()
 		&& (Core::App().settings().notifyView()
 			<= Core::Settings::NotifyView::ShowPreview);
@@ -1264,6 +1275,9 @@ bool Notification::unlinkHistory(
 		&& (topicRootId == _topicRootId || !topicRootId)
 		&& (monoforumPeerId == _monoforumPeerId || !monoforumPeerId);
 	if (unlink) {
+		if (AyuLock::Locked(_history->peer)) {
+			hide();
+		}
 		hideFast();
 		_history = nullptr;
 		_topic = nullptr;

@@ -39,8 +39,20 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "styles/style_layers.h"
 
+// AyuGram includes
+#include "ayu/hq_lock.h"
+
+
 namespace Data {
 namespace {
+
+[[nodiscard]] bool ClosedDownload(
+		not_null<Main::Session*> session,
+		const DownloadedId &id) {
+	return id.itemId.peer
+		? AyuLock::Closed(session->data().peer(id.itemId.peer))
+		: (id.object && AyuLock::Closed(id.object->item->history()->peer));
+}
 
 constexpr auto kClearLoadingTimeout = 5 * crl::time(1000);
 constexpr auto kMaxFileSize = 4000 * int64(1024 * 1024);
@@ -162,7 +174,11 @@ DownloadManager::~DownloadManager() = default;
 
 bool DownloadManager::empty() const {
 	for (const auto &[session, data] : _sessions) {
-		if (!data.downloading.empty() || !data.downloaded.empty()) {
+		if (ranges::any_of(data.downloading, [](const auto &id) {
+			return !AyuLock::Closed(id.object.item->history()->peer);
+		}) || ranges::any_of(data.downloaded, [&](const auto &id) {
+			return !ClosedDownload(session, id);
+		})) {
 			return false;
 		}
 	}
@@ -173,6 +189,21 @@ void DownloadManager::trackSession(not_null<Main::Session*> session) {
 	auto &data = _sessions.emplace(session, SessionData()).first->second;
 	data.downloaded = deserialize(session);
 	data.resolveNeeded = data.downloaded.size();
+
+	AyuLock::Changes(session) | rpl::on_next([=] {
+		auto &entries = sessionData(session).downloaded;
+		for (const auto &id : entries) {
+			if (id.object) {
+				_loadedRemoved.fire_copy(id.object->item);
+			}
+		}
+		for (const auto &id : entries) {
+			if (id.object && !ClosedDownload(session, id)) {
+				_loadedAdded.fire_copy(&id);
+			}
+		}
+		_loadingListChanges.fire({});
+	}, data.lifetime);
 
 	session->data().documentLoadProgress(
 	) | rpl::filter([=](not_null<DocumentData*> document) {
@@ -661,6 +692,9 @@ void DownloadManager::finishFilesDelete(DeleteFilesDescriptor &&descriptor) {
 bool DownloadManager::loadedHasNonCloudFile() const {
 	for (const auto &[session, data] : _sessions) {
 		for (const auto &id : data.downloaded) {
+			if (ClosedDownload(session, id)) {
+				continue;
+			}
 			if (const auto object = id.object.get()) {
 				if (!object->item->isHistoryEntry()) {
 					return true;
@@ -678,7 +712,9 @@ auto DownloadManager::loadingList() const
 	) | ranges::views::transform([=](const auto &pair) {
 		return ranges::views::all(
 			pair.second.downloading
-		) | ranges::views::transform([](const DownloadingId &id) {
+		) | ranges::views::filter([](const DownloadingId &id) {
+			return !AyuLock::Closed(id.object.item->history()->peer);
+		}) | ranges::views::transform([](const DownloadingId &id) {
 			return &id;
 		});
 	}) | ranges::views::join;
@@ -690,7 +726,17 @@ rpl::producer<> DownloadManager::loadingListChanges() const {
 
 auto DownloadManager::loadingProgressValue() const
 -> rpl::producer<DownloadProgress> {
-	return _loadingProgress.value();
+	return rpl::merge(
+		_loadingProgress.value() | rpl::to_empty,
+		_loadingListChanges.events()
+	) | rpl::map([=] {
+		auto result = DownloadProgress();
+		for (const auto id : loadingList()) {
+			result.ready += id->ready;
+			result.total += id->total;
+		}
+		return result;
+	}) | rpl::distinct_until_changed();
 }
 
 bool DownloadManager::loadingInProgress(Main::Session *onlyInSession) const {
@@ -750,17 +796,20 @@ void DownloadManager::loadingStopWithConfirmation(
 			}
 		}, st::attentionBoxButton);
 		box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
-		box->addLeftButton(tr::lng_upload_show_file(), [=] {
-			box->closeBox();
+		if (!AyuLock::Closed(item->history()->peer)) {
+			box->addLeftButton(tr::lng_upload_show_file(), [=] {
+				box->closeBox();
 
-			if (const auto strong = weak.get()) {
-				if (const auto item = strong->data().message(id)) {
-					if (const auto window = strong->tryResolveWindow()) {
-						window->showMessage(item);
-					}
+				const auto strong = weak.get();
+				const auto item = strong ? strong->data().message(id) : nullptr;
+				if (!item || AyuLock::Closed(item->history()->peer)) {
+					return;
 				}
-			}
-		});
+				if (const auto window = strong->tryResolveWindow()) {
+					window->showMessage(item);
+				}
+			});
+		}
 	});
 	window->show(std::move(box));
 	window->activate();
@@ -804,8 +853,8 @@ auto DownloadManager::loadedList()
 	) | ranges::views::transform([=](const auto &pair) {
 		return ranges::views::all(
 			pair.second.downloaded
-		) | ranges::views::filter([](const DownloadedId &id) {
-			return (id.object != nullptr);
+		) | ranges::views::filter([session = pair.first](const DownloadedId &id) {
+			return id.object && !ClosedDownload(session, id);
 		}) | ranges::views::transform([](const DownloadedId &id) {
 			return &id;
 		});
@@ -974,7 +1023,9 @@ void DownloadManager::generateEntry(
 
 auto DownloadManager::loadedAdded() const
 -> rpl::producer<not_null<const DownloadedId*>> {
-	return _loadedAdded.events();
+	return _loadedAdded.events() | rpl::filter([](const auto id) {
+		return !ClosedDownload(&id->object->item->history()->session(), *id);
+	});
 }
 
 auto DownloadManager::loadedRemoved() const

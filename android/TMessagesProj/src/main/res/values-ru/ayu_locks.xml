@@ -1,0 +1,18 @@
+<resources>
+    <string name="HqLockChat">Закрыть чат паролем</string>
+    <string name="HqUnlockChat">Снять пароль с чата</string>
+    <string name="HqClosed">Чат закрыт</string>
+    <string name="HqLocks">Закрытые чаты</string>
+    <string name="HqRelock">Закрывать снова</string>
+    <string name="HqOnLeave">Сразу после выхода</string>
+    <string name="HqAfterFive">Через 5 минут</string>
+    <string name="HqOnBackground">Когда приложение свёрнуто</string>
+    <string name="HqLockInfo">Чаты скрыты только в HQGram на этом устройстве. На других устройствах и в Telegram они видны как раньше.</string>
+    <string name="HqNeedCode">Сначала задайте код-пароль приложения. Он же откроет чат.</string>
+    <string name="HqRemoveLocks">Если отключить код-пароль, чаты во всех аккаунтах откроются. Продолжить?</string>
+    <string name="HqLockMessage">Новое сообщение</string>
+    <string name="HqLockSkipped">Пропущено закрытых чатов — %1$d</string>
+    <string name="HqLockError">Не удалось прочитать настройки блокировки чатов</string>
+    <string name="HqAddLock">Добавить чат</string>
+    <string name="HqLockSaveError">Не удалось сохранить: после перезапуска всё будет как раньше</string>
+</resources>

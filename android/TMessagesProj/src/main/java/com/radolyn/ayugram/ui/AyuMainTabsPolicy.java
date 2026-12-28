@@ -6,6 +6,8 @@ public final class AyuMainTabsPolicy {
     private static final AyuMainTabsPolicy[] VARIANTS = {new AyuMainTabsPolicy(false, false), new AyuMainTabsPolicy(false, true), new AyuMainTabsPolicy(true, false), new AyuMainTabsPolicy(true, true)};
     private final int[] order;
 
+    public static boolean newsVisible(boolean allowed, boolean enabled) { return allowed && enabled; }
+
     public static AyuMainTabsPolicy of(boolean news, boolean calls) {
         return VARIANTS[(news ? 2 : 0) + (calls ? 1 : 0)];
     }

@@ -1,0 +1,18 @@
+<resources>
+    <string name="HqLockChat">Lock chat with passcode</string>
+    <string name="HqUnlockChat">Remove chat lock</string>
+    <string name="HqClosed">Chat locked</string>
+    <string name="HqLocks">Locked chats</string>
+    <string name="HqRelock">Lock again</string>
+    <string name="HqOnLeave">As soon as I leave</string>
+    <string name="HqAfterFive">After 5 minutes</string>
+    <string name="HqOnBackground">When the app is minimized</string>
+    <string name="HqLockInfo">Only HQGram on this device hides these chats. Other devices and Telegram still show them.</string>
+    <string name="HqNeedCode">Set an app passcode first. HQGram will use it for this chat.</string>
+    <string name="HqRemoveLocks">Turning off the passcode will remove chat locks on all accounts. Continue?</string>
+    <string name="HqLockMessage">New message</string>
+    <string name="HqLockSkipped">Locked chats skipped: %1$d</string>
+    <string name="HqLockError">Could not read chat lock settings</string>
+    <string name="HqAddLock">Add chat</string>
+    <string name="HqLockSaveError">Could not save the lock. It will be gone after a restart</string>
+</resources>

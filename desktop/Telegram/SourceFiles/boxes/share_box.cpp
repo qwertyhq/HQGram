@@ -80,6 +80,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QGuiApplication>
 
 // AyuGram includes
+#include "ayu/hq_lock.h"
 #include "ayu/features/forward/ayu_forward.h"
 #include "ayu/utils/qt_key_modifiers_extended.h"
 
@@ -2082,6 +2083,11 @@ ShareBox::CountMessagesCallback ShareBox::DefaultForwardCountMessages(
 		MessageIdsList msgIds) {
 	return [=](const TextWithTags &comment) {
 		const auto items = history->owner().idsToItems(msgIds);
+		if (ranges::any_of(items, [](const auto item) {
+			return AyuLock::Closed(item->history()->peer);
+		})) {
+			return 0;
+		}
 		return int(items.size()) + (comment.empty() ? 0 : 1);
 	};
 }
@@ -2108,6 +2114,11 @@ ShareBox::SubmitCallback ShareBox::DefaultForwardCallback(
 		state->failed = false;
 
 		const auto items = history->owner().idsToItems(msgIds);
+		if (ranges::any_of(items, [](const auto item) {
+			return AyuLock::Closed(item->history()->peer);
+		})) {
+			return;
+		}
 		const auto existingIds = history->owner().itemsToIds(items);
 		if (existingIds.empty() || result.empty()) {
 			return;
@@ -2386,6 +2397,9 @@ void FastShareMessage(
 		not_null<HistoryItem*> item,
 		ShareBoxStyleOverrides st,
 		Window::SessionController *controller) {
+	if (AyuLock::Closed(item->history()->peer)) {
+		return;
+	}
 	const auto history = item->history();
 	const auto owner = &history->owner();
 	const auto session = &history->session();
@@ -2412,7 +2426,7 @@ void FastShareMessage(
 
 	auto copyCallback = [=] {
 		const auto item = owner->message(msgIds[0]);
-		if (!item) {
+		if (!item || AyuLock::Closed(item->history()->peer)) {
 			return;
 		}
 		if (item->hasDirectLink()) {
@@ -2479,18 +2493,30 @@ void FastShareMessage(
 		const auto repostId = item->fullId();
 		descriptor.repostStoryCallback = [=] {
 			if (const auto item = owner->message(repostId)) {
-				Media::Stories::RepostMessageToStory(controller, item);
+				if (!AyuLock::Closed(item->history()->peer)) {
+					Media::Stories::RepostMessageToStory(controller, item);
+				}
 			}
 		};
 	}
-	show->show(
+	const auto box = show->show(
 		Box<ShareBox>(std::move(descriptor)),
 		Ui::LayerOption::CloseOther);
+	if (box) {
+		AyuLock::Changes(session) | rpl::on_next([=] {
+			if (AyuLock::Closed(history->peer)) {
+				box->closeBox();
+			}
+		}, box->lifetime());
+	}
 }
 
 void FastShareMessageToSelf(
 		std::shared_ptr<Main::SessionShow> show,
 		not_null<HistoryItem*> item) {
+	if (AyuLock::Closed(item->history()->peer)) {
+		return;
+	}
 	const auto self = show->session().user();
 	auto &owner = self->owner();
 	const auto items = owner.idsToItems(owner.itemOrItsGroup(item));

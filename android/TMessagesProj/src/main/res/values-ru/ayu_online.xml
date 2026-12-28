@@ -1,0 +1,6 @@
+<resources>
+    <string name="HqOnlineNow">Сейчас в сети</string>
+    <string name="HqOnlineCount">Сейчас в сети · %1$d</string>
+    <string name="HqOnlineEmpty">Сейчас никого нет в сети.</string>
+    <string name="HqOnlineInfo">Под заголовком списка чатов видно, сколько ваших контактов и собеседников в сети. Нажмите, чтобы увидеть их.</string>
+</resources>

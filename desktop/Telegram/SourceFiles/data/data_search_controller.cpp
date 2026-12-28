@@ -16,6 +16,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item.h"
 #include "main/main_session.h"
 
+// AyuGram includes
+#include "ayu/hq_lock.h"
+
+
 namespace Api {
 namespace {
 
@@ -165,7 +169,8 @@ GlobalMediaResult ParseGlobalMediaResult(
 			addType);
 		if (item) {
 			result.offsetPosition = item->position();
-			if (onlyForwardable && !item->allowsForward()) {
+			if (AyuLock::Closed(item->history()->peer)
+				|| (onlyForwardable && !item->allowsForward())) {
 				++result.filteredCount;
 			} else {
 				result.messageIds.push_back(item->position());
@@ -183,6 +188,9 @@ std::optional<SearchRequest> PrepareSearchRequest(
 		const QString &query,
 		MsgId messageId,
 		Data::LoadDirection direction) {
+	if (AyuLock::Closed(peer)) {
+		return std::nullopt;
+	}
 	const auto filter = PrepareSearchFilter(type);
 	if (query.isEmpty() && filter.type() == mtpc_inputMessagesFilterEmpty) {
 		return std::nullopt;
@@ -245,6 +253,10 @@ SearchResult ParseSearchResult(
 		Data::LoadDirection direction,
 		const SearchRequestResult &data) {
 	auto result = SearchResult();
+	if (AyuLock::Closed(peer)) {
+		result.noSkipRange = MsgRange{ 0, ServerMaxMsgId };
+		return result;
+	}
 	result.noSkipRange = MsgRange{ messageId, messageId };
 
 	auto messages = [&] {
@@ -462,6 +474,9 @@ rpl::producer<SparseIdsSlice> SearchController::simpleIdsSlice(
 		int limitBefore,
 		int limitAfter) {
 	Expects(peerId != 0);
+	if (AyuLock::Closed(_session->data().peer(peerId))) {
+		return rpl::single(SparseIdsSlice(base::flat_set<MsgId>(), 0, 0, 0));
+	}
 	Expects(IsServerMsgId(aroundId) || (aroundId == 0));
 	Expects((aroundId != 0)
 		|| (limitBefore == 0 && limitAfter == 0));
@@ -573,7 +588,11 @@ void SearchController::requestMore(
 		const SparseIdsSliceBuilder::AroundData &key,
 		const Query &query,
 		Data *listData) {
-	if (listData->requests.contains(key)) {
+	if (AyuLock::Closed(listData->peer)) {
+		listData->list.removeAll();
+		listData->list.addSlice({}, MsgRange{ 0, ServerMaxMsgId }, 0);
+		return;
+	} else if (listData->requests.contains(key)) {
 		return;
 	}
 	auto prepared = PrepareSearchRequest(

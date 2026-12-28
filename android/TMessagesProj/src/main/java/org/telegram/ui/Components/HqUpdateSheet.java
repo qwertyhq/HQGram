@@ -1,6 +1,7 @@
 package org.telegram.ui.Components;
 
 import com.radolyn.ayugram.updates.HqUpdates;
+import com.radolyn.ayugram.updates.UpdateState;
 
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
@@ -253,7 +254,7 @@ public class HqUpdateSheet extends BottomSheet implements NotificationCenter.Not
             linearLayout.addView(imageView, LayoutHelper.createLinear(160, 160, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 17, 8, 17, 0));
         }
 
-        TextView textView = new TextView(context);
+        textView = new TextView(context);
         textView.setTypeface(AndroidUtilities.bold());
         textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 20);
         textView.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
@@ -262,14 +263,14 @@ public class HqUpdateSheet extends BottomSheet implements NotificationCenter.Not
         textView.setText(LocaleController.getString(R.string.HqUpdateTitle));
         linearLayout.addView(textView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL, 23, 16, 23, 0));
 
-        TextView messageTextView = new TextView(getContext());
+        messageTextView = new TextView(getContext());
         messageTextView.setTextColor(Theme.getColor(Theme.key_dialogTextGray3));
         messageTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
-        messageTextView.setMovementMethod(new AndroidUtilities.LinkMovementMethodMy());
-        messageTextView.setLinkTextColor(Theme.getColor(Theme.key_dialogTextLink));
+        messageTextView.setMaxLines(1);
+        messageTextView.setEllipsize(TextUtils.TruncateAt.END);
         messageTextView.setText(LocaleController.formatString(R.string.HqVersionSize, appUpdate.version, appUpdate.id, AndroidUtilities.formatFileSize(appUpdate.document.size)));
         messageTextView.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.TOP);
-        linearLayout.addView(messageTextView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL, 23, 0, 23, 5));
+        linearLayout.addView(messageTextView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL, 23, 0, 23, 5));
 
         TextView changelogTextView = new TextView(getContext());
         changelogTextView.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
@@ -322,25 +323,30 @@ public class HqUpdateSheet extends BottomSheet implements NotificationCenter.Not
         updateProgress(false);
     }
 
-    /** Shows what the download is doing now; closes when Android takes over with its installer. */
     private void updateProgress(boolean animated) {
-        final boolean was = loading;
-        loading = HqUpdates.downloading;
-        if (loading) {
-            final String total = AndroidUtilities.formatFileSize(appUpdate.document.size);
-            progressText.setText(HqUpdates.verifying ? LocaleController.getString(R.string.HqVerifying)
-                    : LocaleController.formatString(R.string.HqDownloading, HqUpdates.percent, AndroidUtilities.formatFileSize(HqUpdates.loaded), total));
-            // The line hides itself at exactly 1.
-            progressLine.setProgress(HqUpdates.verifying ? 0.999f : HqUpdates.percent / 100f, animated);
-        } else if (was && !HqUpdates.paused) {
+        UpdateState state = HqUpdates.state;
+        if (HqUpdates.update == null || appUpdate.id != HqUpdates.update.id) {
             dismiss();
             return;
         }
-        if (was == loading && animated) return;
+        appUpdate = HqUpdates.update;
+        loading = state.busy();
+        boolean ready = state == UpdateState.READY;
+        boolean failed = state == UpdateState.FAILED;
+        textView.setText(LocaleController.getString(ready ? R.string.HqUpdateReady : R.string.HqUpdateTitle));
+        messageTextView.setTextColor(Theme.getColor(failed ? Theme.key_text_RedBold : Theme.key_dialogTextGray3));
+        messageTextView.setText(failed ? LocaleController.getString(HqUpdates.failure) :
+            LocaleController.formatString(R.string.HqVersionSize, appUpdate.version, appUpdate.id, AndroidUtilities.formatFileSize(appUpdate.document.size)));
+        if (loading) {
+            progressText.setText(state == UpdateState.VERIFYING ? HqUpdates.label() :
+                LocaleController.formatString(R.string.HqDownloading, HqUpdates.percent, AndroidUtilities.formatFileSize(HqUpdates.loaded),
+                        AndroidUtilities.formatFileSize(appUpdate.document.size)));
+            progressLine.setProgress(state == UpdateState.VERIFYING ? 0.999f : Math.min(.999f,HqUpdates.percent / 100f), animated);
+        }
         progressLayout.setVisibility(loading ? View.VISIBLE : View.GONE);
         doneButton.setVisibility(loading ? View.GONE : View.VISIBLE);
-        doneButton.setText(LocaleController.getString(HqUpdates.paused ? R.string.HqRetry : R.string.AppUpdateDownloadNow), false);
-        scheduleButton.setText(LocaleController.getString(loading ? R.string.HqHide : R.string.AppUpdateRemindMeLater), false);
+        doneButton.setText(LocaleController.getString(ready ? R.string.HqInstallNow : failed ? R.string.HqRetry : R.string.AppUpdateDownloadNow), false);
+        scheduleButton.setText(LocaleController.getString(loading ? R.string.HqHide : R.string.HqUpdateLater), false);
     }
 
     @Override
@@ -362,6 +368,7 @@ public class HqUpdateSheet extends BottomSheet implements NotificationCenter.Not
 
     @Override
     public void dismissInternal() {
+        HqUpdates.onDismiss();
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.appUpdateAvailable);
         super.dismissInternal();
     }

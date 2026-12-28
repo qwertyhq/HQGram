@@ -45,6 +45,7 @@ class IconButton;
 class PopupMenu;
 class DropdownMenu;
 class FlatButton;
+class LinkButton;
 class InputField;
 class CrossButton;
 class PlainShadow;
@@ -271,6 +272,9 @@ private:
 	void refreshTopBars();
 	void showSearchInTopBar(anim::type animated);
 	void checkUpdateStatus();
+#if defined Q_OS_WIN || defined Q_OS_MAC
+	void updateHQUpdateButton(const QString &text);
+#endif // Q_OS_WIN || Q_OS_MAC
 	void openBotMainApp(not_null<UserData*> bot);
 	void changeOpenedSubsection(
 		FnMut<void()> change,
@@ -354,6 +358,7 @@ private:
 	} _mainMenu;
 	object_ptr<Ui::IconButton> _searchForNarrowLayout;
 	object_ptr<Ui::InputField> _search;
+	object_ptr<Ui::LinkButton> _hqOnline;
 	object_ptr<Ui::FadeWrapScaled<Ui::IconButton>> _chooseFromUser;
 	object_ptr<Ui::FadeWrapScaled<Ui::IconButton>> _jumpToDate;
 	object_ptr<Ui::CrossButton> _cancelSearch;

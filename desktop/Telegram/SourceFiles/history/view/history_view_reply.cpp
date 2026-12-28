@@ -43,12 +43,34 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/hq_lock.h"
 
 
 namespace HistoryView {
 namespace {
 
 constexpr auto kNonExpandedLinesLimit = 5;
+
+[[nodiscard]] PeerData *ClosedReplyPeer(
+		not_null<const Element*> view,
+		not_null<HistoryMessageReply*> reply) {
+	const auto message = reply->resolvedMessage.get();
+	const auto story = reply->resolvedStory.get();
+	const auto id = reply->fields().externalPeerId;
+	const auto own = view->history()->peer;
+	const auto peer = message
+		? message->history()->peer
+		: id
+		? view->history()->owner().peer(id)
+		: story
+		? story->peer()
+		: own;
+	// Only another chat can be closed while this one is on the screen.
+	return (peer->migrateToOrMe() != own->migrateToOrMe()
+		&& AyuLock::Closed(peer))
+		? peer.get()
+		: nullptr;
+}
 
 [[nodiscard]] QImage MakeTaskImage() {
 	const auto diameter = st::normalFont->ascent;
@@ -362,9 +384,10 @@ void Reply::update(
 	const auto item = view->data();
 	const auto &fields = data->fields();
 	const auto &quote = fields.displayQuote();
+	const auto closed = (ClosedReplyPeer(view, data) != nullptr);
 	const auto message = data->resolvedMessage.get();
-	const auto restricted = message
-		&& !message->computeUnavailableReason().isEmpty();
+	const auto restricted = closed || (message
+		&& !message->computeUnavailableReason().isEmpty());
 	const auto media = (message && !restricted)
 		? message->media()
 		: nullptr;
@@ -396,14 +419,16 @@ void Reply::update(
 			_externalSender = view->history()->owner().peer(id);
 		}
 	}
-	_colorPeer = message
+	_colorPeer = closed
+		? nullptr
+		: message
 		? message->contentColorsFrom()
 		: story
 		? story->peer().get()
 		: _externalSender
 		? _externalSender
 		: nullptr;
-	_hiddenSenderColorIndexPlusOne = (!_colorPeer && message)
+	_hiddenSenderColorIndexPlusOne = (!closed && !_colorPeer && message)
 		? (message->originalHiddenSenderInfo()->colorIndex + 1)
 		: 0;
 	_hasBackgroundEmoji = hasBackgroundEmoji();
@@ -419,9 +444,9 @@ void Reply::update(
 			|| (pollMediaPtr
 				&& (pollMediaPtr->photo || pollMediaPtr->document)));
 	_hasPreview = hasPreview ? 1 : 0;
-	_displaying = data->displaying() ? 1 : 0;
-	_multiline = data->multiline() ? 1 : 0;
-	const auto hasQuoteIcon = _displaying
+	_displaying = (closed || data->displaying()) ? 1 : 0;
+	_multiline = (!closed && data->multiline()) ? 1 : 0;
+	const auto hasQuoteIcon = !closed && _displaying
 		&& fields.manualQuote
 		&& !quote.empty();
 	_hasQuoteIcon = hasQuoteIcon ? 1 : 0;
@@ -431,7 +456,9 @@ void Reply::update(
 		.session = &view->history()->session(),
 		.repaint = repaint,
 	}));
-	const auto text = (!_displaying && data->unavailable())
+	const auto text = closed
+		? TextWithEntities{ AyuLock::ClosedText() }
+		: (!_displaying && data->unavailable())
 		? TextWithEntities()
 		: task
 		? Ui::Text::Colorized(task->completionDate
@@ -483,7 +510,8 @@ void Reply::update(
 
 	if (_displaying) {
 		setLinkFrom(view, data);
-		if (!media
+		if (closed
+			|| !media
 			|| !media->hasReplyPreview()
 			|| !media->hasSpoilerForPreview()) {
 			_spoiler = nullptr;
@@ -634,6 +662,7 @@ void Reply::updateName(
 		not_null<const Element*> view,
 		not_null<HistoryMessageReply*> data,
 		std::optional<PeerData*> resolvedSender) const {
+	const auto closedPeer = ClosedReplyPeer(view, data);
 	auto viaBotUsername = QString();
 	const auto message = data->resolvedMessage.get();
 	const auto forwarded = message
@@ -675,22 +704,26 @@ void Reply::updateName(
 			- st::historyReplyPadding.left())
 		: 0;
 	auto nameFull = TextWithEntities();
-	if (displayAsExternal && !groupNameAdded && !fields.storyId) {
-		nameFull.append(PeerEmoji(sender));
-	}
-	nameFull.append(name);
-	if (groupNameAdded) {
-		nameFull.append(' ').append(PeerEmoji(externalPeer));
-		nameFull.append(externalPeer->name());
-	} else if (originalNameAdded) {
-		nameFull.append(' ').append(
-			st::historyReplyForward
-		).append(forwarded->originalSender
-			? forwarded->originalSender->name()
-			: forwarded->originalHiddenSenderInfo->name);
-	}
-	if (!viaBotUsername.isEmpty()) {
-		nameFull.append(u" @"_q).append(viaBotUsername);
+	if (closedPeer) {
+		nameFull.append(closedPeer->name());
+	} else {
+		if (displayAsExternal && !groupNameAdded && !fields.storyId) {
+			nameFull.append(PeerEmoji(sender));
+		}
+		nameFull.append(name);
+		if (groupNameAdded) {
+			nameFull.append(' ').append(PeerEmoji(externalPeer));
+			nameFull.append(externalPeer->name());
+		} else if (originalNameAdded) {
+			nameFull.append(' ').append(
+				st::historyReplyForward
+			).append(forwarded->originalSender
+				? forwarded->originalSender->name()
+				: forwarded->originalHiddenSenderInfo->name);
+		}
+		if (!viaBotUsername.isEmpty()) {
+			nameFull.append(u" @"_q).append(viaBotUsername);
+		}
 	}
 	const auto context = Core::TextContext({
 		.session = &history->session(),
@@ -714,7 +747,7 @@ void Reply::updateName(
 				+ std::min(_text.maxWidth(), st::maxSignatureSize)),
 			st::normalFont->height);
 	_maxWidth = std::max(nameMaxWidth, optimalTextSize.width());
-	if (!data->displaying()) {
+	if (!closedPeer && !data->displaying()) {
 		const auto unavailable = data->unavailable();
 		_stateText = ((fields.messageId || fields.storyId) && !unavailable)
 			? tr::lng_profile_loading(tr::now)
@@ -1136,6 +1169,9 @@ TextWithEntities Reply::ComposePreviewName(
 		not_null<History*> history,
 		not_null<HistoryItem*> to,
 		const FullReplyTo &replyTo) {
+	if (AyuLock::Closed(to->history()->peer)) {
+		return { AyuLock::ClosedText() };
+	}
 	const auto sender = [&] {
 		if (const auto from = to->displayFrom()) {
 			return not_null(from);
@@ -1192,6 +1228,17 @@ TextWithEntities Reply::ComposePreviewName(
 const TextWithEntities &Reply::ComposePreviewQuote(
 		const FullReplyTo &replyTo) {
 	return replyTo.richQuote ? replyTo.richQuote->text : replyTo.quote;
+}
+
+TextWithEntities Reply::ComposePreviewQuote(
+		not_null<Data::Session*> data,
+		const FullReplyTo &replyTo) {
+	const auto peerId = replyTo.messageId.peer
+		? replyTo.messageId.peer
+		: replyTo.storyId.peer;
+	return peerId && AyuLock::Closed(data->peer(peerId))
+		? TextWithEntities{ AyuLock::ClosedText() }
+		: ComposePreviewQuote(replyTo);
 }
 
 void Reply::unloadPersistentAnimation() {

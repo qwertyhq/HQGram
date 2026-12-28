@@ -21,6 +21,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "ui/controls/tabbed_search.h"
 
+// AyuGram includes
+#include "ayu/hq_rotation.h"
+
+
 namespace Data {
 namespace {
 
@@ -503,6 +507,9 @@ void EmojiStatuses::set(
 		not_null<PeerData*> peer,
 		EmojiStatusId id,
 		TimeId until) {
+	if (peer->isSelf()) {
+		AyuRotation::ManualEmoji(&_owner->session());
+	}
 	auto &api = _owner->session().api();
 	auto &requestId = _sentRequests[peer];
 	if (requestId) {

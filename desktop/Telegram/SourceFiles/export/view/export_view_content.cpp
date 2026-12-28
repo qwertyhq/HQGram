@@ -169,6 +169,13 @@ Content ContentFromState(
 
 Content ContentFromState(const FinishedState &state) {
 	auto result = Content();
+	if (!state.skippedSummary.isEmpty()) {
+		result.rows.push_back({
+			Content::kDoneId,
+			state.skippedSummary,
+			QString(),
+			1. });
+	}
 	result.rows.push_back({
 		Content::kDoneId,
 		tr::lng_export_finished(tr::now),

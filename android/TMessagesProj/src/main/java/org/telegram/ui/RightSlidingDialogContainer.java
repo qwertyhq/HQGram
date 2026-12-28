@@ -58,6 +58,8 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
         if (isPaused) {
             return;
         }
+        if (com.radolyn.ayugram.lock.LockScreen.intercept(fragment, org.telegram.messenger.AndroidUtilities.findActivity(getContext()), false,
+                () -> presentFragment(navigationLayout, fragment))) return;
         this.navigationLayout = navigationLayout;
         if (fragment.onFragmentCreate()) {
             fragment.setInPreviewMode(true);

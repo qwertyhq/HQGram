@@ -27,6 +27,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_export.h"
 #include "styles/style_layers.h"
 
+// AyuGram includes
+#include "ayu/hq_locked_export.h"
+#include "ayu/hq_locked_export_lang.h"
+
+
+
 namespace Export {
 namespace View {
 namespace {
@@ -146,6 +152,8 @@ PanelController::PanelController(
 	std::make_unique<Settings>(_session->local().readExportSettings()))
 , _saveSettingsTimer([=] { saveSettings(); }) {
 	ResolveSettings(session, *_settings);
+	_lockedChats = std::make_shared<AyuLock::ExportFilter>();
+	_lockedChats->set(AyuLock::Snapshot(session));
 
 	_process->state(
 	) | rpl::on_next([=](State &&state) {
@@ -203,8 +211,19 @@ void PanelController::showSettings() {
 
 	settings->startClicks(
 	) | rpl::on_next([=]() {
+		// Decided once: a chat opened with the code is exported to the end,
+		// even if it is closed in the meantime.
+		_lockedChats->set(AyuLock::Snapshot(_session));
+		if (_settings->onlySinglePeer()
+			&& _lockedChats->closed(ReadPeerId(_session, _settings->singlePeer).value)) {
+			showError(AyuLock::SkippedChats(1));
+			return;
+		}
+		auto environment = PrepareEnvironment(_session);
+		environment.lockedChats = _lockedChats;
+		environment.skippedChatsText = AyuLock::SkippedChatsText();
 		showProgress();
-		_process->startExport(*_settings, PrepareEnvironment(_session));
+		_process->startExport(*_settings, environment);
 	}, settings->lifetime());
 
 	settings->cancelClicks(

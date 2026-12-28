@@ -48,4 +48,8 @@ int main() {
 	assert(!Migrate(accounts[1], 999, 30));
 	assert(accounts[1][30].read == Rule::Disabled);
 	assert(ChatRules().empty());
+	static_assert(Summarize(true, true, true) == Status::On);
+	static_assert(Summarize(false, false, false) == Status::Off);
+	static_assert(Summarize(true, false, false) == Status::Partial);
+	static_assert(Summarize(false, true, true) == Status::Partial);
 }

@@ -7,6 +7,7 @@
 #include "ayu/data/messages_storage.h"
 
 #include "ayu/data/ayu_database.h"
+#include "ayu/hq_lock.h"
 #include "ayu/features/archive/hq_archive_policy.h"
 #include "ayu/features/archive/hq_archive_budget.h"
 #include "ayu/utils/ayu_mapper.h"
@@ -150,6 +151,9 @@ std::vector<AyuMessageBase> getEditedMessages(
 		ID minId,
 		ID maxId,
 		int totalLimit) {
+	if (AyuLock::Closed(item->history()->peer)) {
+		return {};
+	}
 	const auto userId = SessionUserId(&item->history()->session());
 	const auto dialogId = getDialogIdFromPeer(item->history()->peer);
 	const auto msgId = item->id.bare;
@@ -164,6 +168,9 @@ std::vector<AyuMessageBase> getEditedMessages(
 }
 
 bool hasRevisions(not_null<HistoryItem*> item) {
+	if (AyuLock::Closed(item->history()->peer)) {
+		return false;
+	}
 	const auto userId = SessionUserId(&item->history()->session());
 	const auto dialogId = getDialogIdFromPeer(item->history()->peer);
 	const auto msgId = item->id.bare;
@@ -202,6 +209,9 @@ std::vector<AyuMessageBase> getDeletedMessages(
 		ID maxId,
 		int totalLimit,
 		const QString &searchQuery) {
+	if (AyuLock::Closed(peer)) {
+		return {};
+	}
 	const auto userId = SessionUserId(&peer->session());
 	return ConvertToBase(AyuDatabase::getDeletedMessages(
 		userId,
@@ -214,6 +224,9 @@ std::vector<AyuMessageBase> getDeletedMessages(
 }
 
 bool hasDeletedMessages(not_null<PeerData*> peer, ID topicId) {
+	if (AyuLock::Closed(peer)) {
+		return false;
+	}
 	const auto userId = SessionUserId(&peer->session());
 	return AyuDatabase::hasDeletedMessages(userId, getDialogIdFromPeer(peer), topicId);
 }

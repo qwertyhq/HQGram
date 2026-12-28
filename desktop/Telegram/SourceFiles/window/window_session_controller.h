@@ -493,7 +493,8 @@ public:
 		not_null<Data::Forum*> forum,
 		const SectionShow &params = SectionShow::Way::ClearStack,
 		MsgId showAtMsgId = ShowAtUnreadMsgId);
-	void closeForum();
+	void closeForum(bool forLock = false);
+	void hideLockedChat();
 	const rpl::variable<Data::Forum*> &shownForum() const;
 
 	void openCommunity(not_null<Data::CommunityInfo*> info);

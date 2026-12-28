@@ -357,6 +357,7 @@ PhotoEditor::PhotoEditor(
 	std::move(show),
 	_brushes,
 	_brushTool))
+, _graffiti(data.graffiti)
 , _hasSaveButton(data.hasSaveButton || data.story.has_value()) {
 	_modifications.cropType = data.cropType;
 	_modifications.cropMode = data.cropMode;
@@ -596,6 +597,11 @@ PhotoEditor::PhotoEditor(
 		done();
 	}, lifetime());
 
+	_controls->clearRequests(
+	) | rpl::on_next([=] {
+		_content->clearPainting();
+	}, lifetime());
+
 	_controls->saveRequests(
 	) | rpl::on_next([=] {
 		_controls->commitTimelineEdits();
@@ -606,7 +612,9 @@ PhotoEditor::PhotoEditor(
 	_controls->cancelRequests(
 	) | rpl::on_next([=] {
 		const auto mode = _mode.current().mode;
-		if (mode == PhotoEditorMode::Mode::Paint) {
+		if (_graffiti) {
+			_cancel.fire({});
+		} else if (mode == PhotoEditorMode::Mode::Paint) {
 			_mode = PhotoEditorMode{
 				.mode = PhotoEditorMode::Mode::Transform,
 				.action = PhotoEditorMode::Action::Discard,
@@ -726,6 +734,9 @@ PhotoEditor::PhotoEditor(
 		_colorPicker->setColor(brush.color);
 		_colorPicker->setToolSelectionVisible(true);
 	}, lifetime());
+	if (_graffiti) {
+		_mode = PhotoEditorMode{ .mode = PhotoEditorMode::Mode::Paint };
+	}
 }
 
 PhotoEditor::~PhotoEditor() {
@@ -778,6 +789,8 @@ void PhotoEditor::done() {
 	const auto mode = _mode.current().mode;
 	if (_roundRecording) {
 		return;
+	} else if (_graffiti && mode == PhotoEditorMode::Mode::Paint) {
+		save();
 	} else if (mode == PhotoEditorMode::Mode::Paint) {
 		_mode = PhotoEditorMode{
 			.mode = PhotoEditorMode::Mode::Transform,

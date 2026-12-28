@@ -99,6 +99,7 @@ public:
 		Data::ReactionId selected,
 		FullMsgId contextId);
 
+	[[nodiscard]] bool isLocked(not_null<Main::Session*> session) const;
 	[[nodiscard]] PeerData *peer() const;
 	[[nodiscard]] Data::ForumTopic *topic() const;
 	[[nodiscard]] Data::SavedSublist *sublist() const;

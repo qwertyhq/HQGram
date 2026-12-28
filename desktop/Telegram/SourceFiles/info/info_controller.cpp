@@ -34,6 +34,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "styles/style_profile.h"
 
+// AyuGram includes
+#include "ayu/hq_lock.h"
+
+
 namespace Info {
 
 Key::Key(not_null<PeerData*> peer) : _value(peer) {
@@ -82,6 +86,26 @@ Key::Key(
 	Data::ReactionId selected,
 	FullMsgId contextId)
 : _value(ReactionsKey{ whoReadIds, selected, contextId }) {
+}
+
+bool Key::isLocked(not_null<Main::Session*> session) const {
+	const auto closed = [](PeerData *peer) {
+		return peer && AyuLock::Closed(peer);
+	};
+	const auto sublist = this->sublist();
+	if (closed(peer())
+		|| closed(storiesPeer())
+		|| closed(musicPeer())
+		|| closed(giftsPeer())
+		|| closed(statisticsTag().peer)
+		|| closed(starrefPeer())
+		|| (sublist && AyuLock::Closed(sublist->sublistPeer()))) {
+		return true;
+	}
+	const auto context = pollContextId().peer
+		? pollContextId()
+		: reactionsContextId();
+	return context.peer && AyuLock::Closed(session->data().peer(context.peer));
 }
 
 PeerData *Key::peer() const {
@@ -259,6 +283,16 @@ rpl::producer<SparseIdsMergedSlice> AbstractController::sharedMediaSource(
 		int limitAfter) const {
 	Expects(peer() != nullptr);
 
+	if (key().isLocked(&session())) {
+		return rpl::single(SparseIdsMergedSlice(
+			SparseIdsMergedSlice::Key(
+				peer()->id,
+				topic() ? topic()->rootId() : MsgId(),
+				sublist() ? sublist()->sublistPeer()->id : PeerId(),
+				migratedPeerId(),
+				aroundId),
+			SparseUnsortedIdsSlice(std::vector<MsgId>(), 0, 0, 0)));
+	}
 	const auto isScheduled = [&] {
 		const auto peerId = peer()->id;
 		if (const auto item = session().data().message(peerId, aroundId)) {
@@ -604,6 +638,9 @@ rpl::producer<SparseIdsMergedSlice> Controller::mediaSource(
 		int limitBefore,
 		int limitAfter) const {
 	auto query = _searchController->currentQuery();
+	if (key().isLocked(&session())) {
+		return sharedMediaSource(query.type, aroundId, limitBefore, limitAfter);
+	}
 	if (!query.query.isEmpty()) {
 		return _searchController->idsSlice(
 			aroundId,

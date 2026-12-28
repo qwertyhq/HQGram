@@ -1106,6 +1106,12 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
         if (parentFragment == null) {
             return;
         }
+        String activity = com.radolyn.ayugram.typing.Typing.subtitle(parentFragment);
+        if (activity != null) {
+            getSubtitleTextView().setVisibility(VISIBLE);
+            setSubtitle(activity);
+            return;
+        }
         if (parentFragment.getChatMode() == ChatActivity.MODE_EDIT_BUSINESS_LINK) {
             setSubtitle(BusinessLinksController.stripHttps(parentFragment.businessLink.link));
             return;

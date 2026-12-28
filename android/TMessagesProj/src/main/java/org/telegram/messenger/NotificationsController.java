@@ -575,7 +575,7 @@ public class NotificationsController extends BaseController implements Notificat
                         DialogObject.isEncryptedDialog(dialog_id) || messageObject.messageOwner.peer_id.channel_id != 0 && !messageObject.isSupergroup()) {
                     continue;
                 }
-                popupArray.add(0, messageObject);
+                if (!com.radolyn.ayugram.lock.ChatLocks.quiet(messageObject)) popupArray.add(0, messageObject);
             }
             if (!popupArray.isEmpty() && !AndroidUtilities.needShowPasscode() && !SharedConfig.isWaitingForPasscodeEnter) {
                 AndroidUtilities.runOnUIThread(() -> {
@@ -1026,6 +1026,7 @@ public class NotificationsController extends BaseController implements Notificat
         if (popup != 0 && messageObject.messageOwner.peer_id.channel_id != 0 && !messageObject.isSupergroup()) {
             popup = 0;
         }
+        if (com.radolyn.ayugram.lock.ChatLocks.quiet(messageObject)) return 0;
         if (popup != 0) {
             popupArrayAdd.add(0, messageObject);
         }
@@ -1879,6 +1880,10 @@ public class NotificationsController extends BaseController implements Notificat
     }
 
     public String getShortStringForMessage(MessageObject messageObject, String[] userName, boolean[] preview) {
+        if (com.radolyn.ayugram.lock.ChatLocks.quiet(messageObject)) {
+            if (preview != null) preview[0] = false;
+            return LocaleController.getString(R.string.HqLockMessage);
+        }
         if (AndroidUtilities.needShowPasscode() || SharedConfig.isWaitingForPasscodeEnter) {
             return LocaleController.getString(R.string.NotificationHiddenMessage);
         }
@@ -2575,6 +2580,10 @@ public class NotificationsController extends BaseController implements Notificat
     }
 
     private String getStringForMessage(MessageObject messageObject, boolean shortMessage, boolean[] text, boolean[] preview) {
+        if (com.radolyn.ayugram.lock.ChatLocks.quiet(messageObject)) {
+            if (preview != null) preview[0] = false;
+            return LocaleController.getString(R.string.HqLockMessage);
+        }
         if (AndroidUtilities.needShowPasscode() || SharedConfig.isWaitingForPasscodeEnter) {
             return LocaleController.getString(R.string.YouHaveNewMessage);
         }
@@ -4915,12 +4924,36 @@ public class NotificationsController extends BaseController implements Notificat
     }
 
     @SuppressLint("InlinedApi")
+    private NotificationCompat.Builder lockedNotification(long did, boolean summary) {
+        Intent intent = new Intent(ApplicationLoader.applicationContext, LaunchActivity.class)
+                .setAction("com.tmessages.openchat" + currentAccount + "_" + did)
+                .setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                .putExtra("currentAccount", currentAccount);
+        if (DialogObject.isEncryptedDialog(did)) intent.putExtra("encId", DialogObject.getEncryptedChatId(did));
+        else if (did > 0) intent.putExtra("userId", did);
+        else if (did < 0) intent.putExtra("chatId", -did);
+        PendingIntent open = PendingIntent.getActivity(ApplicationLoader.applicationContext, notificationId, intent,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        return new NotificationCompat.Builder(ApplicationLoader.applicationContext)
+                .setSmallIcon(AyuNotificationIcons.smallIcon()).setAutoCancel(true)
+                .setContentText(LocaleController.getString(R.string.HqLockMessage))
+                .setContentIntent(open).setGroup(notificationGroup).setGroupSummary(summary);
+    }
+
     private void showExtraNotifications(NotificationCompat.Builder notificationBuilder, String summary, long lastDialogId, long lastTopicId, String chatName, long[] vibrationPattern, int ledColor, Uri sound, int importance, boolean isDefault, boolean isInApp, boolean isSilent, int chatType) {
         FileLog.d("showExtraNotifications pushMessages.size()=" + pushMessages.size());
         if (Build.VERSION.SDK_INT >= 26) {
             notificationBuilder.setChannelId(validateChannelId(lastDialogId, lastTopicId, chatName, vibrationPattern, ledColor, sound, importance, isDefault, isInApp, isSilent, chatType));
         }
         notificationBuilder.setOnlyAlertOnce(isSilent);
+        for (MessageObject item : pushMessages) {
+            if (com.radolyn.ayugram.lock.ChatLocks.quiet(item)) {
+                String channel = Build.VERSION.SDK_INT >= 26 ? notificationBuilder.build().getChannelId() : null;
+                notificationBuilder = lockedNotification(pushDialogs.size() == 1 ? item.getDialogId() : 0, true).setOnlyAlertOnce(isSilent);
+                if (Build.VERSION.SDK_INT >= 26) notificationBuilder.setChannelId(channel);
+                break;
+            }
+        }
         Notification mainNotification = notificationBuilder.build();
         if (Build.VERSION.SDK_INT <= 19) {
             notificationManager.notify(notificationId, mainNotification);
@@ -5049,6 +5082,15 @@ public class NotificationsController extends BaseController implements Notificat
                 internalId = AyuNotificationIds.dialog(currentAccount, dialogKey.dialogId);
             } else {
                 oldIdsWear.remove(dialogKey.dialogId);
+            }
+
+            if (!dialogKey.story && com.radolyn.ayugram.lock.ChatLocks.configured(currentAccount, dialogId)) {
+                NotificationCompat.Builder safe = lockedNotification(dialogId, false).setOnlyAlertOnce(isSilent || dialogId != lastDialogId);
+                if (!useSummaryNotification) safe.setGroup(null);
+                if (Build.VERSION.SDK_INT >= 26) setNotificationChannel(mainNotification, safe, useSummaryNotification);
+                holders.add(new NotificationHolder(internalId, dialogId, false, topicId, "", null, null, safe));
+                wearNotificationsIds.put(dialogId, internalId);
+                continue;
             }
 
             int maxDate = 0;
@@ -5830,7 +5872,7 @@ public class NotificationsController extends BaseController implements Notificat
         for (int a = 0, size = holders.size(); a < size; a++) {
             NotificationHolder holder = holders.get(a);
             ids.clear();
-            if (Build.VERSION.SDK_INT >= 29 && !DialogObject.isEncryptedDialog(holder.dialogId)) {
+            if (Build.VERSION.SDK_INT >= 29 && !DialogObject.isEncryptedDialog(holder.dialogId) && !com.radolyn.ayugram.lock.ChatLocks.configured(currentAccount, holder.dialogId)) {
                 String shortcutId = createNotificationShortcut(holder.notification, holder.dialogId, holder.name, holder.user, holder.chat, personCache.get(holder.dialogId), !holder.story);
                 if (shortcutId != null) {
                     ids.add(shortcutId);

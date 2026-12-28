@@ -38,6 +38,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/dialogs_inner_widget.h"
 #include "dialogs/dialogs_search_posts.h"
 #include "history/history.h"
+#include "history/history_item.h"
 #include "info/downloads/info_downloads_widget.h"
 #include "info/media/info_media_widget.h"
 #include "info/info_controller.h"
@@ -86,6 +87,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtWidgets/QApplication>
 
 // AyuGram includes
+#include "ayu/hq_lock.h"
 #include "ayu/ayu_settings.h"
 
 
@@ -1748,6 +1750,22 @@ Suggestions::Suggestions(
 	setupChats();
 	setupChannels();
 	setupApps();
+	AyuLock::Changes(&_controller->session()) | rpl::on_next([=] {
+		const auto refresh = [&](const std::unique_ptr<SearchList> &search) {
+			if (!search || search->query.isEmpty()) {
+				return;
+			}
+			const auto query = search->query;
+			resetSearchList(search.get(), query);
+			if (search->key == _key.current()) {
+				requestSearchList(search.get());
+			}
+		};
+		refresh(_channelsPosts);
+		for (const auto &[key, search] : _searchLists) {
+			refresh(search);
+		}
+	}, lifetime());
 }
 
 Suggestions::~Suggestions() {
@@ -2854,7 +2872,8 @@ void Suggestions::searchListReceived(
 	auto items = std::vector<not_null<HistoryItem*>>();
 	items.reserve(result.messageIds.size());
 	for (const auto &position : result.messageIds) {
-		if (const auto item = owner->message(position.fullId)) {
+		const auto item = owner->message(position.fullId);
+		if (item && !AyuLock::Closed(item->history()->peer)) {
 			items.push_back(item);
 		}
 	}

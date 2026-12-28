@@ -35,6 +35,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QPainter>
 
 // AyuGram includes
+#include "ayu/hq_lock.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/utils/telegram_helpers.h"
 
@@ -129,6 +130,9 @@ Provider::Provider(not_null<AbstractController*> controller)
 , _migrated(_controller->migrated())
 , _type(_controller->section().mediaType())
 , _slice(sliceKey(_universalAroundId)) {
+	AyuLock::Changes(&_controller->session()) | rpl::on_next([=] {
+		restart();
+	}, _lifetime);
 	_controller->session().data().itemRemoved(
 	) | rpl::on_next([this](auto item) {
 		itemRemoved(item);
@@ -549,6 +553,10 @@ FullMsgId Provider::computeFullId(
 BaseLayout *Provider::getLayout(
 		UniversalMsgId universalId,
 		not_null<Overview::Layout::Delegate*> delegate) {
+	if (AyuLock::Closed(_controller->session().data().peer(
+			computeFullId(universalId).peer))) {
+		return nullptr;
+	}
 	auto it = _layouts.find(universalId);
 	if (it == _layouts.end()) {
 		if (auto layout = createLayout(universalId, delegate, _type)) {

@@ -38,9 +38,20 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_account.h"
 #include "window/window_controller.h"
 
+// AyuGram includes
+#include "ayu/hq_lock.h"
+
+
 namespace Media {
 namespace Player {
 namespace {
+
+[[nodiscard]] bool ClosedPlayback(const AudioMsgId &id) {
+	const auto document = id.audio();
+	const auto context = id.contextId();
+	return document && context
+		&& AyuLock::Closed(document->owner().peer(context.peer));
+}
 
 auto SingleInstance = (Instance*)nullptr;
 
@@ -256,6 +267,9 @@ void Instance::handleSongUpdate(const AudioMsgId &audioId) {
 }
 
 void Instance::setCurrent(const AudioMsgId &audioId) {
+	if (ClosedPlayback(audioId)) {
+		return;
+	}
 	if (const auto data = getData(audioId.type())) {
 		if (data->current == audioId) {
 			return;
@@ -339,6 +353,12 @@ void Instance::setSession(not_null<Data*> data, Main::Session *session) {
 	data->sessionLifetime.destroy();
 	data->session = session;
 	if (session) {
+		AyuLock::Changes(session) | rpl::on_next([=] {
+			if (ClosedPlayback(data->current)) {
+				stopAndClear(data);
+			}
+		}, data->sessionLifetime);
+
 		session->account().sessionChanges(
 		) | rpl::on_next([=] {
 			setSession(data, nullptr);
@@ -487,7 +507,7 @@ auto Instance::playlistKey(not_null<const Data*> data) const
 -> std::optional<SliceKey> {
 	const auto contextId = data->current.contextId();
 	const auto history = data->history;
-	if (!contextId || !history) {
+	if (!contextId || !history || AyuLock::Closed(history->peer)) {
 		return {};
 	}
 	const auto item = data->history->owner().message(contextId);
@@ -580,7 +600,8 @@ HistoryItem *Instance::itemByIndex(not_null<Data*> data, int index) {
 	}
 	Assert(data->history != nullptr);
 	const auto fullId = (*data->playlistSlice)[index];
-	return data->history->owner().message(fullId);
+	const auto item = data->history->owner().message(fullId);
+	return (item && AyuLock::Closed(item->history()->peer)) ? nullptr : item;
 }
 
 AudioMsgId Instance::trackInItem(
@@ -903,6 +924,10 @@ not_null<Instance*> instance() {
 
 void Instance::play(AudioMsgId::Type type) {
 	if (const auto data = getData(type)) {
+		if (ClosedPlayback(data->current)) {
+			stopAndClear(data);
+			return;
+		}
 		if (!data->streamed || IsStopped(getState(type).state)) {
 			play(data->current);
 		} else {
@@ -919,6 +944,9 @@ void Instance::play(AudioMsgId::Type type) {
 void Instance::play(
 		const AudioMsgId &audioId,
 		std::optional<PlaylistContext> context) {
+	if (ClosedPlayback(audioId)) {
+		return;
+	}
 	const auto document = audioId.audio();
 	if (!document) {
 		return;
@@ -1192,6 +1220,10 @@ void Instance::setupShuffleData(not_null<Data*> data) {
 
 void Instance::playPause(AudioMsgId::Type type) {
 	if (const auto data = getData(type)) {
+		if (ClosedPlayback(data->current)) {
+			stopAndClear(data);
+			return;
+		}
 		if (!data->streamed) {
 			play(data->current);
 		} else {

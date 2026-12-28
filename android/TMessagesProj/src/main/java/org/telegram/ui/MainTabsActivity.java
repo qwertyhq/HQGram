@@ -149,7 +149,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         iBlur3SourceColor = new GlassSourceColor();
 
         // the pages are made by these two, and checkOptionalTabs() keeps them, the tabs and the pages together
-        newsTabShown = getMessagesController().newsFeedAllowed();
+        newsTabShown = com.radolyn.ayugram.ui.NewsTab.visible(currentAccount);
         callsTabShown = getMessagesController().callsTabShown();
 
         Bulletin.Delegate delegate = new Bulletin.Delegate() {
@@ -502,15 +502,23 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     private boolean openNewsSettings(View anchor) {
         if (getContext() == null || getParentActivity() == null || !newsTabShown) return false;
         anchor.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS, android.view.HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+        ItemOptions menu = ItemOptions.makeOptions(this,anchor);
+        menu.add(R.drawable.msg_settings,getString(R.string.NewsSettings),this::showNewsSettings);
+        menu.add(R.drawable.msg_archive_hide,getString(R.string.HqHideNews),() -> com.radolyn.ayugram.ui.NewsTab.change(this,false));
+        menu.setBlur(true);
+        menu.show();
+        return true;
+    }
+
+    private void showNewsSettings() {
         for (int a = 0, N = fragmentsArr.size(); a < N; a++) {
             final BaseFragment fragment = fragmentsArr.valueAt(a).fragment;
             if (fragment instanceof NewsActivity) {
                 ((NewsActivity) fragment).openNewsSettings();
-                return true;
+                return;
             }
         }
         presentFragment(new NewsSettingsActivity(null));
-        return true;
     }
 
     public boolean openCallsSelector(View anchor) {
@@ -1006,7 +1014,16 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         navigationBarHeight = systemInsets.bottom;
         final boolean isUpdateLayoutVisible = updateLayoutWrapper.isUpdateLayoutVisible();
         final int updateLayoutHeight = isUpdateLayoutVisible ? dp(UpdateLayoutWrapper.HEIGHT) : 0;
-        updateLayoutWrapper.setPadding(0, 0, 0, navigationBarHeight);
+        int tabsInset = dp(DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS);
+        int keyboardInset = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom;
+        int barBottom = Math.max(navigationBarHeight + tabsInset, keyboardInset);
+        ViewGroup.MarginLayoutParams barParams = (ViewGroup.MarginLayoutParams) updateLayoutWrapper.getLayoutParams();
+        if (barParams.bottomMargin != barBottom || barParams.leftMargin != insetLeft || barParams.rightMargin != insetRight) {
+            barParams.bottomMargin = barBottom;
+            barParams.leftMargin = insetLeft;
+            barParams.rightMargin = insetRight;
+            updateLayoutWrapper.setLayoutParams(barParams);
+        }
 
         ViewGroup.MarginLayoutParams lp;
         {
@@ -1020,7 +1037,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         {
             int bottomMargin = isUpdateLayoutVisible ? (navigationBarHeight + updateLayoutHeight) : 0;
             if (tabletLayout) {
-                bottomMargin = Math.max(bottomMargin, navigationBarHeight + dp(DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS));
+                bottomMargin = navigationBarHeight + tabsInset + updateLayoutHeight;
             }
             lp = (ViewGroup.MarginLayoutParams) viewPager.getLayoutParams();
             if (lp.bottomMargin != bottomMargin || lp.leftMargin != systemInsets.left || lp.rightMargin != systemInsets.right) {
@@ -1072,6 +1089,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                 updateLayout.updateFileProgress(args);
             }
         } else if (id == NotificationCenter.appUpdateAvailable) {
+            if (accountSwitchHint != null && com.radolyn.ayugram.updates.HqUpdates.update != null) accountSwitchHint.hide();
             if (updateLayout != null && LaunchActivity.instance != null) {
                 updateLayout.updateAppUpdateViews(currentAccount, LaunchActivity.instance.getMainFragmentsStackSize() == 1);
             }
@@ -1090,7 +1108,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
     // AyuGram
     private void checkOptionalTabs() {
-        final boolean news = getMessagesController().newsFeedAllowed();
+        final boolean news = com.radolyn.ayugram.ui.NewsTab.visible(currentAccount);
         final boolean calls = getMessagesController().callsTabShown();
         if ((news == newsTabShown && calls == callsTabShown) || destroyed) return;
         if (fragmentView != null && viewPager != null && (viewPager.isTouch() || viewPager.isManualScrolling())) {
@@ -1112,6 +1130,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
     private void checkUi_optionalTabsVisible(boolean animated) {
         if (tabsView != null) {
+            if (!newsTabShown) tabs[INDEX_NEWS].setCounter(null,false,false);
             tabsView.setViewVisible(tabs[INDEX_NEWS], newsTabShown, animated);
             tabsView.setViewVisible(tabs[INDEX_CONTACTS], !newsTabShown, animated);
             tabsView.setViewVisible(tabs[INDEX_SETTINGS], true, animated);
@@ -1189,9 +1208,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     }
 
     private void checkUi_tabsPosition() {
-        final boolean isUpdateLayoutVisible = updateLayoutWrapper.isUpdateLayoutVisible();
-        final int updateLayoutHeight = isUpdateLayoutVisible ? dp(UpdateLayoutWrapper.HEIGHT) : 0;
-        final int normalY = -(updateLayoutHeight);
+        final int normalY = 0;
         final int hiddenY = normalY + dp(40);
 
         final float factor = animatorTabsVisible.getFloatValue();
@@ -1267,11 +1284,11 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     private boolean accountSwitchHintShown;
 
     private void showAccountChangeHint() {
-        if (accountSwitchHintShown) return;
+        if (accountSwitchHintShown || com.radolyn.ayugram.updates.HqUpdates.update != null) return;
 
         if (accountSwitchHint == null && HintsController.Hint.AccountSwitchHint.show()) {
             AndroidUtilities.runOnUIThread(() -> {
-                if (getContext() == null || tabs == null) return;
+                if (getContext() == null || tabs == null || com.radolyn.ayugram.updates.HqUpdates.update != null) return;
 
                 final View v = tabs[INDEX_PROFILE];
                 accountSwitchHint = new HintView2(getContext(), HintView2.DIRECTION_BOTTOM);
@@ -1339,8 +1356,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             return;
         }
 
-        final int updateLayoutHeight = updateLayoutWrapper != null && updateLayoutWrapper.isUpdateLayoutVisible() ? dp(UpdateLayoutWrapper.HEIGHT) : 0;
-        final int bottom = contentView.getHeight() - navigationBarHeight - updateLayoutHeight - dp(DialogsActivity.MAIN_TABS_MARGIN);
+        final int bottom = contentView.getHeight() - navigationBarHeight - dp(DialogsActivity.MAIN_TABS_MARGIN);
         final int top = bottom - dp(DialogsActivity.MAIN_TABS_HEIGHT);
 
         for (int a = 0, N = fragmentsArr.size(); a < N; a++) {

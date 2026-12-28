@@ -121,10 +121,13 @@ public:
 		not_null<History*> history,
 		not_null<HistoryItem*> to,
 		const FullReplyTo &replyTo);
-	[[nodiscard]] static const TextWithEntities &ComposePreviewQuote(
+	[[nodiscard]] static TextWithEntities ComposePreviewQuote(
+		not_null<Data::Session*> data,
 		const FullReplyTo &replyTo);
 
 private:
+	[[nodiscard]] static const TextWithEntities &ComposePreviewQuote(
+		const FullReplyTo &replyTo);
 	[[nodiscard]] bool hasBackgroundEmoji() const;
 	[[nodiscard]] int nameIconsSkip() const;
 	[[nodiscard]] int previewSkip() const;

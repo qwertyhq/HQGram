@@ -129,6 +129,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/hq_voice.h"
+#include "ayu/hq_voice_lang.h"
 #include "ayu/features/forward/ayu_forward.h"
 #include "ayu/ui/context_menu/context_menu.h"
 
@@ -518,6 +520,18 @@ void AddDocumentActions(
 				menu->st().menu,
 				Menu::RateTranscribeCallbackFactory(item)));
 		}
+	}
+	if (item && document->isSong() && !sending
+		&& !list->hasCopyMediaRestriction(item)) {
+		const auto itemId = item->fullId();
+		menu->addAction(
+			Ayu::Voice::Text(Ayu::Voice::Phrase::Send),
+			crl::guard(controller, [=] {
+				if (const auto current = session->data().message(itemId)) {
+					Ayu::Voice::SendReceived(controller, document, current);
+				}
+			}),
+			&st::menuIconSoundOn);
 	}
 	AddSaveDocumentAction(menu, item, document, list);
 	AddCopyFilename(

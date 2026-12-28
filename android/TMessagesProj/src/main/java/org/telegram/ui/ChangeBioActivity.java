@@ -226,6 +226,7 @@ public class ChangeBioActivity extends BaseFragment {
                     } catch (Exception e) {
                         FileLog.e(e);
                     }
+                    com.radolyn.ayugram.rotation.Rotation.manual(currentAccount,false);
                     userFull.about = newName;
                     NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.userInfoDidLoad, user.id, userFull);
                     finishFragment();

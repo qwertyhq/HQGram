@@ -48,7 +48,7 @@ public class HqUpdateBar extends IUpdateLayout {
             return;
         }
         updateLayout = new FrameLayout(activity);
-        updateLayout.setVisibility(View.INVISIBLE);
+        updateLayout.setVisibility(View.GONE);
         updateLayout.setTranslationY(dp(44));
         updateLayout.setBackground(Theme.getSelectorDrawable(0x40ffffff, false));
         sideMenuContainer.addView(updateLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 44, Gravity.LEFT | Gravity.BOTTOM));
@@ -100,15 +100,16 @@ public class HqUpdateBar extends IUpdateLayout {
         }
         if (HqUpdates.update != null) {
             createUpdateUI(currentAccount);
-            updateLayoutIcon.setIcon(HqUpdates.downloading ? MediaActionDrawable.ICON_CANCEL : MediaActionDrawable.ICON_DOWNLOAD, true, animated);
+            updateLayoutIcon.setIcon(HqUpdates.state == com.radolyn.ayugram.updates.UpdateState.READY
+                    ? MediaActionDrawable.ICON_CHECK : MediaActionDrawable.ICON_DOWNLOAD, true, animated);
             updateLayoutIcon.setProgress(HqUpdates.percent / 100f, animated);
-            setUpdateText(HqUpdates.verifying ? LocaleController.getString(R.string.HqVerifying) : HqUpdates.downloading ? LocaleController.formatString(R.string.AppUpdateDownloading, HqUpdates.percent)
-                    : LocaleController.getString(HqUpdates.paused ? R.string.HqPaused : R.string.HqUpdateTitle), animated);
-            updateSizeTextView.setText(HqUpdates.downloading || HqUpdates.paused ? null : AndroidUtilities.formatFileSize(HqUpdates.update.document.size), animated);
+            setUpdateText(HqUpdates.label(), animated);
+            updateSizeTextView.setText(null, animated);
             if (updateLayout.getTag() != null) {
                 return;
             }
             updateLayout.setVisibility(View.VISIBLE);
+            sideMenuContainer.requestLayout();
             updateLayout.setTag(1);
             if (animated) {
                 updateLayout.animate().translationY(0).setInterpolator(CubicBezierInterpolator.EASE_OUT).setListener(null).setDuration(180).start();
@@ -125,13 +126,13 @@ public class HqUpdateBar extends IUpdateLayout {
                     @Override
                     public void onAnimationEnd(Animator animation) {
                         if (updateLayout.getTag() == null) {
-                            updateLayout.setVisibility(View.INVISIBLE);
+                            updateLayout.setVisibility(View.GONE);
                         }
                     }
                 }).setDuration(180).start();
             } else {
                 updateLayout.setTranslationY(dp(44));
-                updateLayout.setVisibility(View.INVISIBLE);
+                updateLayout.setVisibility(View.GONE);
             }
         }
     }

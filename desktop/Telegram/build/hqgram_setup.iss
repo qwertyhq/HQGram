@@ -60,6 +60,10 @@ english.UpdateDirectory=This copy of HQGram was not installed in the registered 
 ru.UpdateDirectory=Эта копия HQGram находится вне зарегистрированной папки установки. Откройте страницу релиза для ручной установки.
 english.UpdateBusy=HQGram is still running or its files are unavailable. Close all copies from this folder and try again.
 ru.UpdateBusy=HQGram ещё работает или его файлы недоступны. Закройте все копии из этой папки и повторите обновление.
+english.CloseRunning=HQGram is running. Close it and continue?%n%nAn active call or file transfer will be interrupted.
+ru.CloseRunning=HQGram сейчас запущен. Закрыть его и продолжить?%n%nЗвонок или передача файлов прервутся.
+english.CloseFailed=HQGram is still running. Quit it from the icon near the clock and run the installation again.
+ru.CloseFailed=HQGram ещё работает. Выйдите из него через значок возле часов и запустите установку ещё раз.
 english.UpdateBackup=Could not save the previous version. The update was cancelled.
 ru.UpdateBackup=Не удалось сохранить прежнюю версию. Обновление отменено.
 english.UpdateStart=Could not start the new version. Restoring the previous version.
@@ -219,6 +223,9 @@ var
 begin
   Result := False;
   for Index := 0 to GetArrayLength(ManagedFiles) - 1 do begin
+    if not AutomaticUpdate and
+      not FileExists(ExpandConstant('{app}\') + ManagedFiles[Index]) then
+      Continue;
     Handle := CreateFile(ExpandConstant('{app}\') + ManagedFiles[Index],
       $40000000, 0, 0, 3, 0, 0);
     if Handle = $FFFFFFFF then
@@ -227,6 +234,87 @@ begin
       Exit;
   end;
   Result := True;
+end;
+
+// Command lines of the copies started from the installation folder.
+function RunningCommands: TArrayOfString;
+var
+  Locator, Service, Processes, Process: Variant;
+  Index: Integer;
+begin
+  SetArrayLength(Result, 0);
+  try
+    Locator := CreateOleObject('WbemScripting.SWbemLocator');
+    Service := Locator.ConnectServer('', 'root\CIMV2');
+    Processes := Service.ExecQuery('SELECT ExecutablePath, CommandLine FROM Win32_Process WHERE Name = ''HQGram.exe''');
+    for Index := 0 to Processes.Count - 1 do begin
+      Process := Processes.ItemIndex(Index);
+      if VarIsNull(Process.ExecutablePath) or VarIsNull(Process.CommandLine) then
+        Continue;
+      if CompareText(Process.ExecutablePath, ExpandConstant('{app}\HQGram.exe')) <> 0 then
+        Continue;
+      SetArrayLength(Result, GetArrayLength(Result) + 1);
+      Result[GetArrayLength(Result) - 1] := Process.CommandLine;
+    end;
+  except
+    Log('Could not inspect running HQGram copies.');
+  end;
+end;
+
+function QuotedArgument(Value: String): String;
+begin
+  if (Length(Value) > 0) and (Value[Length(Value)] = '\') then
+    Value := Value + '\';
+  Result := '"' + Value + '"';
+end;
+
+// The quit command reaches only the copy with the same data folder.
+function QuitParameters(CommandLine: String): String;
+var
+  Index: Integer;
+begin
+  Result := '-quit';
+  Index := Pos('-workdir ', CommandLine);
+  if Index = 0 then
+    Exit;
+  CommandLine := Trim(Copy(CommandLine, Index + 9, Length(CommandLine)));
+  if Copy(CommandLine, 1, 1) = '"' then begin
+    Delete(CommandLine, 1, 1);
+    Index := Pos('"', CommandLine);
+  end else
+    Index := Pos(' ', CommandLine);
+  if Index > 0 then
+    CommandLine := Copy(CommandLine, 1, Index - 1);
+  while Copy(CommandLine, Length(CommandLine) - 1, 2) = '\\' do
+    Delete(CommandLine, Length(CommandLine), 1);
+  if CommandLine <> '' then
+    Result := Result + ' -workdir ' + QuotedArgument(CommandLine);
+end;
+
+// Asks once, then lets HQGram save its data and quit by itself.
+function CloseHQGram: Boolean;
+var
+  Commands: TArrayOfString;
+  Index, Attempt, ResultCode: Integer;
+begin
+  Commands := RunningCommands;
+  Result := GetArrayLength(Commands) = 0;
+  if Result then
+    Exit;
+  if SuppressibleMsgBox(CustomMessage('CloseRunning'), mbConfirmation, MB_OKCANCEL, IDOK) <> IDOK then
+    Exit;
+  for Index := 0 to GetArrayLength(Commands) - 1 do begin
+    if not Exec(ExpandConstant('{app}\HQGram.exe'), QuitParameters(Commands[Index]),
+      ExpandConstant('{app}'), SW_HIDE, ewNoWait, ResultCode) then
+      Log('Could not ask HQGram to quit.');
+  end;
+  for Attempt := 1 to 60 do begin
+    Sleep(250);
+    if (GetArrayLength(RunningCommands) = 0) and FilesAvailable then begin
+      Result := True;
+      Exit;
+    end;
+  end;
 end;
 
 function BackupInstalledFiles: Boolean;
@@ -270,13 +358,6 @@ begin
   end;
 end;
 
-function QuotedArgument(Value: String): String;
-begin
-  if (Length(Value) > 0) and (Value[Length(Value)] = '\') then
-    Value := Value + '\';
-  Result := '"' + Value + '"';
-end;
-
 function StartHQGram: Boolean;
 var
   ResultCode: Integer;
@@ -312,8 +393,11 @@ begin
     Result := CustomMessage('NewerInstalled');
     Exit;
   end;
-  if not AutomaticUpdate then
+  if not AutomaticUpdate then begin
+    if not CloseHQGram then
+      Result := CustomMessage('CloseFailed');
     Exit;
+  end;
   if not RegisteredUpdateDirectory or not DirExists(UpdateWorkDir) or
     (Pos('"', UpdateWorkDir) <> 0) then begin
     Result := CustomMessage('UpdateDirectory');

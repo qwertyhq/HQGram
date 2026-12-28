@@ -18,6 +18,7 @@
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "core/update_hq_verify.h"
+#include "core/update_hq_cache.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/effects/animations.h"
 #include "ui/layers/generic_box.h"
@@ -30,7 +31,8 @@
 #include <QtCore/QCryptographicHash>
 #include <QtCore/QDateTime>
 #include <QtCore/QDir>
-#include <QtCore/QRegularExpression>
+#include <crl/crl_async.h>
+#include <crl/crl_on_main.h>
 #include <QtCore/QSaveFile>
 #include <QtCore/QTimer>
 #include <QtGui/QDesktopServices>
@@ -85,23 +87,6 @@ void WritePendingBuild(uint64 build) {
 	return file.open(QIODevice::ReadOnly) ? file.read(32).toULongLong() : 0;
 }
 
-void ClearInstallers() {
-	const auto dir = QDir(CacheDirectory());
-	const auto pattern = QRegularExpression(
-		u"^HQGram-[0-9]+[.][0-9]+[.][0-9]+-[0-9]+-(macos-arm64[.]dmg|windows-x64-setup[.]exe)$"_q);
-	for (const auto &name : dir.entryList(QDir::Files | QDir::NoSymLinks)) {
-		const auto path = dir.filePath(name);
-		if (pattern.match(name).hasMatch() && !QFile::remove(path)) {
-			const auto modified = QFileInfo(path).lastModified();
-			QTimer::singleShot(15000, &App(), [=] {
-				if (QFileInfo(path).lastModified() == modified) {
-					QFile::remove(path);
-				}
-			});
-		}
-	}
-}
-
 bool Busy() {
 	if (Quitting() || App().passcodeLocked()
 		|| App().calls().inCall() || App().calls().inGroupCall()
@@ -123,28 +108,58 @@ bool Busy() {
 	return false;
 }
 
-enum class Stage {
+enum class Phase {
+	Idle,
+	Available,
+	Ready,
+	Failed,
+	Verifying,
 	Checking,
 	Downloading,
 	Preparing,
 };
 
 struct Progress {
-	Stage stage = Stage::Checking;
+	Phase stage = Phase::Idle;
 	int64 ready = 0;
 	int64 total = 0;
 
 	friend inline bool operator==(const Progress&, const Progress&) = default;
 };
 
+rpl::variable<Progress> Current;
+
+QString StatusText(const Progress &progress, bool button) {
+	switch (progress.stage) {
+	case Phase::Downloading:
+		return Ayu::UpdatePercentText(progress.total
+			? int(progress.ready * 100 / progress.total)
+			: 0);
+	case Phase::Verifying:
+	case Phase::Preparing: return Ayu::UpdateVerifyingText();
+	case Phase::Ready: return Ayu::UpdateReadyText();
+	default: break;
+	}
+	if (button) {
+		return {};
+	}
+	switch (progress.stage) {
+	case Phase::Available: return Ayu::UpdateAvailableText();
+	case Phase::Failed: return Ayu::UpdateRetryText();
+	case Phase::Checking: return Ayu::UpdateCheckingText();
+	default: return Ayu::UpdateCheckText();
+	}
+}
+
 QString ProgressText(const Progress &progress) {
 	switch (progress.stage) {
-	case Stage::Checking: return Ayu::UpdateCheckingText();
-	case Stage::Downloading: return Ayu::UpdateDownloadingText(
+	case Phase::Checking: return Ayu::UpdateCheckingText();
+	case Phase::Downloading: return Ayu::UpdateDownloadingText(
 		progress.total ? int(progress.ready * 100 / progress.total) : 0,
 		Ui::FormatSizeText(progress.ready),
 		Ui::FormatSizeText(progress.total));
-	case Stage::Preparing: return Ayu::UpdatePreparingText();
+	case Phase::Preparing: return Ayu::UpdatePreparingText();
+	default: return StatusText(progress, false);
 	}
 	return QString();
 }
@@ -169,7 +184,7 @@ ProgressLine::ProgressLine(QWidget *parent, rpl::producer<Progress> progress)
 , _loading([=, this] { update(); }) {
 	std::move(progress) | rpl::on_next([=, this](const Progress &value) {
 		_progress = value;
-		if (value.stage == Stage::Downloading) {
+		if (value.stage == Phase::Downloading) {
 			_loading.stop();
 		} else if (!_loading.animating()) {
 			_started = crl::now();
@@ -193,7 +208,7 @@ void ProgressLine::paintEvent(QPaintEvent *e) {
 	p.setClipPath(shape);
 	p.fillRect(full, st::windowBgOver);
 	auto part = full;
-	if (_progress.stage == Stage::Downloading) {
+	if (_progress.stage == Phase::Downloading) {
 		part.setWidth(_progress.total
 			? (full.width() * _progress.ready / _progress.total)
 			: 0.);
@@ -224,12 +239,12 @@ void ProgressBox(
 	std::move(progress) | rpl::map([](const Progress &value) {
 		return value.stage;
 	}) | rpl::distinct_until_changed(
-	) | rpl::on_next([=](Stage stage) {
+	) | rpl::on_next([=](Phase stage) {
 		box->clearButtons();
-		if (stage == Stage::Preparing) {
+		if (stage == Phase::Preparing || stage == Phase::Verifying) {
 			return;
 		}
-		if (stage == Stage::Downloading) {
+		if (stage == Phase::Downloading) {
 			box->addButton(rpl::single(Ayu::UpdateHideText()), [=] {
 				box->closeBox();
 			});
@@ -240,11 +255,19 @@ void ProgressBox(
 
 class Download final : public QObject {
 public:
-	Download(bool manual, QString tag = {}, HQAsset asset = {}, int build = 0);
-	void start();
+	explicit Download(bool manual);
+	void start(bool restoreOnly = false);
 	void show();
+	void check(bool manual);
 
 private:
+	void restore(bool restoreOnly);
+	void ready(const HQManifest &manifest, bool prompt);
+	void download();
+	void verify(bool installing);
+	void showError();
+	void showOffer();
+	void release();
 	void showProgress();
 	void closeProgress();
 	void cancel();
@@ -268,29 +291,55 @@ private:
 	QSaveFile _file;
 	QCryptographicHash _hash{ QCryptographicHash::Sha256 };
 	QPointer<QNetworkReply> _reply;
-	rpl::variable<Progress> _progress;
+	std::optional<HQManifest> _cached;
+	QString _error;
 	crl::time _progressShown = 0;
 	base::weak_qptr<Ui::GenericBox> _box;
-	bool _downloaded = false;
 };
 
 QPointer<Download> Active;
 
-Download::Download(bool manual, QString tag, HQAsset asset, int build)
+using HQCacheDetails::PlatformAsset;
+
+Download::Download(bool manual)
 : QObject(&App())
-, _manual(manual)
-, _tag(std::move(tag))
-, _asset(std::move(asset))
-, _build(build) {
+, _manual(manual) {
 	Active = this;
 }
 
-// Opens the current step again, for example after "Hide".
+void Download::release() {
+	closeProgress();
+	Active = nullptr;
+	Current = Progress();
+	deleteLater();
+}
+
 void Download::show() {
-	if (_downloaded && _progress.current().stage != Stage::Preparing) {
-		askRestart();
-	} else {
+	_manual = true;
+	switch (Current.current().stage) {
+	case Phase::Available: showOffer(); break;
+	case Phase::Ready:
+		verify(false);
 		showProgress();
+		break;
+	case Phase::Failed: showError(); break;
+	default: showProgress(); break;
+	}
+}
+
+void Download::check(bool manual) {
+	switch (Current.current().stage) {
+	case Phase::Ready:
+	case Phase::Available:
+	case Phase::Failed:
+		release();
+		(new Download(manual))->start();
+		break;
+	default:
+		if (manual) {
+			show();
+		}
+		break;
 	}
 }
 
@@ -300,7 +349,7 @@ void Download::showProgress() {
 	}
 	auto box = Box(
 		ProgressBox,
-		_progress.value(),
+		Current.value(),
 		crl::guard(this, [=, this] { cancel(); }));
 	_box = Ui::show(std::move(box), Ui::LayerOption::KeepOther);
 }
@@ -319,38 +368,76 @@ void Download::cancel() {
 		reply->abort();
 	}
 	_file.cancelWriting();
-	Active = nullptr;
-	deleteLater();
+	release();
 }
 
-void Download::start() {
-	if (!_tag.isEmpty()) {
-		_progress = Progress{ Stage::Downloading, 0, _asset.size };
-	}
+void Download::start(bool restoreOnly) {
+	Current = Progress{ Phase::Checking };
 	if (_manual) {
 		showProgress();
 	}
-	if (_tag.isEmpty()) {
-		const auto url = QUrl(ReleaseUrl()
-			+ u"latest/download/hqgram-desktop.json"_q);
-		if (!ValidHQSource(url)) {
-			return fail();
+	restore(restoreOnly);
+}
+
+void Download::restore(bool restoreOnly) {
+	const auto dir = CacheDirectory();
+	const auto done = crl::guard(this, [=, this](std::optional<HQManifest> cached) {
+		if (Active != this) {
+			return;
 		}
-		request(url, 0);
-	} else {
-		const auto url = QUrl(ReleaseUrl()
-			+ u"download/"_q + _tag + u"/"_q + _asset.name);
-		const auto dir = CacheDirectory();
-		if (!ValidHQRedirect(url, 0, _asset.name)
-			|| !QDir().mkpath(dir)) {
-			return fail();
+		_cached = std::move(cached);
+		if (restoreOnly && _cached) {
+			ready(*_cached, _manual);
+		} else if (restoreOnly && !_manual) {
+			release();
+		} else {
+			const auto url = QUrl(ReleaseUrl()
+				+ u"latest/download/hqgram-desktop.json"_q);
+			if (!ValidHQSource(url)) {
+				return fail();
+			}
+			request(url, 0);
 		}
-		_file.setFileName(dir + u"/"_q + _asset.name);
-		if (!_file.open(QIODevice::WriteOnly)) {
-			return fail();
-		}
-		request(url, 1);
+	});
+	crl::async([=] {
+		auto cached = ReadHQCache(dir, Ayu::kHQBuild);
+		crl::on_main([=] { done(cached); });
+	});
+}
+
+void Download::ready(const HQManifest &manifest, bool prompt) {
+	_asset = PlatformAsset(manifest);
+	_tag = manifest.tag;
+	_build = manifest.build;
+	_file.setFileName(CacheDirectory() + u"/"_q + _asset.name);
+	closeProgress();
+	Current = Progress{ Phase::Ready };
+	if (prompt && !App().passcodeLocked()) {
+		askRestart();
 	}
+}
+
+void Download::download() {
+	if (Active != this || Current.current().stage != Phase::Available) {
+		return;
+	}
+	_manual = true;
+	Current = Progress{ Phase::Downloading, 0, _asset.size };
+	showProgress();
+	const auto url = QUrl(ReleaseUrl()
+		+ u"download/"_q + _tag + u"/"_q + _asset.name);
+	const auto dir = CacheDirectory();
+	if (!ValidHQRedirect(url, 0, _asset.name)) {
+		return fail();
+	}
+	_file.setFileName(dir + u"/"_q + _asset.name);
+	if (!HQCacheDetails::Directory(dir, true)
+		|| QFileInfo(_file.fileName()).isSymLink()
+		|| !_file.open(QIODevice::WriteOnly)) {
+		_error = Ayu::UpdateSaveErrorText();
+		return fail();
+	}
+	request(url, 1);
 }
 
 void Download::request(const QUrl &url, int redirects) {
@@ -385,6 +472,7 @@ void Download::consume(QNetworkReply *reply) {
 		_envelope += data;
 	} else if (_file.pos() + data.size() > _asset.size
 		|| _file.write(data) != data.size()) {
+		_error = Ayu::UpdateSaveErrorText();
 		reply->abort();
 	} else {
 		_hash.addData(data);
@@ -392,8 +480,8 @@ void Download::consume(QNetworkReply *reply) {
 		if (now - _progressShown >= kProgressRefresh
 			|| _file.pos() == _asset.size) {
 			_progressShown = now;
-			_progress = Progress{
-				Stage::Downloading,
+			Current = Progress{
+				Phase::Downloading,
 				_file.pos(),
 				_asset.size,
 			};
@@ -424,7 +512,6 @@ void Download::finish(QNetworkReply *reply, int redirects) {
 	}
 	if (_tag.isEmpty()) {
 		offer();
-		deleteLater();
 	} else {
 		launch();
 	}
@@ -432,39 +519,73 @@ void Download::finish(QNetworkReply *reply, int redirects) {
 
 void Download::fail() {
 	closeProgress();
-	if (_manual) {
-		Ui::show(Ui::MakeInformBox(Ayu::UpdateErrorText()));
+	if (_cached && _tag.isEmpty()) {
+		return ready(*_cached, _manual);
 	}
-	deleteLater();
+	if (_file.isOpen()) {
+		_file.cancelWriting();
+		_file.commit();
+	}
+	if (_error.isEmpty()) {
+		_error = Ayu::UpdateNetworkErrorText();
+	}
+	Current = Progress{ Phase::Failed };
+	if (_manual && !App().passcodeLocked()) {
+		showError();
+	}
+}
+
+void Download::showError() {
+	Ui::show(Ui::MakeConfirmBox({
+		.text = _error,
+		.confirmed = crl::guard(this, [=, this](Fn<void()> close) {
+			close();
+			check(true);
+		}),
+		.confirmText = Ayu::UpdateRetryText(),
+	}));
 }
 
 void Download::offer() {
 	const auto manifest = VerifyHQManifest(_envelope, Ayu::kHQBuild);
 	if (!manifest || manifest->tag != _redirectTag) {
+		_error = Ayu::UpdateVerifyErrorText();
 		return fail();
 	}
-	closeProgress();
-	if (!_manual && (!HQUpdatesEnabled() || App().passcodeLocked())) {
-		return;
+	const auto asset = PlatformAsset(*manifest);
+	if (_cached && (_cached->build > manifest->build
+		|| (_cached->build == manifest->build
+			&& PlatformAsset(*_cached).name == asset.name
+			&& PlatformAsset(*_cached).sha256 == asset.sha256
+			&& PlatformAsset(*_cached).size == asset.size))) {
+		return ready(*_cached, _manual);
 	}
-	if (manifest->build == Ayu::kHQBuild) {
+	closeProgress();
+	if (manifest->build == Ayu::kHQBuild || asset.name.isEmpty()) {
 		if (_manual) {
 			Ui::show(Ui::MakeInformBox(Ayu::UpdateCurrentText()));
 		}
-		return;
+		return release();
 	}
-	const auto tag = manifest->tag;
+	_tag = manifest->tag;
+	_asset = asset;
+	_build = manifest->build;
+	Current = Progress{ Phase::Available };
+	if ((_manual || HQUpdatesEnabled()) && !App().passcodeLocked()) {
+		showOffer();
+	}
+}
+
+void Download::showOffer() {
+	const auto tag = _tag;
 #ifdef Q_OS_MAC
-	const auto asset = manifest->macos;
 	if (HQAnotherInstance()) {
 		if (_manual) {
 			Ui::show(Ui::MakeInformBox(Ayu::UpdateSecondInstanceText()));
 		}
 		return;
 	}
-#else
-	const auto asset = manifest->windows;
-#endif
+#endif // Q_OS_MAC
 	if (!HQCanInstall()) {
 		Ui::show(Ui::MakeConfirmBox({
 			.text = Ayu::UpdateReadOnlyText(),
@@ -475,35 +596,59 @@ void Download::offer() {
 		}));
 		return;
 	}
-	if (asset.name.isEmpty()) {
-		return fail();
-	}
-	const auto build = manifest->build;
 	auto text = TextWithEntities{
-		Ayu::UpdateOfferText(build, Ui::FormatSizeText(asset.size))
+		Ayu::UpdateOfferText(_build, Ui::FormatSizeText(_asset.size))
 	};
 	text.append(u"\n\n"_q).append(Ui::Text::Link(
 		Ayu::UpdateChangesText(),
 		ReleaseUrl() + u"tag/"_q + tag));
 	Ui::show(Ui::MakeConfirmBox({
 		.text = std::move(text),
-		.confirmed = [=](Fn<void()> close) {
+		.confirmed = crl::guard(this, [=, this](Fn<void()> close) {
 			close();
-			if (!Active) {
-				(new Download(true, tag, asset, build))->start();
-			}
-		},
+			download();
+		}),
 	}), Ui::LayerOption::KeepOther);
 }
 
 void Download::launch() {
-	if (!VerifyHQFile(_asset, _file.pos(), _hash.result())
-		|| !_file.commit()) {
+	if (!VerifyHQFile(_asset, _file.pos(), _hash.result())) {
+		_error = Ayu::UpdateVerifyErrorText();
 		return fail();
 	}
-	_downloaded = true;
-	closeProgress();
-	askRestart();
+	if (!_file.commit() || !WriteHQCache(CacheDirectory(), _envelope)) {
+		_error = Ayu::UpdateSaveErrorText();
+		return fail();
+	}
+	verify(false);
+}
+
+void Download::verify(bool installing) {
+	Current = Progress{ Phase::Verifying };
+	const auto dir = CacheDirectory();
+	const auto asset = _asset;
+	const auto done = crl::guard(this, [=, this](bool valid) {
+		if (Active != this) {
+			return;
+		}
+		if (!valid) {
+			_error = Ayu::UpdateVerifyErrorText();
+			return fail();
+		}
+		if (installing) {
+			prepare();
+		} else {
+			closeProgress();
+			Current = Progress{ Phase::Ready };
+			if (!App().passcodeLocked()) {
+				askRestart();
+			}
+		}
+	});
+	crl::async([=] {
+		const auto valid = CheckHQCacheFile(dir, asset);
+		crl::on_main([=] { done(valid); });
+	});
 }
 
 void Download::askRestart() {
@@ -511,23 +656,23 @@ void Download::askRestart() {
 		.text = Ayu::UpdateRestartText(),
 		.confirmed = crl::guard(this, [=, this](Fn<void()> close) {
 			close();
-			prepare();
-		}),
-		.cancelled = crl::guard(this, [=, this](Fn<void()> close) {
-			close();
-			deleteLater();
+			if (Active == this && Current.current().stage == Phase::Ready) {
+				verify(true);
+			}
 		}),
 		.confirmText = Ayu::UpdateRestartButtonText(),
+		.cancelText = Ayu::UpdateLaterText(),
 	}), Ui::LayerOption::KeepOther);
 }
 
 void Download::prepare() {
 	if (Busy()) {
+		closeProgress();
 		Ui::show(Ui::MakeInformBox(Ayu::UpdateActiveText()));
-		deleteLater();
+		Current = Progress{ Phase::Ready };
 		return;
 	}
-	_progress = Progress{ Stage::Preparing };
+	Current = Progress{ Phase::Preparing };
 	showProgress();
 #ifdef Q_OS_MAC
 	HQPrepareMac(_file.fileName(), _build, crl::guard(this, [=, this](bool ready) {
@@ -560,8 +705,9 @@ void Download::install(bool ready) {
 #endif // Q_OS_MAC
 	if (busy) {
 		Ui::show(Ui::MakeInformBox(Ayu::UpdateActiveText()));
-		deleteLater();
+		Current = Progress{ Phase::Ready };
 	} else {
+		_error = Ayu::UpdateNotInstalledText();
 		fail();
 	}
 }
@@ -569,10 +715,17 @@ void Download::install(bool ready) {
 void CheckDaily() {
 	const auto now = QDateTime::currentSecsSinceEpoch();
 	const auto last = App().settings().readPref<quint64>(kLast);
-	if (!Active && HQUpdatesEnabled() && !App().passcodeLocked()
+	if ((!Active || Current.current().stage == Phase::Ready
+			|| Current.current().stage == Phase::Available
+			|| Current.current().stage == Phase::Failed)
+		&& HQUpdatesEnabled() && !App().passcodeLocked()
 		&& (now < qint64(last) || now - qint64(last) >= kDay)) {
 		App().settings().writePref<quint64>(kLast, quint64(now));
-		(new Download(false))->start();
+		if (Active) {
+			Active->check(false);
+		} else {
+			(new Download(false))->start();
+		}
 	}
 }
 
@@ -619,7 +772,27 @@ void SetHQUpdatesEnabled(bool enabled) {
 	}
 }
 
+rpl::producer<QString> HQUpdateButtonText() {
+	return Current.value() | rpl::map([](const Progress &progress) {
+		return StatusText(progress, true);
+	}) | rpl::distinct_until_changed();
+}
+
+rpl::producer<QString> HQUpdateSettingsText() {
+	return Current.value() | rpl::map([](const Progress &progress) {
+		return StatusText(progress, false);
+	}) | rpl::distinct_until_changed();
+}
+
 void CheckHQUpdate() {
+	if (Active) {
+		Active->check(true);
+	} else {
+		(new Download(true))->start();
+	}
+}
+
+void ShowHQUpdate() {
 	if (Active) {
 		Active->show();
 	} else {
@@ -631,7 +804,7 @@ void StartHQUpdates() {
 #ifdef Q_OS_MAC
 	QTimer::singleShot(3000, &App(), HQConfirmInstall);
 #endif // Q_OS_MAC
-	ClearInstallers();
+	(new Download(false))->start(true);
 	QTimer::singleShot(2000, &App(), ShowUpdateResult);
 	const auto timer = new QTimer(&App());
 	QObject::connect(timer, &QTimer::timeout, &App(), CheckDaily);

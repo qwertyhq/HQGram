@@ -460,6 +460,8 @@ public class UserConfig extends BaseController {
     }
 
     public void clearConfig() {
+        com.radolyn.ayugram.typing.Typing.logout(clientUserId);
+        com.radolyn.ayugram.rotation.Rotation.logout(currentAccount,clientUserId);
         getPreferences().edit().clear().apply();
 
         sharingMyLocationUntil = 0;

@@ -115,9 +115,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtWidgets/QTextEdit>
 
 // AyuGram includes
+#include "ayu/hq_lock.h"
 #include "ayu/ayu_settings.h"
+#include "ayu/hq_online.h"
+#include "ayu/hq_online_lang.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "base/platform/base_platform_haptic.h"
+#include "core/update_hq.h"
 
 
 namespace Dialogs {
@@ -302,6 +306,7 @@ Widget::Widget(
 })
 , _searchForNarrowLayout(_searchControls, st::dialogsSearchForNarrowFilters)
 , _search(_searchControls, st::dialogsFilter, tr::lng_dlg_filter())
+, _hqOnline(_searchControls, u"● 0"_q)
 , _chooseFromUser(
 	_searchControls,
 	object_ptr<Ui::IconButton>(this, st::dialogsSearchFrom))
@@ -570,6 +575,12 @@ Widget::Widget(
 		[=] { searchCursorMoved(); },
 		Qt::QueuedConnection); // So getLastText() works already.
 
+#if defined Q_OS_WIN || defined Q_OS_MAC
+	Core::HQUpdateButtonText(
+	) | rpl::on_next([=](const QString &text) {
+		updateHQUpdateButton(text);
+	}, lifetime());
+#else
 	if (!Core::UpdaterDisabled()) {
 		Core::UpdateChecker checker;
 		rpl::merge(
@@ -581,6 +592,7 @@ Widget::Widget(
 			checkUpdateStatus();
 		}, lifetime());
 	}
+#endif // Q_OS_WIN || Q_OS_MAC
 
 	_cancelSearch->setClickedCallback([=] {
 		cancelSearch({ .jumpBackToSearchedChat = true });
@@ -625,6 +637,23 @@ Widget::Widget(
 		lockUnlock,
 		&st::popupMenuWithIcons,
 		std::move(fillPasscodeMenu));
+
+	_hqOnline->hide();
+	_hqOnline->setClickedCallback([=] {
+		Ayu::Online::ShowList(controller);
+	});
+	rpl::combine(
+		Ayu::Online::EnabledValue(&session()),
+		Ayu::Online::CountValue(&session()),
+		Ayu::Online::TextValue(Ayu::Online::Phrase::Count)
+	) | rpl::on_next([=](bool, int count, const QString &text) {
+		_hqOnline->setText(u"● %1"_q.arg(count));
+		const auto label = text.arg(count);
+		_hqOnline->setAccessibleName(label);
+		_hqOnline->setAccessibleDescription(label);
+		_hqOnline->setToolTip(label);
+		updateControlsGeometry();
+	}, lifetime());
 
 	setupMainMenuToggle();
 	setupShortcuts();
@@ -747,6 +776,27 @@ Widget::Widget(
 		toggleFiltersMenu(true);
 	}
 
+	AyuLock::Changes(&session()) | rpl::on_next([=] {
+		cancelSearchRequest();
+		_searchTimer.cancel();
+		_searchProcess.cache.clear();
+		_migratedProcess.cache.clear();
+		_postsProcess.cache.clear();
+		_singleMessageSearch.clear();
+		_peerSearch.clear();
+		const auto searchPeer = searchInPeer();
+		if (searchPeer && AyuLock::Closed(searchPeer)) {
+			cancelSearch({ .forceFullCancel = true });
+			return;
+		}
+		if (_searchState.query.isEmpty() && !searchFromPeer()) {
+			return;
+		}
+		_inner->searchReceived({}, nullptr, { .start = true }, 0);
+		_searchQuery = QString();
+		_searchQueryFrom = nullptr;
+		search();
+	}, lifetime());
 	setupFrozenAccountBar();
 	setupTopBarSuggestions();
 #ifdef _DEBUG
@@ -2754,6 +2804,39 @@ void Widget::checkUpdateStatus() {
 	updateControlsGeometry();
 }
 
+#if defined Q_OS_WIN || defined Q_OS_MAC
+void Widget::updateHQUpdateButton(const QString &text) {
+	if (_layout == Layout::Child) {
+		return;
+	}
+	if (text.isEmpty()) {
+		if (!_updateTelegram) {
+			return;
+		}
+		_updateTelegram.destroy();
+	} else {
+		if (!_updateTelegram) {
+			_updateTelegram.create(
+				this,
+				text,
+				st::dialogsUpdateButton,
+				st::dialogsInstallUpdate,
+				st::dialogsInstallUpdateOver,
+				true);
+			_updateTelegram->setClickedCallback([] { Core::ShowHQUpdate(); });
+			if (_connecting) {
+				_connecting->raise();
+			}
+		}
+		_updateTelegram->setText(text);
+		_updateTelegram->setAccessibleName(text);
+		_updateTelegram->setToolTip(text);
+		_updateTelegram->show();
+	}
+	updateControlsGeometry();
+}
+#endif // Q_OS_WIN || Q_OS_MAC
+
 void Widget::setInnerFocus(bool unfocusSearch) {
 	if (_childList) {
 		_childList->setInnerFocus();
@@ -3230,6 +3313,11 @@ bool Widget::search(bool inCache, SearchRequestDelay delay) {
 		? query
 		: query.mid(1).trimmed();
 	const auto inPeer = searchInPeer();
+	if (inPeer && AyuLock::Closed(inPeer)) {
+		cancelSearchRequest();
+		_inner->searchReceived({}, nullptr, { .start = true, .peer = true }, 0);
+		return true;
+	}
 	const auto fromPeer = searchFromPeer();
 	const auto &inTags = searchInTags();
 	const auto tab = _searchState.tab;
@@ -3521,6 +3609,9 @@ void Widget::searchMessages(SearchState state) {
 }
 
 void Widget::searchTopics() {
+	if (_openedForum && AyuLock::Closed(_openedForum->peer())) {
+		return;
+	}
 	if (_topicSearchRequest || _topicSearchFull) {
 		return;
 	}
@@ -3575,6 +3666,10 @@ void Widget::searchTopics() {
 }
 
 void Widget::searchMore() {
+	const auto searchPeer = searchInPeer();
+	if (searchPeer && AyuLock::Closed(searchPeer)) {
+		return;
+	}
 	const auto process = currentSearchProcess();
 	if (process->requestId
 		|| _historiesRequest
@@ -3655,6 +3750,10 @@ void Widget::searchMore() {
 			requestMessages(false);
 		}
 	} else if (_searchInMigrated && !_migratedProcess.full) {
+		if (AyuLock::Closed(_searchInMigrated->peer)) {
+			_migratedProcess.full = true;
+			return;
+		}
 		auto &histories = session().data().histories();
 		const auto type = Data::Histories::RequestType::History;
 		const auto history = _searchInMigrated;
@@ -3812,6 +3911,13 @@ void Widget::searchReceived(
 		const MTPmessages_Messages &result,
 		not_null<SearchProcessState*> process,
 		bool cacheResults) {
+	const auto searchPeer = searchInPeer();
+	if (searchPeer && AyuLock::Closed(searchPeer)) {
+		process->requestId = 0;
+		process->full = true;
+		_inner->searchReceived({}, nullptr, type, 0);
+		return;
+	}
 	const auto state = _inner->state();
 	if (!cacheResults
 		&& (state == WidgetState::Filtered)
@@ -3838,8 +3944,11 @@ void Widget::searchReceived(
 			return;
 		}
 	}
-	const auto inject = (type.start && !type.posts && !type.migrated)
+	const auto candidate = (type.start && !type.posts && !type.migrated)
 		? *_singleMessageSearch.lookup(_searchQuery)
+		: nullptr;
+	const auto inject = (candidate && !AyuLock::Closed(candidate->history()->peer))
+		? candidate
 		: nullptr;
 	if (type.start) {
 		process->lastPeer = nullptr;
@@ -3852,7 +3961,7 @@ void Widget::searchReceived(
 			const auto peerId = PeerFromMessage(message);
 			const auto lastDate = DateFromMessage(message);
 			if (const auto peer = session().data().peerLoaded(peerId)) {
-				if (lastDate) {
+				if (lastDate && !AyuLock::Closed(peer)) {
 					const auto item = session().data().addNewMessage(
 						message,
 						MessageFlags(),
@@ -3880,7 +3989,7 @@ void Widget::searchReceived(
 		const auto rateUpdated = nextRate
 			&& (nextRate->v != process->nextRate);
 		const auto finished = (type.peer || type.migrated || type.posts)
-			? list.empty()
+			? data.vmessages().v.empty()
 			: !rateUpdated;
 		if (rateUpdated) {
 			process->nextRate = nextRate->v;
@@ -3892,7 +4001,7 @@ void Widget::searchReceived(
 		return list;
 	}, [&](const MTPDmessages_channelMessages &data) {
 		auto list = processList(data.vmessages());
-		if (list.empty()) {
+		if (data.vmessages().v.empty()) {
 			process->full = true;
 		}
 		fullCount = data.vcount().v;
@@ -4839,6 +4948,7 @@ void Widget::updateSearchFromVisibility(bool fast) {
 }
 
 void Widget::updateControlsGeometry() {
+	_hqOnline->hide();
 	if (width() < _narrowWidth) {
 		return;
 	}
@@ -4859,9 +4969,17 @@ void Widget::updateControlsGeometry() {
 		+ st::dialogsFilterPadding.x();
 	const auto filterRight = st::dialogsFilterSkip
 		+ st::dialogsFilterPadding.x();
+	const auto showOnline = (_layout == Layout::Main)
+		&& !_childList
+		&& (ratiow >= st::columnMinimalWidthLeft)
+		&& Ayu::Online::Enabled(&session());
+	const auto onlineWidth = showOnline
+		? (_hqOnline->width() + st::dialogsFilterPadding.x())
+		: 0;
 	const auto filterWidth = std::max(ratiow, smallw)
 		- filterLeft
-		- filterRight;
+		- filterRight
+		- onlineWidth;
 	const auto filterAreaHeight = st::topBarHeight;
 	_searchControls->setGeometry(0, filterAreaTop, ratiow, filterAreaHeight);
 	if (_subsectionTopBar) {
@@ -4878,6 +4996,12 @@ void Widget::updateControlsGeometry() {
 		filterTop,
 		filterWidth,
 		_search->height());
+	if (showOnline) {
+		_hqOnline->moveToLeft(
+			filterLeft + filterWidth + st::dialogsFilterPadding.x(),
+			filterTop + (_search->height() - _hqOnline->height()) / 2);
+		_hqOnline->show();
+	}
 
 	auto mainMenuLeft = anim::interpolate(
 		st::dialogsFilterPadding.x(),

@@ -170,7 +170,8 @@ import java.util.HashSet;
 
 import me.vkryl.core.BitwiseUtils;
 
-public class ChannelAdminLogActivity extends BaseFragment implements NotificationCenter.NotificationCenterDelegate {
+public class ChannelAdminLogActivity extends BaseFragment implements NotificationCenter.NotificationCenterDelegate, com.radolyn.ayugram.lock.LockScreen.ProtectedScreen {
+    @Override public long lockDialogId() { return -currentChat.id; }
 
     private final @NonNull GlassSourceWrapped navbarContentSourceWallpaper;
     private final @NonNull BlurredBackgroundDrawableViewFactory navbarContentDrawableFactory;

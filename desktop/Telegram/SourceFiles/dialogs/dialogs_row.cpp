@@ -37,6 +37,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/hq_lock.h"
 #include "ayu/features/filters/filters_controller.h"
 #include "ayu/ui/ayu_userpic.h"
 
@@ -870,6 +871,7 @@ void Row::paintUserpic(
 		_cornerBadgeUserpic->frame);
 	const auto history = _id.history();
 	if (!history
+		|| AyuLock::Closed(history->peer)
 		|| history->peer->isUser()
 		|| subscribed
 		|| communityMember
@@ -1000,7 +1002,9 @@ void FakeRow::invalidateTopic() {
 }
 
 const Ui::Text::String &FakeRow::name() const {
-	if (_name.isEmpty()) {
+	if (AyuLock::Closed(_item->history()->peer)) {
+		return _item->history()->chatListNameText();
+	} else if (_name.isEmpty()) {
 		const auto from = _searchInChat
 			&& !FiltersController::filtered(_item)
 			? _item->displayFrom()

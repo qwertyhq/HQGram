@@ -88,6 +88,7 @@ struct CancelledState {
 };
 
 struct FinishedState {
+	QString skippedSummary;
 	QString path;
 	int filesCount = 0;
 	int64 bytesCount = 0;

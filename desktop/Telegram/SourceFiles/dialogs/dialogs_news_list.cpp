@@ -65,6 +65,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 // AyuGram includes
 #include "ayu/features/filters/filters_cache_controller.h"
 #include "ayu/features/filters/filters_controller.h"
+#include "ayu/hq_lock.h"
 
 
 namespace Dialogs {
@@ -80,6 +81,11 @@ constexpr auto kTranslateOfferRows = 3;
 constexpr auto kCollapseDelay = crl::time(3000);
 constexpr auto kCollapseDuration = crl::time(150);
 constexpr auto kDontTranslateToastDuration = 4 * crl::time(1000);
+
+[[nodiscard]] bool HiddenPost(not_null<HistoryItem*> item) {
+	return AyuLock::Locked(item->history()->peer)
+		|| FiltersController::filtered(item);
+}
 
 [[nodiscard]] bool IsNewsPost(not_null<HistoryItem*> item) {
 	return item->isRegular()
@@ -406,6 +412,13 @@ void NewsList::subscribeToUpdates() {
 
 	FiltersCacheController::updates(
 	) | rpl::on_next([=] {
+		mutate([&] {
+			removeFiltered();
+			restoreUnfiltered();
+		});
+	}, _dataLifetime);
+
+	AyuLock::Changes(session) | rpl::on_next([=] {
 		mutate([&] {
 			removeFiltered();
 			restoreUnfiltered();
@@ -1097,7 +1110,7 @@ void NewsList::removeFiltered() {
 	auto filtered = std::vector<not_null<const HistoryItem*>>();
 	for (const auto &[item, row] : _byItem) {
 		const auto raw = const_cast<HistoryItem*>(item.get());
-		if (FiltersController::filtered(raw)) {
+		if (HiddenPost(raw)) {
 			filtered.push_back(item);
 		}
 	}
@@ -1110,7 +1123,7 @@ void NewsList::removeFiltered() {
 }
 
 bool NewsList::passesFilters(not_null<HistoryItem*> item) {
-	if (!FiltersController::filtered(item)) {
+	if (!HiddenPost(item)) {
 		return true;
 	} else if (_type == Api::NewsFeedType::Added) {
 		_filteredOut.emplace(item);
@@ -1122,7 +1135,7 @@ void NewsList::restoreUnfiltered() {
 	auto restored = std::vector<not_null<HistoryItem*>>();
 	for (const auto &item : _filteredOut) {
 		const auto raw = const_cast<HistoryItem*>(item.get());
-		if (!FiltersController::filtered(raw)) {
+		if (!HiddenPost(raw)) {
 			restored.push_back(raw);
 		}
 	}

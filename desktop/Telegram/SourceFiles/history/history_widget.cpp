@@ -237,6 +237,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QMimeData>
 
 // AyuGram includes
+#include "ayu/hq_graffiti.h"
+#include "ayu/hq_lock.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/features/filters/filters_cache_controller.h"
 #include "ayu/features/forward/ayu_forward.h"
@@ -413,6 +415,14 @@ HistoryWidget::HistoryWidget(
 , _topShadow(this) {
 	setAcceptDrops(true);
 	setVisualTabOrder(true);
+	AyuLock::Changes(&session()) | rpl::on_next([=] {
+		const auto item = _replyEditMsg ? _replyEditMsg : _kbReplyTo;
+		if (item) {
+			updateReplyEditText(item);
+			updateReplyToName();
+			updateField();
+		}
+	}, lifetime());
 
 	// The controls inside these are created in an order of their own - the
 	// top bar's selection buttons start with the one placed last, the bars
@@ -4192,6 +4202,18 @@ void HistoryWidget::refreshAttachBotsMenu() {
 		}),
 		crl::guard(this, [=] {
 			migrateFieldToRichEditor();
+		}),
+		crl::guard(this, [=] {
+			Ayu::ShowGraffiti(this, controller(), crl::guard(this, [=](
+					QImage &&image,
+					QByteArray &&content,
+					bool sticker) {
+				confirmSendingFiles(
+					std::move(image),
+					std::move(content),
+					!sticker,
+					QString());
+			}));
 		}));
 	if (!_attachBotsMenu) {
 		return;
@@ -12134,7 +12156,9 @@ void HistoryWidget::updateReplyEditText(not_null<HistoryItem*> item) {
 		.repaint = [=] { updateField(); },
 	});
 	const auto text = [&] {
-		if (!_editMsgId && !item->computeUnavailableReason().isEmpty()) {
+		if (AyuLock::Closed(item->history()->peer)) {
+			return TextWithEntities{ AyuLock::ClosedText() };
+		} else if (!_editMsgId && !item->computeUnavailableReason().isEmpty()) {
 			return item->inReplyText();
 		}
 		const auto media = (_replyTo.todoItemId
@@ -12156,7 +12180,9 @@ void HistoryWidget::updateReplyEditText(not_null<HistoryItem*> item) {
 				return answer->text;
 			}
 		}
-		const auto &quote = HistoryView::Reply::ComposePreviewQuote(_replyTo);
+		const auto quote = HistoryView::Reply::ComposePreviewQuote(
+			&session().data(),
+			_replyTo);
 		return (_editMsgId || quote.empty())
 			? item->inReplyText()
 			: quote;
@@ -12299,7 +12325,10 @@ void HistoryWidget::drawField(QPainter &p, const QRect &rect) {
 		Window::GifPauseReason::Any);
 	p.fillRect(myrtlrect(0, backy, width(), backh), st::historyReplyBg);
 
-	const auto media = (!_previewDrawPreview
+	const auto closed = drawMsgText
+		&& AyuLock::Closed(drawMsgText->history()->peer);
+	const auto media = (!closed
+			&& !_previewDrawPreview
 			&& drawMsgText
 			&& drawMsgText->computeUnavailableReason().isEmpty())
 		? drawMsgText->media()
@@ -12316,7 +12345,9 @@ void HistoryWidget::drawField(QPainter &p, const QRect &rect) {
 	const auto pollMediaHasPreview = pollMediaPtr
 		&& (pollMediaPtr->photo || pollMediaPtr->document);
 	const auto hasMediaPreview = media && media->hasReplyPreview();
-	const auto preview = _mediaEditManager
+	const auto preview = closed
+		? nullptr
+		: _mediaEditManager
 		? _mediaEditManager.mediaPreview()
 		: pollMediaHasPreview
 		? (pollMediaPtr->photo
@@ -12326,7 +12357,7 @@ void HistoryWidget::drawField(QPainter &p, const QRect &rect) {
 		? media->replyPreview()
 		: nullptr;
 	const auto hasPreview = preview || pollMediaHasPreview || hasMediaPreview;
-	const auto spoilered = _mediaEditManager.spoilered();
+	const auto spoilered = !closed && _mediaEditManager.spoilered();
 	if (!spoilered) {
 		_replySpoiler = nullptr;
 	} else if (!_replySpoiler) {
@@ -12384,7 +12415,9 @@ void HistoryWidget::drawField(QPainter &p, const QRect &rect) {
 			_suggestOptions->paintIcon(p, 0, backy, width());
 		} else {
 			const auto quoted = _replyTo
-				&& !HistoryView::Reply::ComposePreviewQuote(_replyTo).empty();
+				&& !HistoryView::Reply::ComposePreviewQuote(
+					&session().data(),
+					_replyTo).empty();
 			(_editMsgId
 				? st::historyEditIcon
 				: quoted
@@ -12433,7 +12466,7 @@ void HistoryWidget::drawField(QPainter &p, const QRect &rect) {
 				}
 				replyLeft += st::historyReplyPreview + st::msgReplyBarSkip;
 			}
-			if (_suggestOptions) {
+			if (_suggestOptions && !closed) {
 				_suggestOptions->paintLines(p, replyLeft, backy, width());
 			} else {
 				p.setPen(st::historyReplyNameFg);

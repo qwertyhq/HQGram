@@ -1616,7 +1616,15 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 draftVoice = false;
             }
 
-            if (isForumCell()) {
+            if (com.radolyn.ayugram.lock.ChatLocks.closed(currentAccount, currentDialogId) || com.radolyn.ayugram.lock.ChatLocks.hidden(message)) {
+                printingString = lastPrintString = null;
+                draftMessage = null;
+                draftVoice = false;
+                messageNameString = null;
+                messageString = "🔒 " + getString(R.string.HqClosed);
+                currentMessagePaint = Theme.dialogs_messagePaint[paintIndex];
+                thumbsCount = 0;
+            } else if (isForumCell()) {
                 draftMessage = null;
                 draftVoice = false;
                 needEmoji = true;
@@ -2198,7 +2206,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                     } else {
                         drawMention = false;
                     }
-                    drawReactionMention = reactionMentionCount > 0;
+                    drawReactionMention = reactionMentionCount > 0 && !com.radolyn.ayugram.lock.ChatLocks.closed(currentAccount, currentDialogId);
                     drawPollVotesMention = pollVotesMentionCount > 0;
                 }
 
@@ -2727,7 +2735,14 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         }
 
         // AyuGram: preserve drafts and live typing indicators.
-        if (printingString == null && !draftVoice && draftMessage == null && currentDialogFolderId == 0
+        if (com.radolyn.ayugram.lock.ChatLocks.closed(currentAccount, currentDialogId) || com.radolyn.ayugram.lock.ChatLocks.hidden(message)) {
+            messageString = "🔒 " + getString(R.string.HqClosed);
+            buttonString = null;
+            messageNameString = null;
+            thumbsCount = 0;
+            drawReactionMention = false;
+            drawPollVotesMention = false;
+        } else if (printingString == null && !draftVoice && draftMessage == null && currentDialogFolderId == 0
                 && com.radolyn.ayugram.filters.AyuMessageFilters.hide(currentAccount, message)) {
             thumbsCount = 0;
             if (isForumCell()) buttonString = getString(R.string.AyuFilterHidden);
@@ -5600,6 +5615,10 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     @Override
     public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
         super.onInitializeAccessibilityNodeInfo(info);
+        if (com.radolyn.ayugram.lock.ChatLocks.closed(currentAccount, currentDialogId) || com.radolyn.ayugram.lock.ChatLocks.hidden(message)) {
+            info.setText(getString(R.string.HqClosed));
+            return;
+        }
         if (isFolderCell() && archivedChatsDrawable != null && SharedConfig.archiveHidden && archivedChatsDrawable.getPullProgress() == 0.0f) {
             info.setVisibleToUser(false);
         } else {

@@ -48,6 +48,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtWidgets/QApplication>
 
+// AyuGram includes
+#include "ayu/hq_lock.h"
+#include "ayu/hq_lock_lang.h"
+
+
 namespace Settings {
 namespace {
 
@@ -956,7 +961,7 @@ private:
 	void setupContent();
 	void forgetAndCheck();
 	void leaveArea();
-	void disable();
+	void disable(bool confirmed = false);
 	void checkVaultAndRemove();
 	void showRemoval(Wallet::SecureBytes verified);
 	void confirmDisable();
@@ -1142,7 +1147,20 @@ void LocalPasscodeManage::setupContent() {
 	Ui::ResizeFitChild(this, content);
 }
 
-void LocalPasscodeManage::disable() {
+void LocalPasscodeManage::disable(bool confirmed) {
+	if (!confirmed && AyuLock::AnyLocked()) {
+		controller()->show(Ui::MakeConfirmBox({
+			.text = AyuLock::Text(AyuLock::Phrase::Disable),
+			.confirmed = crl::guard(this, [=](Fn<void()> close) {
+				const auto weak = base::make_weak(this);
+				close();
+				if (weak) {
+					weak->disable(true);
+				}
+			}),
+		}));
+		return;
+	}
 	setBusy(true);
 	if (Wallet::LiveKeyProtection() == Wallet::VaultKind::Passcode) {
 		checkVaultAndRemove();

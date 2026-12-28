@@ -53,6 +53,7 @@ public:
 	[[nodiscard]] rpl::producer<> doneRequests() const;
 	[[nodiscard]] rpl::producer<> cancelRequests() const;
 	[[nodiscard]] rpl::producer<> saveRequests() const;
+	[[nodiscard]] rpl::producer<> clearRequests() const;
 	[[nodiscard]] rpl::producer<QPoint> colorLinePositionValue() const;
 	[[nodiscard]] rpl::producer<bool> colorLineShownValue() const;
 	[[nodiscard]] rpl::producer<float64> aspectRatioChanges() const;
@@ -114,6 +115,7 @@ private:
 
 	const base::unique_qptr<EdgeButton> _paintCancel;
 	const base::unique_qptr<Ui::IconButton> _undoButton;
+	const base::unique_qptr<EdgeButton> _clearButton;
 	const base::unique_qptr<Ui::IconButton> _redoButton;
 	const base::unique_qptr<Ui::IconButton> _paintModeButtonActive;
 	const base::unique_qptr<Ui::IconButton> _stickersButton;

@@ -11,11 +11,14 @@
 #include "settings/settings_common.h"
 #include "ui/boxes/single_choice_box.h"
 #include "ui/layers/generic_box.h"
+#include "ui/painter.h"
 #include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
 #include "ui/wrap/vertical_layout.h"
 #include "window/window_session_controller.h"
 
+#include "styles/style_ayu_icons.h"
+#include "styles/style_info.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
 
@@ -219,6 +222,38 @@ void ShowChatSettings(
 		});
 		box->addButton(rpl::single(Text(Phrase::Close)), [=] { box->closeBox(); });
 	}), Ui::LayerOption::KeepOther);
+}
+
+void SetupProfileButton(
+		not_null<Ui::SettingsButton*> button,
+		not_null<PeerData*> peer) {
+	const auto icon = Ui::CreateChild<Ui::RpWidget>(button.get());
+	const auto active = icon->lifetime().make_state<bool>(false);
+	icon->setAttribute(Qt::WA_TransparentForMouseEvents);
+	icon->setGeometry(
+		QRect(st::infoSharedMediaButtonIconPosition, st::ayuGhostIcon.size()));
+	icon->paintRequest() | rpl::on_next([=] {
+		auto p = QPainter(icon);
+		const auto &image = *active ? st::ayuGhostActiveIcon : st::ayuGhostIcon;
+		image.paint(p, 0, 0, icon->width());
+	}, icon->lifetime());
+	StatusValue(peer) | rpl::on_next([=](Status status) {
+		*active = (status != Status::Off);
+		icon->update();
+	}, icon->lifetime());
+	icon->show();
+
+	Settings::CreateRightLabel(
+		button,
+		StatusValue(peer) | rpl::map([](Status status) {
+			return Text((status == Status::On)
+				? Phrase::StatusOn
+				: (status == Status::Off)
+				? Phrase::StatusOff
+				: Phrase::StatusPartial);
+		}),
+		st::infoSharedMediaButton,
+		rpl::single(Text(Phrase::Here)));
 }
 
 void ShowChats(not_null<Window::SessionController*> controller) {

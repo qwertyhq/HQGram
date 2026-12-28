@@ -75,6 +75,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_polls.h"
 
 // AyuGram includes
+#include "ayu/hq_lock.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/features/filters/filters_controller.h"
 #include "ayu/features/message_shot/message_shot.h"
@@ -653,6 +654,17 @@ Message::Message(
 		}
 	}
 	initPaidInformation();
+	const auto replyTo = data->Get<HistoryMessageReply>();
+	if (replyTo && (replyTo->fields().externalPeerId || replyTo->fields().storyId)) {
+		AyuLock::Changes(&data->history()->session()) | rpl::on_next([=] {
+			const auto replyData = data->Get<HistoryMessageReply>();
+			const auto reply = Get<Reply>();
+			if (replyData && reply) {
+				reply->update(this, replyData);
+				data->history()->owner().requestViewResize(this);
+			}
+		}, _lockLifetime);
+	}
 
 	if (data->textAppearing()) {
 		AddComponents(TextAppearing::Bit());

@@ -520,7 +520,8 @@ private:
 	Fn<SendMenu::Details()> sendMenuDetails,
 	Fn<void(bool)> attach,
 	Fn<TextWithTags()> composeFieldText = nullptr,
-	Fn<void()> composeFieldMigrated = nullptr);
+	Fn<void()> composeFieldMigrated = nullptr,
+	Fn<void()> graffiti = nullptr);
 
 class MenuBotIcon final : public Ui::RpWidget {
 public:

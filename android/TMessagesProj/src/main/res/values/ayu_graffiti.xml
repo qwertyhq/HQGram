@@ -1,0 +1,15 @@
+<resources>
+    <string name="HqGraffiti">Graffiti</string>
+    <string name="HqUndo">Undo</string>
+    <string name="HqRedo">Redo</string>
+    <string name="HqClear">Clear</string>
+    <string name="HqPen">Pen</string>
+    <string name="HqArrow">Arrow</string>
+    <string name="HqMarker">Marker</string>
+    <string name="HqNeon">Neon</string>
+    <string name="HqEraser">Eraser</string>
+    <string name="HqThickness">Thickness</string>
+    <string name="HqAsSticker">Send as sticker</string>
+    <string name="HqAsPicture">Send as photo</string>
+    <string name="HqDrawError">Could not save your drawing. Check the canvas and try again.</string>
+</resources>

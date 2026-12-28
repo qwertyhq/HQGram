@@ -57,6 +57,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/chat/attach/attach_album_preview.h"
 #include "ui/chat/attach/attach_single_file_preview.h"
 #include "ui/chat/attach/attach_single_media_preview.h"
+#include "ui/boxes/confirm_box.h"
 #include "ui/controls/compose_ai_button_factory.h"
 #include "ui/controls/emoji_button.h"
 #include "ui/effects/scroll_content_shadow.h"
@@ -84,6 +85,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/hq_voice.h"
+#include "ayu/hq_voice_lang.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "base/unixtime.h"
 #include <QApplication>
@@ -1553,7 +1556,9 @@ QImage SendFilesBox::preparePriceTagBg(QSize size) const {
 
 void SendFilesBox::addMenuButton() {
 	const auto details = _sendMenuDetails();
-	if (!hasSendMenu(details) && !canArchiveAll() && !hasArchives()) {
+	if (!hasSendMenu(details) && !canArchiveAll() && !hasArchives()
+		&& !(_list.files.size() == 1
+			&& Ayu::Voice::CanConvert(_list.files.front()))) {
 		return;
 	}
 
@@ -1598,6 +1603,15 @@ void SendFilesBox::addMenuButton() {
 
 				send({}, false);
 			}, &st::menuIconStickers);
+		}
+		if (_list.files.size() == 1
+			&& Ayu::Voice::CanConvert(_list.files.front())
+			&& !_list.files.front().sendAsVoice
+			&& (_limits & SendFilesAllow::Voice)) {
+			_menu->addAction(
+				Ayu::Voice::Text(Ayu::Voice::Phrase::Send),
+				[=] { convertToVoice(0); },
+				&st::menuIconSoundOn);
 		}
 		if (canArchiveAll()) {
 			_menu->addAction(
@@ -2015,11 +2029,15 @@ void SendFilesBox::pushBlock(int from, int till) {
 			&& !Data::RestrictionError(
 				_toPeer,
 				Restriction::SendVoiceMessages);
-		const auto canToggleVoice = file.canSendAsVoice()
+		const auto canToggleVoice = Ayu::Voice::CanConvert(file)
 			&& (file.sendAsVoice || canEnableVoice);
 		if (canToggleVoice) {
 			const auto wasVoice = file.sendAsVoice;
 			const auto toggle = [=] {
+				if (!wasVoice) {
+					convertToVoice(fileIndex);
+					return;
+				}
 				refreshAllAfterChanges(fileIndex, [&] {
 					auto &item = _list.files[fileIndex];
 					item.sendAsVoice = !wasVoice;
@@ -2027,7 +2045,7 @@ void SendFilesBox::pushBlock(int from, int till) {
 			};
 			Menu::AddCheckedAction(
 				state->menu.get(),
-				tr::lng_send_as_voice_message(tr::now),
+				Ayu::Voice::Text(Ayu::Voice::Phrase::Send),
 				toggle,
 				&st::menuIconSoundOn,
 				wasVoice);
@@ -3032,9 +3050,42 @@ bool SendFilesBox::validateLength(const QString &text) const {
 	return false;
 }
 
+void SendFilesBox::convertToVoice(int fileIndex) {
+	if (_preparing || fileIndex < 0 || fileIndex >= _list.files.size()) {
+		return;
+	}
+	const auto &file = _list.files[fileIndex];
+	if (!Ayu::Voice::CanConvert(file)
+		|| !(_limits & SendFilesAllow::Voice)) {
+		return;
+	}
+	if (const auto error = Data::RestrictionError(
+			_toPeer,
+			ChatRestriction::SendVoiceMessages)) {
+		Data::ShowSendErrorToast(_show, _toPeer, error);
+		return;
+	}
+	applyBlockChanges();
+	const auto path = file.path;
+	const auto content = file.content;
+	Ayu::Voice::Prepare(_show, path, content, crl::guard(this, [=](
+			Ui::PreparedFile prepared) {
+		if (fileIndex >= _list.files.size()
+			|| _list.files[fileIndex].path != path
+			|| _list.files[fileIndex].content != content) {
+			return;
+		}
+		refreshAllAfterChanges(fileIndex, [&] {
+			prepared.caption = std::move(_list.files[fileIndex].caption);
+			_list.files[fileIndex] = std::move(prepared);
+		});
+	}));
+}
+
 void SendFilesBox::send(
 		Api::SendOptions options,
-		bool ctrlShiftEnter) {
+		bool ctrlShiftEnter,
+		bool voiceApproved) {
 	const auto sumSize = ranges::accumulate(
 		_list.files,
 		int64(0),
@@ -3126,6 +3177,20 @@ void SendFilesBox::send(
 			Data::ShowSendErrorToast(_show, _toPeer, error);
 			return;
 		}
+	}
+
+	if (!voiceApproved
+		&& AyuSettings::getInstance().voiceConfirmation()
+		&& ranges::any_of(_list.files, &Ui::PreparedFile::sendAsVoice)) {
+		_show->showBox(Ui::MakeConfirmBox({
+			.text = tr::ayu_ConfirmationVoice(),
+			.confirmed = crl::guard(this, [=](Fn<void()> close) {
+				close();
+				send(options, ctrlShiftEnter, true);
+			}),
+			.confirmText = tr::lng_send_button(),
+		}));
+		return;
 	}
 
 	for (auto &item : _list.files) {

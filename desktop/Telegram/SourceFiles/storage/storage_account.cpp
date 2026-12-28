@@ -828,6 +828,7 @@ void Account::reset() {
 	_botStoragesNotReadMap.clear();
 	_prefsKey = _locationsKey = _trustedPeersKey = 0;
 	_prefs.clear();
+	_prefsReadFailed = false;
 	_prefsChanged = false;
 	_writePrefsTimer.cancel();
 	_recentStickersKeyOld = 0;
@@ -3968,7 +3969,7 @@ void Account::writePrefsDelayed() {
 
 void Account::writePrefs() {
 	_writePrefsTimer.cancel();
-	if (!_prefsChanged) {
+	if (_prefsReadFailed || !_prefsChanged) {
 		return;
 	}
 	_prefsChanged = false;
@@ -4003,17 +4004,16 @@ void Account::writePrefs() {
 }
 
 void Account::readPrefs() {
+	_prefsReadFailed = true;
 	FileReadDescriptor prefs;
 	if (!ReadEncryptedFile(prefs, _prefsKey, _basePath, _localKey)) {
-		ClearKey(_prefsKey, _basePath);
-		_prefsKey = 0;
-		writeMapDelayed();
 		return;
 	}
 
 	auto count = quint32();
 	prefs.stream >> count;
-	if (prefs.stream.status() != QDataStream::Ok) {
+	if (prefs.stream.status() != QDataStream::Ok
+		|| count > prefs.stream.device()->bytesAvailable() / 8) {
 		return;
 	}
 	auto map = base::flat_map<QByteArray, QByteArray>();
@@ -4021,6 +4021,9 @@ void Account::readPrefs() {
 	for (auto i = quint32(); i != count; ++i) {
 		auto keySize = quint32(), valueSize = quint32();
 		prefs.stream >> keySize >> valueSize;
+		if (qint64(keySize) + valueSize > prefs.stream.device()->bytesAvailable()) {
+			return;
+		}
 		auto key = QByteArray(keySize, Qt::Uninitialized);
 		auto value = QByteArray(valueSize, Qt::Uninitialized);
 		prefs.stream.readRawData(key.data(), keySize);
@@ -4030,7 +4033,11 @@ void Account::readPrefs() {
 		}
 		map.emplace(std::move(key), std::move(value));
 	}
+	if (map.size() != count || !prefs.stream.atEnd()) {
+		return;
+	}
 	_prefs = std::move(map);
+	_prefsReadFailed = false;
 }
 
 // Define your own pref types in the similar way.

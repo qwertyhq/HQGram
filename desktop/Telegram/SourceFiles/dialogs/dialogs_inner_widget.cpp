@@ -120,6 +120,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ui/ayu_userpic.h"
+#include "ayu/hq_lock.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "styles/style_ayu_icons.h"
 
@@ -395,6 +396,12 @@ InnerWidget::InnerWidget(
 	setAccessibleName(tr::lng_recent_chats(tr::now));
 
 	_communityViewable.setRepaint([=] { update(); });
+	AyuLock::Changes(&session()) | rpl::on_next([=] {
+		cancelChatPreview();
+		_rowsScrollCache.clear();
+		_cachedRows.clear();
+		update();
+	}, lifetime());
 
 	style::PaletteChanged(
 	) | rpl::on_next([=] {
@@ -4619,6 +4626,9 @@ void InnerWidget::fillFoundMessageMenu(
 
 bool InnerWidget::showChatPreview() {
 	const auto row = computeChatPreviewRow();
+	if (const auto peer = row.key.peer(); peer && AyuLock::Closed(peer)) {
+		return false;
+	}
 	const auto callback = crl::guard(this, [=](bool shown) {
 		chatPreviewShown(shown, row);
 	});
@@ -4651,6 +4661,9 @@ void InnerWidget::chatPreviewShown(bool shown, RowDescriptor row) {
 
 bool InnerWidget::scheduleChatPreview(QPoint positionOverride) {
 	const auto row = computeChatPreviewRow();
+	if (const auto peer = row.key.peer(); peer && AyuLock::Closed(peer)) {
+		return false;
+	}
 	const auto callback = crl::guard(this, [=](bool shown) {
 		chatPreviewShown(shown, row);
 	});

@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.function.Consumer;
 
 public class AyuMessageHistory extends AyuMessageArchive {
+    @Override public long lockDialogId() { return message.getDialogId(); }
     private final MessageObject message;
 
     public AyuMessageHistory(MessageObject message) {

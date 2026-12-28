@@ -132,4 +132,24 @@ rpl::producer<> Changes(not_null<Main::Session*> session) {
 	return GetState(session).changes.events();
 }
 
+Status CurrentStatus(not_null<PeerData*> peer) {
+	return Summarize(hideRead(peer), hideTyping(peer), hideStories(peer));
+}
+
+rpl::producer<Status> StatusValue(not_null<PeerData*> peer) {
+	const auto session = &peer->session();
+	return AyuSettings::getInstance().useGlobalGhostModeValue(
+	) | rpl::map([=] {
+		const auto &ghost = AyuSettings::ghost(session);
+		return rpl::single(rpl::empty) | rpl::then(rpl::merge(
+			Changes(session),
+			ghost.sendReadMessagesChanges() | rpl::to_empty,
+			ghost.sendUploadProgressChanges() | rpl::to_empty,
+			ghost.sendReadStoriesChanges() | rpl::to_empty));
+	}) | rpl::flatten_latest(
+	) | rpl::map([=] {
+		return CurrentStatus(peer);
+	}) | rpl::distinct_until_changed();
+}
+
 } // namespace AyuGhost

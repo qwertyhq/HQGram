@@ -55,6 +55,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #endif // __has_include(<gio/gio.hpp>)
 
 // AyuGram includes
+#include "ayu/hq_lock.h"
+#include "ayu/hq_notifications_lang.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/utils/telegram_helpers.h"
 
@@ -473,10 +475,40 @@ void System::registerThread(not_null<Data::Thread*> thread) {
 	}
 }
 
+void System::watchHistory(not_null<History*> history) {
+	const auto session = &history->session();
+	const auto [i, added] = _lockWatches.try_emplace(session);
+	i->second.histories.emplace(history, AyuLock::Locked(history->peer));
+	if (!added) {
+		return;
+	}
+	AyuLock::Changes(session) | rpl::on_next([=] {
+		const auto i = _lockWatches.find(session);
+		if (i == _lockWatches.end()) {
+			return;
+		}
+		auto protectedNow = std::vector<not_null<History*>>();
+		for (auto &[history, was] : i->second.histories) {
+			const auto now = AyuLock::Locked(history->peer);
+			if (now && !was) {
+				protectedNow.push_back(history);
+			}
+			was = now;
+		}
+		for (const auto &history : protectedNow) {
+			clearFromHistory(history);
+		}
+	}, i->second.lifetime);
+	session->account().sessionChanges() | rpl::on_next([=] {
+		_lockWatches.remove(session);
+	}, i->second.lifetime);
+}
+
 void System::schedule(Data::ItemNotification notification) {
 	Expects(_manager != nullptr);
 
 	const auto item = notification.item;
+	watchHistory(item->history());
 	const auto type = notification.type;
 	const auto thread = item->notificationThread();
 	const auto skip = skipNotification(notification);
@@ -638,6 +670,14 @@ void System::clearForThreadIf(Fn<bool(not_null<Data::Thread*>)> predicate) {
 }
 
 void System::clearFromHistory(not_null<History*> history) {
+	if (_lastHistorySessionId == history->session().uniqueId()
+		&& _lastHistoryItemId.peer == history->peer->id) {
+		_waitForAllGroupedTimer.cancel();
+		_lastHistorySessionId = 0;
+		_lastHistoryItemId = {};
+		_lastForwardedCount = 0;
+		_lastSoundId = std::nullopt;
+	}
 	if (_manager) {
 		_manager->clearFromHistory(history);
 	}
@@ -1294,14 +1334,18 @@ void System::playSound(
 
 Manager::DisplayOptions Manager::getNotificationOptions(
 		HistoryItem *item,
-		Data::ItemNotificationType type) const {
-	const auto hideEverything = Core::App().passcodeLocked()
+		Data::ItemNotificationType type,
+		PeerData *contextPeer) const {
+	const auto peer = item ? item->history()->peer.get() : contextPeer;
+	const auto chatClosed = peer && AyuLock::Locked(peer);
+	const auto hideEverything = chatClosed
+		|| Core::App().passcodeLocked()
 		|| forceHideDetails();
 	const auto view = Core::App().settings().notifyView();
-	const auto peer = item ? item->history()->peer.get() : nullptr;
 	const auto topic = item ? item->topic() : nullptr;
 
 	auto result = DisplayOptions();
+	result.chatClosed = chatClosed;
 	result.hideNameAndPhoto = hideEverything
 		|| (view > Core::Settings::NotifyView::ShowName);
 	result.hideMessageText = hideEverything
@@ -1515,6 +1559,11 @@ void Manager::notificationActivated(
 	if (const auto session = system()->findSession(id.contextId.sessionId)) {
 		const auto history = session->data().history(
 			id.contextId.peerId);
+		if (AyuLock::Closed(history->peer)) {
+			const auto window = openNotificationMessage(history, id.msgId, false);
+			onAfterNotificationActivated(id, window);
+			return;
+		}
 		const auto item = history->owner().message(
 			history->peer,
 			id.msgId);
@@ -1675,6 +1724,9 @@ void Manager::notificationReplied(
 		return;
 	}
 	const auto history = session->data().history(id.contextId.peerId);
+	if (AyuLock::Locked(history->peer)) {
+		return;
+	}
 	const auto item = history->owner().message(history->peer, id.msgId);
 	const auto topic = item ? item->topic() : nullptr;
 	const auto topicRootId = topic
@@ -1733,6 +1785,9 @@ void Manager::notificationActionActivated(
 		return;
 	}
 	const auto history = session->data().history(id.contextId.peerId);
+	if (AyuLock::Locked(history->peer)) {
+		return;
+	}
 	const auto item = history->owner().message(history->peer, id.msgId);
 	if (!item || !item->isRegular()) {
 		return;
@@ -1806,7 +1861,7 @@ void NativeManager::doShowNotification(NotificationFields &&fields) {
 	const auto item = fields.item;
 	const auto peer = item->history()->peer;
 	const auto reactionFrom = fields.reactionFrom;
-	if (reactionFrom && options.hideNameAndPhoto) {
+	if (reactionFrom && options.hideNameAndPhoto && !options.chatClosed) {
 		return;
 	}
 	const auto scheduled = !options.hideNameAndPhoto
@@ -1828,18 +1883,24 @@ void NativeManager::doShowNotification(NotificationFields &&fields) {
 		: (scheduled && peer->isSelf())
 		? tr::lng_notification_reminder(tr::now)
 		: subWithChat();
-	const auto fullTitle = addTargetAccountName(title, &peer->session());
+	const auto fullTitle = options.chatClosed
+		? title
+		: addTargetAccountName(title, &peer->session());
 	const auto hideReactionSender = reactionFrom
 		&& !peer->session().api().reactionsNotifySettings()
 			.showPreviewsCurrent();
-	const auto subtitle = reactionFrom
+	const auto subtitle = options.chatClosed
+		? QString()
+		: reactionFrom
 		? ((!hideReactionSender && reactionFrom != peer)
 			? reactionFrom->name()
 			: QString())
 		: options.hideNameAndPhoto
 		? QString()
 		: item->notificationHeader();
-	const auto text = pollVote
+	const auto text = options.chatClosed
+		? AyuLock::NotificationText()
+		: pollVote
 		? TextWithPermanentSpoiler(ComposePollVoteNotification(
 			item,
 			fields.pollVoteOption,

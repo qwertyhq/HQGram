@@ -119,7 +119,8 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 
-public class StatisticActivity extends BaseFragment implements NotificationCenter.NotificationCenterDelegate {
+public class StatisticActivity extends BaseFragment implements NotificationCenter.NotificationCenterDelegate, com.radolyn.ayugram.lock.LockScreen.ProtectedScreen {
+    @Override public long lockDialogId() { return -chatId; }
     public static BaseFragment create(TLRPC.Chat chat) {
         return create(chat, true);
     }

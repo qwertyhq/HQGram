@@ -1,0 +1,19 @@
+<resources>
+    <string name="HqRotation">Automatic changes</string>
+    <string name="HqBio">Bio</string>
+    <string name="HqEmojiStatus">Emoji status</string>
+    <string name="HqRotateOn">Enable rotation</string>
+    <string name="HqRotateRandom">Random order</string>
+    <string name="HqRotateInterval">Interval</string>
+    <string name="HqRotateAdd">Add</string>
+    <string name="HqRotateRemove">Remove from list?</string>
+    <string name="HqRotatePremium">Emoji statuses require Premium.</string>
+    <string name="HqRotateStop">You changed this manually. Automatic changes stopped.</string>
+    <string name="HqRotateRestore">Restoring previous value…</string>
+    <string name="HqRotateGift">Replace your collectible status? It will be restored when you turn this off.</string>
+    <string name="HqRotateNeed">Add a value first.</string>
+    <string name="HqRotateError">Could not update your profile. Automatic changes stopped.</string>
+    <string name="HqRotateInfo">Turning this off restores the previous value. A manual change stops rotation.</string>
+    <string name="HqRotateLimit">Enter up to %1$d characters.</string>
+    <string name="HqRotateWait">Telegram asked to wait. The interval has been increased.</string>
+</resources>

@@ -15,6 +15,8 @@ public final class ArchiveTransfer {
     private static final int MAX_ROWS = 1000000, MAX_FILES = 100000, MAX_BLOB = 1024 * 1024;
     private static final long MAX_BYTES = 64L << 30;
     private final int account;
+    private final java.util.Set<Long> skipped = new java.util.HashSet<>();
+    public int skippedChats() { return skipped.size(); }
     private final long user;
     private final File stage, rows;
     private final byte[] buffer = new byte[65536];
@@ -132,13 +134,20 @@ public final class ArchiveTransfer {
             for (MessageSnapshot row : page) {
                 check();
                 if (++count > MAX_ROWS || row.data.length > MAX_BLOB || (total += row.data.length) > MAX_BYTES) throw new IOException();
+                if (com.radolyn.ayugram.lock.ChatLocks.closed(account, row.dialogId)) {
+                    skipped.add(row.dialogId);
+                    continue;
+                }
                 out.writeBoolean(true);
                 writeRow(out, row);
             }
         }
         out.writeBoolean(false);
         int n = 0;
-        if (media) for (String name : db.mediaOwnership().accountNames(user)) {
+        java.util.Set<String> excluded = new java.util.HashSet<>();
+        if (media) for (long id : skipped) excluded.addAll(db.mediaOwnership().dialogNames(user, id));
+        if (media && !excluded.contains("*")) for (String name : db.mediaOwnership().accountNames(user)) {
+            if (excluded.contains(name)) continue;
             check();
             if (!BackupStreams.safeName(name)) continue;
             File f = new File(AyuMessagesController.attachments(user), name);

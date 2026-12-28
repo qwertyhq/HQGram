@@ -216,6 +216,15 @@ public:
 		writePrefImpl<Type>(key, std::forward<Other>(value));
 	}
 	void clearPref(std::string_view key);
+	[[nodiscard]] bool prefsReadFailed() const {
+		return _prefsReadFailed;
+	}
+	void forgetFailedPrefs() {
+		_prefsReadFailed = false;
+	}
+	void flushPrefs() {
+		writePrefs();
+	}
 
 	template <typename Type, typename Other = Type>
 	[[nodiscard]] Type readPref(
@@ -432,6 +441,7 @@ private:
 	base::Timer _writeLocationsTimer;
 	base::Timer _writeSearchSuggestionsTimer;
 	bool _mapChanged = false;
+	bool _prefsReadFailed = false;
 	bool _prefsChanged = false;
 	bool _locationsChanged = false;
 

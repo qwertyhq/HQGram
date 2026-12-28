@@ -86,6 +86,7 @@ private:
 	bool _full = false;
 	bool _adsFinished = false;
 	rpl::event_stream<NewsFeedPage> _pages;
+	rpl::lifetime _lifetime;
 
 };
 
@@ -146,6 +147,7 @@ private:
 	crl::time _retryDelay = 0;
 	rpl::event_stream<Data::MessagePosition> _readTillChanges;
 	rpl::event_stream<HistoryItemsList> _existingPostsLoaded;
+	rpl::lifetime _lifetime;
 
 };
 

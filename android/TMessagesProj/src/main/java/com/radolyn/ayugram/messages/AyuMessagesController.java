@@ -546,7 +546,7 @@ public final class AyuMessagesController {
                 MessagesController controller = MessagesController.getInstance(account);
                 controller.putUsers(page.users, true);
                 controller.putChats(page.chats, true);
-                for (TLRPC.Message message : messages) result.add(new MessageObject(account, message, true, true));
+                for (TLRPC.Message message : messages) if (!com.radolyn.ayugram.lock.ChatLocks.closed(account, MessageObject.getDialogId(message))) result.add(new MessageObject(account, message, true, true));
             }
             callback.accept(result);
         });

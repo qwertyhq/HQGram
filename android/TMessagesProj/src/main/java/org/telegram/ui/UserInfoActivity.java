@@ -681,6 +681,7 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
             req1.last_name = user.last_name = lastNameEdit.getText().toString();
 
             req1.flags |= 4;
+            if (!TextUtils.equals(currentBio == null ? "" : currentBio, bioEdit.getText().toString())) com.radolyn.ayugram.rotation.Rotation.manual(currentAccount, false);
             req1.about = userFull.about = bioEdit.getText().toString();
             userFull.flags = TextUtils.isEmpty(userFull.about) ? (userFull.flags & ~2) : (userFull.flags | 2);
 

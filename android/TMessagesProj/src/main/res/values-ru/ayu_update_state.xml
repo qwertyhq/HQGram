@@ -1,0 +1,12 @@
+<resources>
+    <string name="HqUpdateReady">Обновление скачано</string>
+    <string name="HqUpdateInstall">Установить обновление</string>
+    <string name="HqInstallNow">Установить</string>
+    <string name="HqUpdateLater">Позже</string>
+    <string name="HqUpdatePercent">Скачиваем %1$d%%</string>
+    <string name="HqUpdateChannel">Обновления HQGram</string>
+    <string name="HqUpdateTap">Нажмите, чтобы установить</string>
+    <string name="HqUpdateInterrupted">Загрузка прервалась</string>
+    <string name="HqUpdateNetwork">Не удалось скачать файл</string>
+    <string name="HqUpdateCorrupt">Файл не прошёл проверку</string>
+</resources>

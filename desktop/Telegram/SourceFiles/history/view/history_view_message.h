@@ -577,6 +577,7 @@ private:
 	mutable uint32 _fromLinkRipplePointSet : 1 = 0;
 
 	BottomInfo _bottomInfo;
+	rpl::lifetime _lockLifetime;
 	mutable QPoint _lastMediaPosition;
 
 };

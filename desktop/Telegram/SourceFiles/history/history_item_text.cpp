@@ -29,6 +29,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "api/api_transcribes.h"
+#include "ayu/hq_lock.h"
 
 
 namespace {
@@ -462,6 +463,15 @@ std::optional<SelectedCopyReplyContext> ReplyContextForSelectedCopy(
 		return std::nullopt;
 	}
 	const auto &fields = reply->fields();
+	const auto source = item->history()->owner().peer(fields.externalPeerId
+		? fields.externalPeerId
+		: item->history()->peer->id);
+	if (AyuLock::Closed(source)) {
+		return SelectedCopyReplyContext{
+			.senderName = source->name(),
+			.quote = TextForMimeData::WithExpandedLinks({ AyuLock::ClosedText() }),
+		};
+	}
 	const auto hasExternalProvenance = fields.externalSenderId
 		|| !fields.externalSenderName.isEmpty()
 		|| !fields.externalPostAuthor.isEmpty();
@@ -618,6 +628,9 @@ TextForMimeData HistorySelectedTextParts::composed(
 }
 
 TextForMimeData HistoryItemText(not_null<HistoryItem*> item) {
+	if (AyuLock::Closed(item->history()->peer)) {
+		return TextForMimeData::WithExpandedLinks({ AyuLock::ClosedText() });
+	}
 	auto summary = ShownSummaryText(item);
 	if (!summary.empty()) {
 		return summary;
@@ -627,13 +640,17 @@ TextForMimeData HistoryItemText(not_null<HistoryItem*> item) {
 
 Iv::RichPageBlocksSlice HistoryItemRichBlocks(not_null<HistoryItem*> item) {
 	const auto page = item->richPage();
-	return (page && item->computeUnavailableReason().isEmpty())
+	return (page && !AyuLock::Closed(item->history()->peer)
+		&& item->computeUnavailableReason().isEmpty())
 		? Iv::RichPageBlocksSlice{ .blocks = page->blocks, .rtl = page->rtl }
 		: Iv::RichPageBlocksSlice();
 }
 
 TextForMimeData HistoryGroupText(not_null<const Data::Group*> group) {
 	Expects(!group->items.empty());
+	if (AyuLock::Closed(group->items.front()->history()->peer)) {
+		return HistoryItemText(group->items.front());
+	}
 
 	const auto allowed = [](not_null<HistoryItem*> item) {
 		return item->computeUnavailableReason().isEmpty();
@@ -688,6 +705,9 @@ namespace {
 
 HistorySelectedTextParts HistoryItemTextForSelectedCopy(
 		not_null<HistoryItem*> item) {
+	if (AyuLock::Closed(item->history()->peer)) {
+		return TextParts(HistoryItemText(item));
+	}
 	auto summary = ShownSummaryText(item);
 	if (!summary.empty()) {
 		return TextParts(std::move(summary));
@@ -724,6 +744,9 @@ HistorySelectedTextParts HistoryItemTextForSelectedCopy(
 HistorySelectedTextParts HistoryGroupTextForSelectedCopy(
 		not_null<const Data::Group*> group) {
 	Expects(!group->items.empty());
+	if (AyuLock::Closed(group->items.front()->history()->peer)) {
+		return TextParts(HistoryGroupText(group));
+	}
 
 	auto textResult = HistoryGroupText(group);
 	const auto counts = CountSelectedCopyAlbumMedia(group);
@@ -748,6 +771,9 @@ HistorySelectedTextParts HistoryGroupTextForSelectedCopy(
 }
 
 HistorySelectedTextParts HistoryItemTextParts(not_null<HistoryItem*> item) {
+	if (AyuLock::Closed(item->history()->peer)) {
+		return TextParts(HistoryItemText(item));
+	}
 	auto summary = ShownSummaryText(item);
 	if (!summary.empty()) {
 		return TextParts(std::move(summary));
@@ -780,6 +806,9 @@ HistorySelectedTextParts HistorySelectedItemWrappedText(
 		HistorySelectedTextParts &&body,
 		bool richContext) {
 	const auto item = entry.item;
+	if (AyuLock::Closed(item->history()->peer)) {
+		return TextParts(HistoryItemText(item));
+	}
 	if (!richContext) {
 		return HistorySelectedItemPlainWrappedText(item, std::move(body));
 	}

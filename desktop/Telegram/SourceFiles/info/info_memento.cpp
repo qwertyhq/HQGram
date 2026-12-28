@@ -400,6 +400,9 @@ object_ptr<Window::SectionWidget> Memento::createWidget(
 		not_null<Window::SessionController*> controller,
 		Window::Column column,
 		const QRect &geometry) {
+	if (content()->key().isLocked(&controller->session())) {
+		return nullptr;
+	}
 	// Back navigation inside a thread's teardown must not rebuild its Info.
 	if (column == Window::Column::Third) {
 		if (hasDyingContent()) {
@@ -428,7 +431,8 @@ object_ptr<Window::SectionWidget> Memento::createWidget(
 object_ptr<Ui::LayerWidget> Memento::createLayer(
 		not_null<Window::SessionController*> controller,
 		const QRect &geometry) {
-	if (opensLayer(geometry)
+	if (!content()->key().isLocked(&controller->session())
+		&& opensLayer(geometry)
 		&& !LayerForbidden(controller, content()->section())) {
 		return object_ptr<LayerWidget>(controller, this);
 	}
@@ -462,6 +466,9 @@ object_ptr<Window::SectionWidget> MoveMemento::createWidget(
 		not_null<Window::SessionController*> controller,
 		Window::Column column,
 		const QRect &geometry) {
+	if (_content->key().isLocked(&controller->session())) {
+		return nullptr;
+	}
 	const auto history = (column != Window::Column::Third)
 		? CreatingTopicHistory(_content->key().topic())
 		: nullptr;
@@ -489,7 +496,8 @@ object_ptr<Window::SectionWidget> MoveMemento::createWidget(
 object_ptr<Ui::LayerWidget> MoveMemento::createLayer(
 		not_null<Window::SessionController*> controller,
 		const QRect &geometry) {
-	if (geometry.width() < LayerWidget::MinimalSupportedWidth()) {
+	if (_content->key().isLocked(&controller->session())
+		|| geometry.width() < LayerWidget::MinimalSupportedWidth()) {
 		return nullptr;
 	}
 	return object_ptr<LayerWidget>(controller, this);

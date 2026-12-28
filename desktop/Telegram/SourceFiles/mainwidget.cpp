@@ -36,6 +36,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_document_resolver.h"
 #include "data/data_file_origin.h"
 #include "data/data_folder.h"
+#include "data/data_forum.h"
 #include "data/data_forum_topic.h"
 #include "data/data_histories.h"
 #include "data/data_peer_values.h"
@@ -98,6 +99,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QMimeData>
 
 // AyuGram includes
+#include "ayu/hq_lock.h"
+#include "ayu/hq_lock_navigation.h"
 #include "ayu/features/forward/ayu_forward.h"
 
 
@@ -330,6 +333,38 @@ MainWidget::MainWidget(
 	if (_dialogs) {
 		setupConnectingWidget();
 	}
+
+	AyuLock::Changes(&session()) | rpl::on_next([=] {
+		const auto peer = _controller->activeChatCurrent().peer();
+		const auto forum = _controller->shownForum().current();
+		const auto main = _mainSection
+			? _mainSection->activeChat().key.peer()
+			: nullptr;
+		const auto root = _controller->windowId().thread;
+		const auto rootPeer = root && (_mainSection || _history->peer())
+			? root->owningHistory()->peer.get()
+			: nullptr;
+		const auto third = _thirdSection
+			? _thirdSection->activeChat().key.peer()
+			: nullptr;
+		const auto layer = _controller->activeLayerSection();
+		const auto layerPeer = layer ? layer->activeChat().key.peer() : nullptr;
+		if ((peer && AyuLock::Closed(peer))
+			|| (forum && AyuLock::Closed(forum->peer()))
+			|| (main && (!peer || main == peer) && AyuLock::Closed(main))
+			|| (rootPeer && AyuLock::Closed(rootPeer))) {
+			_controller->hideLockedChat();
+		} else {
+			if (third && AyuLock::Closed(third)) {
+				destroyThirdSection();
+				_thirdShadow.destroy();
+				updateControlsGeometry();
+			}
+			if (layerPeer && AyuLock::Closed(layerPeer)) {
+				_controller->hideLayer();
+			}
+		}
+	}, lifetime());
 
 	_history->cancelRequests(
 	) | rpl::on_next([=] {
@@ -1515,6 +1550,54 @@ bool MainWidget::showHistoryInDifferentWindow(
 	return true;
 }
 
+bool MainWidget::showsChat(Fn<bool(PeerData*)> matches) const {
+	const auto in = [&](const auto &section) {
+		return section && matches(section->activeChat().key.peer());
+	};
+	const auto forum = _controller->shownForum().current();
+	return matches(_controller->activeChatCurrent().peer())
+		|| (forum && matches(forum->peer()))
+		|| in(_mainSection)
+		|| in(_thirdSection)
+		|| in(_controller->activeLayerSection());
+}
+
+void MainWidget::hideLockedChat() {
+	if (_hidingLockedChat) {
+		return;
+	}
+	_hidingLockedChat = true;
+	const auto reset = gsl::finally([&] { _hidingLockedChat = false; });
+	if (_dialogs) {
+		_dialogs->hide();
+	}
+	_controller->closeForum(true);
+	_showAnimation = nullptr;
+	_stack.clear();
+	_thirdSectionFromStack = nullptr;
+	_mainSection.destroy();
+	_firstSection.destroy();
+	destroyThirdSection();
+	_thirdShadow.destroy();
+	_history->finishAnimating();
+	_history->showHistory(PeerId(), MsgId());
+	_controller->setActiveChatEntry(Dialogs::Key());
+	_controller->setChatStyleTheme(_controller->defaultChatTheme());
+	updateMainSectionShown();
+	updateControlsGeometry();
+	if (_dialogs) {
+		_dialogs->show();
+	}
+	if (isOneColumn() && _dialogs) {
+		_history->hide();
+	} else {
+		_history->show();
+	}
+	floatPlayerCheckVisibility();
+	orderWidgets();
+	update();
+}
+
 void MainWidget::showHistory(
 		PeerId peerId,
 		const SectionShow &params,
@@ -1543,6 +1626,12 @@ void MainWidget::showHistory(
 			}
 			return;
 		}
+	}
+	const auto target = peerId ? session().data().peer(peerId).get() : nullptr;
+	if (AyuLock::CheckNavigation(_controller, target, crl::guard(this, [=] {
+		showHistory(peerId, params, showAtMsgId);
+	}))) {
+		return;
 	}
 	if (peerId && EntersOnItsOwn(peerId, params)) {
 		session().api().newsVisit().channelEntered(
@@ -1847,6 +1936,17 @@ void MainWidget::showMessage(
 		const SectionShow &params) {
 	const auto peerId = item->history()->peer->id;
 	const auto itemId = item->id;
+	const auto fullId = item->fullId();
+	if (AyuLock::CheckNavigation(
+			_controller,
+			item->history()->peer,
+			crl::guard(this, [=] {
+				if (const auto current = session().data().message(fullId)) {
+					showMessage(current, params);
+				}
+			}))) {
+		return;
+	}
 	if (!v::is_null(params.origin)) {
 		if (_mainSection) {
 			if (_mainSection->showMessage(peerId, params, itemId)) {
@@ -1893,6 +1993,14 @@ void MainWidget::showForum(
 		const SectionShow &params) {
 	Expects(_dialogs != nullptr);
 
+	const auto peer = forum->peer();
+	if (AyuLock::CheckNavigation(_controller, peer, crl::guard(this, [=] {
+		if (const auto current = peer->forum()) {
+			showForum(current, params);
+		}
+	}))) {
+		return;
+	}
 	_dialogs->showForum(forum, params);
 
 	if (params.activation != anim::activation::background) {
@@ -1903,6 +2011,11 @@ void MainWidget::showForum(
 void MainWidget::showFirstSection(
 		std::shared_ptr<Window::SectionMemento> memento,
 		anim::type animated) {
+	if (AyuLock::CheckNavigation(_controller, memento, crl::guard(this, [=] {
+		showFirstSection(memento, animated);
+	}))) {
+		return;
+	}
 	if (!_dialogs || _controller->window().locked()) {
 		return;
 	}
@@ -2049,6 +2162,11 @@ bool MainWidget::saveSectionInStack(
 void MainWidget::showSection(
 		std::shared_ptr<Window::SectionMemento> memento,
 		const SectionShow &params) {
+	if (AyuLock::CheckNavigation(_controller, memento, crl::guard(this, [=] {
+		showSection(memento, params);
+	}))) {
+		return;
+	}
 	if (_mainSection && _mainSection->showInternal(
 			memento.get(),
 			params)) {
@@ -2186,6 +2304,11 @@ void MainWidget::showNewSection(
 		const SectionShow &params) {
 	using Column = Window::Column;
 
+	if (AyuLock::CheckNavigation(_controller, memento, crl::guard(this, [=] {
+		showNewSection(memento, params);
+	}))) {
+		return;
+	}
 	if (_controller->window().locked()) {
 		return;
 	}

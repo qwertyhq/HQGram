@@ -27,6 +27,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "styles/style_overview.h"
 
+// AyuGram includes
+#include "ayu/hq_lock.h"
+
+
 namespace Info::Downloads {
 namespace {
 
@@ -76,11 +80,13 @@ bool Provider::isPossiblyMyItem(not_null<const HistoryItem*> item) {
 }
 
 std::optional<int> Provider::fullCount() {
-	return _queryWords.empty()
-		? _fullCount
-		: (_foundCount || _fullCount.has_value())
-		? _foundCount
-		: std::optional<int>();
+	const auto count = int(ranges::count_if(_elements, [=](const Element &entry) {
+		return !AyuLock::Closed(entry.item->history()->peer)
+			&& (_queryWords.empty() || entry.found);
+	}));
+	return (_fullCount.has_value() || count)
+		? std::make_optional(count)
+		: std::nullopt;
 }
 
 void Provider::restart() {
@@ -291,6 +297,17 @@ void Provider::trackItemSession(not_null<const HistoryItem*> item) {
 	}
 	auto &lifetime = _trackedSessions.emplace(session).first->second;
 
+	AyuLock::Changes(session) | rpl::on_next([=] {
+		if (searchMode()) {
+			_foundCount = 0;
+			for (auto &entry : _elements) {
+				entry.found = computeIsFound(entry);
+				_foundCount += entry.found ? 1 : 0;
+			}
+		}
+		_refreshed.fire({});
+	}, lifetime);
+
 	session->data().itemRemoved(
 	) | rpl::on_next([this](auto item) {
 		itemRemoved(item);
@@ -402,6 +419,9 @@ void Provider::fillSearchIndex(Element &element) {
 bool Provider::computeIsFound(const Element &element) const {
 	Expects(!_queryWords.empty());
 
+	if (AyuLock::Closed(element.item->history()->peer)) {
+		return false;
+	}
 	const auto has = [&](const QString &queryWord) {
 		if (!element.letters.contains(queryWord.front())) {
 			return false;
@@ -428,6 +448,9 @@ void Provider::itemRemoved(not_null<const HistoryItem*> item) {
 BaseLayout *Provider::getLayout(
 		Element element,
 		not_null<Overview::Layout::Delegate*> delegate) {
+	if (AyuLock::Closed(element.item->history()->peer)) {
+		return nullptr;
+	}
 	auto it = _layouts.find(element.item);
 	if (it == _layouts.end()) {
 		if (auto layout = createLayout(element, delegate)) {

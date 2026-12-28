@@ -17,6 +17,9 @@ public final class AyuAppearanceSettingsActivity extends AyuSettingsPage impleme
         items.add(UItem.asButton(14, getString(R.string.HqProfileId), getString(ProfileId.LABEL[ProfileId.mode(currentAccount)])));
         items.add(UItem.asButton(1, R.drawable.msg_colors, getString(R.string.AyuExtrasTitle)));
         items.add(UItem.asShadow(null));
+        items.add(UItem.asCheck(16, getString(R.string.HqOnlineNow)).setChecked(com.radolyn.ayugram.online.OnlineNow.enabled(currentAccount)));
+        items.add(UItem.asShadow(getString(R.string.HqOnlineInfo)));
+        items.add(UItem.asCheck(15, getString(R.string.HqNewsTab)).setChecked(com.radolyn.ayugram.ui.NewsTab.enabled(currentAccount)));
         items.add(UItem.asCheck(4, getString(R.string.AyuShowCallsTab)).setChecked(UserConfig.getInstance(currentAccount).showCallsTab));
         items.add(UItem.asShadow(getString(R.string.AyuShowCallsTabInfo)));
         items.add(UItem.asHeader(getString(R.string.HqAsk)));
@@ -30,7 +33,12 @@ public final class AyuAppearanceSettingsActivity extends AyuSettingsPage impleme
         items.add(UItem.asShadow(getString(R.string.AyuForwardHelp)));
     }
     @Override protected void onClick(UItem item, View view, int position, float x, float y) {
-        if (item.id == 14) {
+        if (item.id == 16) {
+            com.radolyn.ayugram.online.OnlineNow.toggle(currentAccount);
+            listView.adapter.update(true);
+        } else if (item.id == 15) {
+            com.radolyn.ayugram.ui.NewsTab.change(this,!com.radolyn.ayugram.ui.NewsTab.enabled(currentAccount));
+        } else if (item.id == 14) {
             CharSequence[] choices = new CharSequence[ProfileId.LABEL.length];
             for (int i = 0; i < choices.length; i++) choices[i] = getString(ProfileId.LABEL[i]);
             showDialog(new org.telegram.ui.ActionBar.AlertDialog.Builder(getContext(), getResourceProvider())

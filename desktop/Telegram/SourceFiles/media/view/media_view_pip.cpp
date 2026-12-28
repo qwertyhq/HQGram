@@ -44,6 +44,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtWidgets/QApplication>
 
 // AyuGram includes
+#include "ayu/hq_lock.h"
+#include "history/history.h"
+#include "history/history_item.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/features/streamer_mode/streamer_mode.h"
 
@@ -946,6 +949,25 @@ Pip::Pip(
 	: Core::Settings::kDefaultVolume)
 , _closeAndContinue(std::move(closeAndContinue))
 , _destroy(std::move(destroy)) {
+	const auto closed = [=] {
+		const auto origin = std::get_if<Data::FileOriginMessage>(&_origin.data);
+		return (_context && AyuLock::Closed(_context->history()->peer))
+			|| (origin && AyuLock::Closed(_data->owner().peer(origin->peer)));
+	};
+	if (closed()) {
+		handleClose();
+		return;
+	}
+	AyuLock::Changes(&_data->session()) | rpl::on_next([=] {
+		if (closed()) {
+			_panel.widget()->hide();
+			if (_instance) {
+				_instance->pause();
+			}
+			handleClose();
+		}
+	}, _panel.rp()->lifetime());
+
 	setupPanel(screenshotProtected);
 	setupButtons();
 	setupStreaming();

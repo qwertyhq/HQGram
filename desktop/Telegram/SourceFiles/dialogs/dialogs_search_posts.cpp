@@ -12,7 +12,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_peer_values.h"
 #include "data/data_session.h"
 #include "history/history.h"
+#include "history/history_item.h"
 #include "main/main_session.h"
+
+// AyuGram includes
+#include "ayu/hq_lock.h"
+
 
 namespace Dialogs {
 namespace {
@@ -26,6 +31,25 @@ constexpr auto kPerPage = 50;
 	return result;
 }
 
+[[nodiscard]] std::vector<not_null<HistoryItem*>> VisiblePosts(
+		std::vector<not_null<HistoryItem*>> page) {
+	std::erase_if(page, [](auto item) {
+		return AyuLock::Closed(item->history()->peer);
+	});
+	return page;
+}
+
+[[nodiscard]] int VisiblePostsCount(
+		int total,
+		const std::vector<std::vector<not_null<HistoryItem*>>> &pages) {
+	for (const auto &page : pages) {
+		total -= int(ranges::count_if(page, [](auto item) {
+			return AyuLock::Closed(item->history()->peer);
+		}));
+	}
+	return std::max(total, 0);
+}
+
 } // namespace
 
 PostsSearch::PostsSearch(not_null<Main::Session*> session)
@@ -33,6 +57,24 @@ PostsSearch::PostsSearch(not_null<Main::Session*> session)
 , _api(&_session->api().instance())
 , _timer([=] { applyQuery(); })
 , _recheckTimer([=] { recheck(); }) {
+	AyuLock::Changes(_session) | rpl::on_next([=] {
+		if (!_query) {
+			return;
+		}
+		const auto i = _entries.find(*_query);
+		if (i == end(_entries) || i->second.pages.empty()) {
+			return;
+		}
+		const auto &entry = i->second;
+		auto state = PostsSearchState{
+			.totalCount = VisiblePostsCount(entry.totalCount, entry.pages)
+		};
+		for (auto index = 0; index != entry.pagesPushed; ++index) {
+			auto page = VisiblePosts(entry.pages[index]);
+			state.page.insert(end(state.page), begin(page), end(page));
+		}
+		_stateUpdates.fire(std::move(state));
+	}, _lifetime);
 	Data::AmPremiumValue(_session) | rpl::on_next([=] {
 		maybePushPremiumUpdate();
 	}, _lifetime);
@@ -85,8 +127,8 @@ void PostsSearch::requestMore() {
 		return;
 	} else if (entry.pagesPushed < entry.pages.size()) {
 		_pagesUpdates.fire(PostsSearchState{
-			.page = entry.pages[entry.pagesPushed++],
-			.totalCount = entry.totalCount,
+			.page = VisiblePosts(entry.pages[entry.pagesPushed++]),
+			.totalCount = VisiblePostsCount(entry.totalCount, entry.pages),
 		});
 	} else {
 		requestSearch(*_query);
@@ -145,8 +187,8 @@ void PostsSearch::pushStateUpdate(const Entry &entry) {
 	} else if (entry.pagesPushed > 0) {
 		if (entry.pagesPushed < entry.pages.size()) {
 			_pagesUpdates.fire(PostsSearchState{
-				.page = entry.pages[entry.pagesPushed++],
-				.totalCount = entry.totalCount,
+				.page = VisiblePosts(entry.pages[entry.pagesPushed++]),
+				.totalCount = VisiblePostsCount(entry.totalCount, entry.pages),
 			});
 		}
 		return;
@@ -160,8 +202,8 @@ void PostsSearch::pushStateUpdate(const Entry &entry) {
 		_stateUpdates.fire(PostsSearchState{
 			.page = (entry.pages.empty()
 				? std::vector<not_null<HistoryItem*>>()
-				: entry.pages.front()),
-			.totalCount = entry.totalCount,
+				: VisiblePosts(entry.pages.front())),
+			.totalCount = VisiblePostsCount(entry.totalCount, entry.pages),
 		});
 	} else if (entry.checkId || entry.searchId) {
 		_stateUpdates.fire(PostsSearchState{

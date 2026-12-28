@@ -679,6 +679,15 @@ void Paint::clearRedoList() {
 	_hasRedo = false;
 }
 
+void Paint::clearPainting() {
+	_scene->cancelDrawing();
+	_scene->cancelTextEditing();
+	while (_scene->hasUndo()) {
+		_scene->performUndo();
+	}
+	updateUndoState();
+}
+
 void Paint::updateUndoState() {
 	_hasUndo = _scene->hasUndo();
 	_hasRedo = _scene->hasRedo();

@@ -465,14 +465,14 @@ public class SearchDownloadsContainer extends FrameLayout implements Notificatio
     private void updateRows(ArrayList<MessageObject> currentLoadingFilesTmp, ArrayList<MessageObject> recentLoadingFilesTmp) {
         currentLoadingFiles.clear();
         for (MessageObject object : currentLoadingFilesTmp) {
-            if (!object.isRoundVideo() && !object.isVoice()) {
+            if (!com.radolyn.ayugram.lock.ChatLocks.hidden(object) && !object.isRoundVideo() && !object.isVoice()) {
                 currentLoadingFiles.add(object);
             }
         }
 
         recentLoadingFiles.clear();
         for (MessageObject object : recentLoadingFilesTmp) {
-            if (!object.isRoundVideo() && !object.isVoice()) {
+            if (!com.radolyn.ayugram.lock.ChatLocks.hidden(object) && !object.isRoundVideo() && !object.isVoice()) {
                 recentLoadingFiles.add(object);
             }
         }

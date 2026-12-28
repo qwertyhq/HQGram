@@ -1982,6 +1982,7 @@ public class ChatAttachAlertDocumentLayout extends ChatAttachAlert.AttachAlertLa
                         int n = messageObjects.size();
                         for (int i = 0; i < n; i++) {
                             MessageObject messageObject = messageObjects.get(i);
+                            if (com.radolyn.ayugram.lock.ChatLocks.hidden(messageObject)) continue;
                             ArrayList<MessageObject> messageObjectsByDate = sectionArrays.get(messageObject.monthKey);
                             if (messageObjectsByDate == null) {
                                 messageObjectsByDate = new ArrayList<>();

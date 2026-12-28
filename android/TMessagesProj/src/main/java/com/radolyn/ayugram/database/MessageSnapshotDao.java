@@ -24,6 +24,10 @@ public interface MessageSnapshotDao {
             "AND (:dialog=0 OR dialogId=:dialog) AND senderId<>0 GROUP BY senderId ORDER BY count DESC, senderId")
     List<Sender> senders(long user, long dialog);
 
+    @Query("SELECT senderId, COUNT(*) AS count FROM message_snapshots WHERE userId=:user " +
+            "AND (:dialog=0 OR dialogId=:dialog) AND dialogId NOT IN (:closed) AND senderId<>0 GROUP BY senderId ORDER BY count DESC, senderId")
+    List<Sender> unlockedSenders(long user, long dialog, List<Long> closed);
+
     @Insert void beginImport(ArchiveImport marker);
     @Query("DELETE FROM archive_import WHERE userId=:user") void finishImport(long user);
     @Query("SELECT EXISTS(SELECT 1 FROM archive_import WHERE userId=:user)") boolean isImportPending(long user);

@@ -279,7 +279,7 @@ public final class FeedReports {
 
     /** On the UI thread, where every logout runs: sends `req` if `owner` is still signed in to `account`; its token, or 0. */
     private static int sendAs(String owner, int account, TLObject req, RequestDelegate done, int flags, int cancelAt) {
-        if (owner == null || !owner.equals(owner(account))) return 0;
+        if (owner == null || !owner.equals(owner(account)) || !com.radolyn.ayugram.ui.NewsTab.enabled(account)) return 0;
         int[] token = {0};
         token[0] = ConnectionsManager.getInstance(account).sendRequestSync(req, (response, error) -> {
             AndroidUtilities.runOnUIThread(() -> inFlight.answered(account, token[0]));
@@ -310,6 +310,7 @@ public final class FeedReports {
 
     /** The account started: send what an earlier run left in its user's outbox. */
     public static void resume(int account) {
+        if (!com.radolyn.ayugram.ui.NewsTab.enabled(account)) return;
         String owner = owner(account);
         if (owner != null) queue.postRunnable(() -> outbox(owner).resume());
     }

@@ -27,6 +27,7 @@ public class NotificationCallbackReceiver extends BroadcastReceiver {
         long did = intent.getLongExtra("did", 777000);
         byte[] data = intent.getByteArrayExtra("data");
         int mid = intent.getIntExtra("mid", 0);
+        if (com.radolyn.ayugram.lock.ChatLocks.closed(currentAccount, did)) return;
         SendMessagesHelper.getInstance(currentAccount).sendNotificationCallback(did, mid, data);
     }
 }

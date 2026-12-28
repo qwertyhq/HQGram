@@ -73,6 +73,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/spellchecker_common.h"
 
 // AyuGram includes
+#include "ayu/hq_rotation.h"
 #include "api/api_blocked_peers.h"
 #include "ayu/ayu_settings.h"
 
@@ -235,6 +236,7 @@ Session::Session(
 , _saveSettingsTimer([=] { saveSettings(); }) {
 	Expects(_settings != nullptr);
 
+	AyuRotation::Start(this);
 	_api->requestTermsUpdate();
 	_api->requestFullPeer(_user);
 

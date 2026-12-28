@@ -19,6 +19,17 @@ class WindowsSetupTest(unittest.TestCase):
         self.assertIn('not RestartAllowed or RunningCopy(0)', self.source)
         self.assertIn('FilesAvailable', self.source)
 
+    def test_manual_installation_asks_a_running_copy_to_quit(self):
+        close = self.source[self.source.index('function CloseHQGram'):self.source.index('function BackupInstalledFiles')]
+        self.assertLess(close.index("CustomMessage('CloseRunning')"), close.index('QuitParameters(Commands[Index])'))
+        self.assertIn('FilesAvailable', close)
+        self.assertNotIn('taskkill', self.source.lower())
+        prepare = self.source[self.source.index('function PrepareToInstall'):]
+        self.assertLess(prepare.index('if not AutomaticUpdate then begin'), prepare.index('CloseHQGram'))
+        self.assertLess(prepare.index('CloseHQGram'), prepare.index('RegisteredUpdateDirectory'))
+        for name in ('CloseRunning', 'CloseFailed'):
+            self.assertEqual(len(re.findall(rf'^(?:english|ru)\.{name}=', self.source, re.MULTILINE)), 2)
+
     def test_updates_are_bound_to_registered_directory(self):
         self.assertIn("'InstallLocation'", self.source)
         self.assertIn("'UninstallString'", self.source)

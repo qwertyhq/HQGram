@@ -1,0 +1,14 @@
+<resources>
+    <string name="HqTyping">Keep typing</string>
+    <string name="HqTypeText">Typing…</string>
+    <string name="HqTypeVoice">Recording voice…</string>
+    <string name="HqTypeRound">Recording video message…</string>
+    <string name="HqTypeSticker">Choosing a sticker…</string>
+    <string name="HqTypeOff">Off</string>
+    <string name="HqTypeForever">Until turned off</string>
+    <string name="HqTypeHint">Others will see this activity even in ghost mode while the app is running.</string>
+    <string name="HqTypeLimit">Stop activity in one of the three active chats first.</string>
+    <string name="HqTypeUnavailable">Unavailable in this chat.</string>
+    <string name="HqTypeEmpty">No active chats.</string>
+    <string name="HqTypeAll">Stop all</string>
+</resources>

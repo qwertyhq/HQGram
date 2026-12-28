@@ -266,6 +266,7 @@ public class ApplicationLoader extends Application {
                 MessagesController.getInstance(a).putUser(user, true);
                 SendMessagesHelper.getInstance(a).checkUnsentMessages();
                 FeedReports.resume(a);
+                com.radolyn.ayugram.rotation.Rotation.resume(a,user.id);
                 if (com.radolyn.ayugram.filters.HiddenPeers.blocked(a)) MessagesController.getInstance(a).getBlockedPeers(true);
                 com.radolyn.ayugram.messages.ArchiveTransfer.recover(a);
                 com.radolyn.ayugram.messages.AyuMessagesController.checkArchiveLimit(user.id); // AyuGram

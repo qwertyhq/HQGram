@@ -46,6 +46,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_menu_icons.h"
 #include "styles/style_widgets.h"
 
+// AyuGram includes
+#include "ayu/hq_news.h"
+
+
 namespace Dialogs {
 namespace {
 
@@ -490,6 +494,20 @@ NewsSection::NewsSection(
 	Info::Profile::TabsStrip::WidthMode::Equal)
 , _searchTimer([=] { sendSearch(); }) {
 	setAttribute(Qt::WA_OpaquePaintEvent);
+	Ayu::NewsShownValue(
+	) | rpl::filter([](bool shown) {
+		return !shown;
+	}) | rpl::on_next([=] {
+		crl::on_main(this, [=] {
+			if (Ayu::NewsShown()) {
+				return;
+			} else if (controller->windowId().type == Window::SeparateType::News) {
+				Core::App().closeWindow(&controller->window());
+			} else {
+				controller->closeNews();
+			}
+		});
+	}, lifetime());
 
 	_stripBand->paintOn([=](QPainter &p) {
 		const auto &margin = st::infoProfileTabsStrip.margin;

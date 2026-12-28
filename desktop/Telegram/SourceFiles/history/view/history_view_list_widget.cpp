@@ -111,6 +111,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtWidgets/QApplication>
 
 // AyuGram includes
+#include "ayu/hq_lock.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/features/filters/filters_cache_controller.h"
 #include "ayu/utils/telegram_helpers.h"
@@ -849,6 +850,10 @@ ListWidget::ListWidget(
 		}, lifetime());
 	}
 
+	AyuLock::Changes(_session) | rpl::on_next([=] {
+		clearSelected();
+		refreshRows(_slice);
+	}, lifetime());
 	setupHighlightedMenuShortcut();
 }
 
@@ -1015,6 +1020,9 @@ void ListWidget::refreshRows(const Data::MessagesSlice &old) {
 	auto nearestIndex = -1;
 	const auto pushItem = [&](const FullMsgId &fullId) {
 		if (const auto item = session().data().message(fullId)) {
+			if (AyuLock::Closed(item->history()->peer)) {
+				return;
+			}
 			if (_slice.nearestToAround == fullId) {
 				nearestIndex = int(_items.size());
 			}

@@ -1,0 +1,6 @@
+<resources>
+    <string name="HqNewsTab">Вкладка «Новости»</string>
+    <string name="HqHideNews">Скрыть «Новости»</string>
+    <string name="HqNewsOff">Вкладка «Новости» скрыта</string>
+    <string name="HqNewsOn">Вкладка «Новости» включена</string>
+</resources>

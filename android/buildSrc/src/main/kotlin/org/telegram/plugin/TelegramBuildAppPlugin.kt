@@ -51,7 +51,7 @@ class TelegramBuildAppPlugin : Plugin<Project> {
                 ?: error("defaultConfig.versionCode is not set in ${project.path}")
             (variant as ApplicationVariant).outputs.forEach { output ->
                 val hqgram = project.path == ":TMessagesProj_App" && variant.name == "afatRelease"
-                val hqVersion = project.providers.gradleProperty("hqVersionCode").orNull?.toInt() ?: 74603
+                val hqVersion = project.providers.gradleProperty("hqVersionCode").orNull?.toInt() ?: 74700
                 output.versionCode.set(if (hqgram) hqVersion else baseVersionCode * 10 + abiVersionCode)
                 if (telegramApp.apkName.isPresent) {
                     output.outputFileName.set(telegramApp.apkName)

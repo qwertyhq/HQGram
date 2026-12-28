@@ -16,6 +16,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item.h"
 #include "main/main_session.h"
 
+// AyuGram includes
+#include "ayu/hq_lock.h"
+
+
 namespace Api {
 namespace {
 
@@ -72,7 +76,10 @@ std::optional<HistoryItem*> SingleMessageSearch::lookup(
 	}
 	const auto i = _cache.find(key);
 	if (i != end(_cache)) {
-		return _session->data().message(i->second);
+		const auto item = _session->data().message(i->second);
+		return (item && !AyuLock::Closed(_session->data().peer(item->fullId().peer)))
+			? item
+			: nullptr;
 	}
 	if (!(_requestKey == key)) {
 		_session->api().request(base::take(_requestId)).cancel();
@@ -86,6 +93,9 @@ std::optional<HistoryItem*> SingleMessageSearch::performLookupByChannel(
 		Fn<void()> ready) {
 	Expects(!_requestKey.empty());
 
+	if (AyuLock::Closed(channel)) {
+		return nullptr;
+	}
 	const auto postId = _requestKey.postId;
 	if (const auto item = _session->data().message(channel->id, postId)) {
 		_cache.emplace(_requestKey, item->fullId());

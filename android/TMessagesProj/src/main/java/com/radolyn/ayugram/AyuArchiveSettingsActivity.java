@@ -163,7 +163,9 @@ public final class AyuArchiveSettingsActivity extends AyuSettingsPage {
                 ok -> AndroidUtilities.runOnUIThread(() -> {
                     status.dismiss();
                     if (sameAccount(currentAccount, user)) {
-                        toast(ok ? R.string.HqBackupDone : R.string.HqBackupError);
+                        if (ok && transfer.skippedChats() > 0) android.widget.Toast.makeText(getContext(),
+                                org.telegram.messenger.LocaleController.formatString(R.string.HqLockSkipped, transfer.skippedChats()), android.widget.Toast.LENGTH_LONG).show();
+                        else toast(ok ? R.string.HqBackupDone : R.string.HqBackupError);
                         refreshSize();
                     }
                 }));

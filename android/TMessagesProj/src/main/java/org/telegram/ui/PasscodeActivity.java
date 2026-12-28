@@ -310,9 +310,10 @@ public class PasscodeActivity extends BaseFragment implements NotificationCenter
                     if (position == disablePasscodeRow) {
                         AlertDialog alertDialog = new AlertDialog.Builder(getParentActivity())
                                 .setTitle(LocaleController.getString(R.string.DisablePasscode))
-                                .setMessage(LocaleController.getString(R.string.DisablePasscodeConfirmMessage))
+                                .setMessage(LocaleController.getString(com.radolyn.ayugram.lock.ChatLocks.any() ? R.string.HqRemoveLocks : R.string.DisablePasscodeConfirmMessage))
                                 .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
                                 .setPositiveButton(LocaleController.getString(R.string.DisablePasscodeTurnOff), (dialog, which) -> {
+                                    com.radolyn.ayugram.lock.ChatLocks.disablePasscode();
                                     SharedConfig.passcodeHash = "";
                                     SharedConfig.appLocked = false;
                                     SharedConfig.saveConfig();
@@ -1034,6 +1035,7 @@ public class PasscodeActivity extends BaseFragment implements NotificationCenter
             }
             keyboardView.setEditText(null);
 
+            com.radolyn.ayugram.lock.ChatLocks.passcodeChanged();
             animateSuccessAnimation(() -> {
                 getMediaDataController().buildShortcuts();
                 if (isFirst) {

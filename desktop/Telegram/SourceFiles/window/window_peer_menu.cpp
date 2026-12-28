@@ -1908,6 +1908,7 @@ void Filler::fillCommunityChatsListActions() {
 }
 
 void Filler::fillChatsListActions() {
+	AyuUi::AddAyuGramActions(_peer, _thread, _controller, _addAction);
 	const auto channel = _peer ? _peer->asChannel() : nullptr;
 	if (channel && channel->isCommunity()) {
 		fillCommunityChatsListActions();
@@ -1960,6 +1961,7 @@ void Filler::addVideoChat() {
 }
 
 void Filler::fillContextMenuActions(Fn<void()> selectChat) {
+	AyuUi::AddAyuGramActions(_peer, _thread, _controller, _addAction);
 	const auto history = _request.key.history();
 	const auto channel = history ? history->peer->asChannel() : nullptr;
 	if (channel && !channel->amIn() && !history->inChatList()) {
@@ -2042,6 +2044,7 @@ void Filler::fillHistoryActions() {
 }
 
 void Filler::fillProfileActions() {
+	AyuUi::AddAyuGramActions(_peer, _thread, _controller, _addAction);
 	addTTLSubmenu(true);
 	addSupportInfo();
 	addNewContact();

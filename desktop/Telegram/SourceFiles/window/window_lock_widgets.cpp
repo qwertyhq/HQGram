@@ -50,9 +50,11 @@ PasscodeAttempt TryPasscode(
 		OPENSSL_cleanse(utf8.data(), utf8.size());
 	});
 	auto counted = [done = std::move(done)](bool correct) {
-		if (!correct && Core::App().passcodeLocked()) {
+		if (!correct) {
 			cSetPasscodeBadTries(cPasscodeBadTries() + 1);
 			cSetPasscodeLastTry(crl::now());
+		} else {
+			cSetPasscodeBadTries(0);
 		}
 		done(correct);
 	};

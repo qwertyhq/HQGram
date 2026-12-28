@@ -101,6 +101,7 @@ public final class AyuGhost {
         }
         Long owner = requestOwners.remove(request);
         boolean stale = owner != null && owner != UserConfig.getInstance(account).getClientUserId();
+        if (!stale && com.radolyn.ayugram.typing.Typing.explicit(account, request)) return false;
         synchronized (explicitReads) {
             Integer allowedAccount = explicitReads.remove(request);
             if (!stale && allowedAccount != null && allowedAccount == account) {

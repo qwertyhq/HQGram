@@ -71,6 +71,7 @@ public:
 		not_null<History*> history,
 		SendProgressType type);
 	void cancelTyping(not_null<History*> history);
+	void updatePersistent(not_null<History*> history, SendProgressType type);
 
 private:
 	struct Key {
@@ -89,7 +90,7 @@ private:
 
 	bool updated(const Key &key, bool doing);
 
-	void send(const Key &key, int progress);
+	void send(const Key &key, int progress, bool persistent = false);
 	void done(mtpRequestId requestId);
 
 	[[nodiscard]] bool skipRequest(const Key &key) const;
@@ -97,6 +98,7 @@ private:
 	const not_null<Main::Session*> _session;
 	base::flat_map<Key, mtpRequestId> _requests;
 	base::flat_map<Key, crl::time> _updated;
+	base::flat_map<not_null<History*>, crl::time> _lastActionSent;
 	base::Timer _stopTypingTimer;
 	History *_stopTypingHistory = nullptr;
 

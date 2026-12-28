@@ -55,7 +55,10 @@ final class ArchiveSenders extends RecyclerListView.SelectionAdapter {
         picker.show();
         Utilities.globalQueue.postRunnable(() -> {
             try {
-                List<Sender> senders = AyuDatabase.getInstance().messages().senders(owner, dialog);
+                ArrayList<Long> closed = new ArrayList<>(com.radolyn.ayugram.lock.ChatLocks.ids(slot));
+                closed.removeIf(id -> !com.radolyn.ayugram.lock.ChatLocks.closed(slot,id));
+                List<Sender> senders = com.radolyn.ayugram.lock.ChatLocks.unavailable(slot) ? java.util.Collections.emptyList() : closed.isEmpty() ? AyuDatabase.getInstance().messages().senders(owner,dialog)
+                    : AyuDatabase.getInstance().messages().unlockedSenders(owner,dialog,closed);
                 MessagesController mc = MessagesController.getInstance(slot);
                 MessagesStorage storage = MessagesStorage.getInstance(slot);
                 ArrayList<Long> users = new ArrayList<>(), chats = new ArrayList<>();

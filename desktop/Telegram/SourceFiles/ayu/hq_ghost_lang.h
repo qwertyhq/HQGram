@@ -10,6 +10,9 @@ enum class Phrase {
 	Enabled,
 	Disabled,
 	Separate,
+	StatusOn,
+	StatusOff,
+	StatusPartial,
 	Read,
 	Typing,
 	Stories,
@@ -34,6 +37,12 @@ enum class Phrase {
 		return ru ? u"Выключен здесь"_q : u"Disabled here"_q;
 	case Phrase::Separate:
 		return ru ? u"Настроено отдельно"_q : u"Configured separately"_q;
+	case Phrase::StatusOn:
+		return ru ? u"Включён"_q : u"On"_q;
+	case Phrase::StatusOff:
+		return ru ? u"Выключен"_q : u"Off"_q;
+	case Phrase::StatusPartial:
+		return ru ? u"Частично"_q : u"Partly"_q;
 	case Phrase::Read:
 		return ru ? u"Скрывать прочтение и прослушивание"_q : u"Hide read and played receipts"_q;
 	case Phrase::Typing:

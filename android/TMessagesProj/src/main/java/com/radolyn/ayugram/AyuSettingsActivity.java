@@ -3,6 +3,12 @@ package com.radolyn.ayugram;
 import static org.telegram.messenger.LocaleController.getString;
 
 import android.view.View;
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import androidx.recyclerview.widget.RecyclerView;
+import org.telegram.ui.ActionBar.Theme;
+import com.radolyn.ayugram.updates.UpdateState;
 
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
@@ -22,20 +28,38 @@ public final class AyuSettingsActivity extends AyuSettingsPage implements Notifi
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         items.add(UItem.asButton(1, R.drawable.ayu_ghost, getString(R.string.AyuGhost)));
+        items.add(UItem.asButton(7, R.drawable.msg_secret, getString(R.string.HqLocks)));
+        items.add(UItem.asButton(8, R.drawable.msg_edit, getString(R.string.HqTyping)));
+        items.add(UItem.asButton(9, R.drawable.msg_calendar2, getString(R.string.HqRotation)));
         items.add(UItem.asButton(2, R.drawable.msg_archive, getString(R.string.AyuArchiveSection)));
         items.add(UItem.asButton(3, R.drawable.msg_search, getString(R.string.AyuFilters)));
         items.add(UItem.asButton(4, R.drawable.msg_theme, getString(R.string.AyuAppearanceSection)));
         items.add(UItem.asCheck(5, getString(R.string.HqAutoUpdate)).setChecked(HqUpdates.enabled()));
-        items.add(UItem.asButton(6, R.drawable.msg_download, getString(R.string.HqCheckUpdate), updateState()));
+        items.add(UItem.asButton(6, R.drawable.msg_download, HqUpdates.state == UpdateState.NONE
+                ? getString(R.string.HqCheckUpdate) : HqUpdates.label(), HqUpdates.state == UpdateState.NONE ? HqUpdates.label() : null));
         items.add(UItem.asShadow(org.telegram.messenger.AndroidUtilities.premiumText(
                 getString(R.string.AyuCredits), () -> org.telegram.messenger.browser.Browser.openUrl(
                         getContext(), "https://github.com/exteraSquad/exteraGram"))));
     }
 
-    private static CharSequence updateState() {
-        if (HqUpdates.checking) return getString(R.string.HqChecking);
-        if (HqUpdates.verifying) return getString(R.string.HqVerifying);
-        return HqUpdates.downloading ? HqUpdates.percent + "%" : null;
+    @Override public View createView(Context context) {
+        View root = super.createView(context);
+        listView.addItemDecoration(new RecyclerView.ItemDecoration() {
+            private final Paint paint = new Paint();
+            @Override public void onDrawOver(Canvas canvas, RecyclerView parent, RecyclerView.State state) {
+                if (!HqUpdates.state.busy()) return;
+                for (int i = 0; i < parent.getChildCount(); i++) {
+                    View row = parent.getChildAt(i);
+                    UItem item = listView.adapter.getItem(parent.getChildAdapterPosition(row));
+                    if (item == null || item.id != 6) continue;
+                    paint.setColor(getThemedColor(Theme.key_featuredStickers_addButton));
+                    float progress = HqUpdates.state == UpdateState.VERIFYING ? 1f : HqUpdates.percent / 100f;
+                    canvas.drawRect(row.getX(),row.getY()+row.getHeight()-org.telegram.messenger.AndroidUtilities.dp(2),
+                        row.getX()+row.getWidth()*progress,row.getY()+row.getHeight(),paint);
+                }
+            }
+        });
+        return root;
     }
 
     @Override
@@ -52,13 +76,19 @@ public final class AyuSettingsActivity extends AyuSettingsPage implements Notifi
 
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
-        if (id == NotificationCenter.appUpdateAvailable && listView != null && listView.adapter != null) listView.adapter.update(false);
+        if (id == NotificationCenter.appUpdateAvailable && listView != null && listView.adapter != null) {
+            listView.adapter.update(false);
+            listView.invalidate();
+        }
     }
 
     @Override
     protected void onClick(UItem item, View view, int position, float x, float y) {
         AyuSettingsPage page = null;
-        if (item.id == 1) page = new AyuGhostSettingsActivity();
+        if (item.id == 8) { com.radolyn.ayugram.typing.Typing.list(this); return; }
+        if (item.id == 7) { com.radolyn.ayugram.lock.LockedChats.show(this); return; }
+        if (item.id == 9) page = new com.radolyn.ayugram.rotation.RotationSettings();
+        else if (item.id == 1) page = new AyuGhostSettingsActivity();
         else if (item.id == 2) page = new AyuArchiveSettingsActivity();
         else if (item.id == 3) page = new com.radolyn.ayugram.filters.AyuFilterSettingsActivity(currentAccount);
         else if (item.id == 4) page = new AyuAppearanceSettingsActivity();
@@ -66,7 +96,8 @@ public final class AyuSettingsActivity extends AyuSettingsPage implements Notifi
             HqUpdates.toggle();
             listView.adapter.update(true);
         } else if (item.id == 6) {
-            org.telegram.ui.LaunchActivity.instance.checkAppUpdate(true, null);
+            if (HqUpdates.update != null) HqUpdates.show();
+            else org.telegram.ui.LaunchActivity.instance.checkAppUpdate(true, null);
         }
         if (page != null) { page.setCurrentAccount(currentAccount); presentFragment(page); }
     }

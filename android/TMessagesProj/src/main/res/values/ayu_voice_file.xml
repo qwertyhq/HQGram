@@ -1,0 +1,8 @@
+<resources>
+    <string name="HqAsVoice">Send as voice message</string>
+    <string name="HqVoiceConvert">Preparing voice message…</string>
+    <string name="HqVoiceFail">Could not convert this audio. Download it first or choose another file.</string>
+    <string name="HqVoiceHour">Choose audio up to one hour long.</string>
+    <string name="HqVoiceListen">Listen</string>
+    <string name="HqVoiceOriginal">Send original</string>
+</resources>

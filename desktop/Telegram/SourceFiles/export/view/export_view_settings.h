@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "export/export_settings.h"
 #include "ui/rp_widget.h"
 #include "base/object_ptr.h"
+#include "data/data_peer_id.h"
 
 namespace Ui {
 class VerticalLayout;
@@ -24,6 +25,10 @@ class Session;
 
 namespace Export {
 namespace View {
+
+[[nodiscard]] PeerId ReadPeerId(
+	not_null<Main::Session*> session,
+	const MTPInputPeer &data);
 
 constexpr auto kSizeValueCount = 100;
 int64 SizeLimitByIndex(int index);
