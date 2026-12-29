@@ -23,7 +23,7 @@ bash desktop/Telegram/build/hqgram_linux.sh --jobs 6
 
 Use [your own `api_id` and `api_hash`](https://core.telegram.org/api/obtaining_api_id). The Rust packages are downloaded first, without your keys. The build itself has no network, sees the sources read-only and its container is removed afterwards. Each job needs up to 2 GB of memory, lower `--jobs` if there is less.
 
-The archive and its checksum appear in `desktop/out/hqgram-linux`. The program contains your `api_id` and `api_hash`, like any other Telegram client.
+The archive, its checksum and the `.deb` package appear in `desktop/out/hqgram-linux`. The program contains your `api_id` and `api_hash`, like any other Telegram client.
 
 ## Run
 
@@ -34,10 +34,25 @@ tar -xf HQGram-*-linux-x64.tar.xz
 
 Keep the program in a folder you can write to, otherwise it cannot update itself. Data is stored in `~/.local/share/HQGram`. HQGram opens `tg://` links only after you allow it in the settings.
 
+## Package for Debian, Ubuntu and Linux Mint
+
+```sh
+sudo apt install ./HQGram-*-linux-amd64.deb
+```
+
+The package holds the same program as the archive. It installs to `/usr/lib/hqgram`, adds the `hqgram` command and the menu entry, and runs no scripts. A package cannot update itself: HQGram tells about a new version and opens the download page. To make a package from a finished archive:
+
+```sh
+python3 desktop/Telegram/build/hqgram_deb.py HQGram-7.5.4-7540400-linux-x64.tar.xz --output .
+```
+
+Outside of these systems the archive needs GTK 3 to be installed.
+
 ## Checks
 
 ```sh
 python3 desktop/Telegram/build/test_hqgram_linux.py
+python3 desktop/Telegram/build/test_hqgram_deb.py
 python3 desktop/Telegram/SourceFiles/test/test_hq_linux_desktop.py
 python3 desktop/Telegram/SourceFiles/test/test_hq_update_linux.py
 ```

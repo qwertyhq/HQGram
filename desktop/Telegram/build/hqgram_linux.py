@@ -1,4 +1,4 @@
-"""Build HQGram in the prepared official Linux image and create its portable archive."""
+"""Build HQGram in the prepared official Linux image, create its portable archive and .deb package."""
 
 import argparse
 import hashlib
@@ -12,6 +12,7 @@ import tempfile
 
 sys.dont_write_bytecode = True
 
+from hqgram_deb import make_deb
 from hqgram_paths import has_paths, scrub
 from hqgram_release import check_linux_archive, check_linux_binary, release_version
 
@@ -187,12 +188,14 @@ def main():
                 name = f'HQGram-{version}-{build}-linux-x64.tar.xz'
                 archive = stage / name
                 check_linux_archive(archive)
-                for path in (archive, stage / (name + '.sha256')):
+                package = make_deb(archive, stage, version, build)
+                results = (archive, stage / (name + '.sha256'), package)
+                for path in results:
                     if (output / path.name).exists():
-                        raise FileExistsError('Linux archive or checksum already exists.')
-                archive.rename(output / name)
-                (stage / (name + '.sha256')).rename(output / (name + '.sha256'))
-            print('Linux archive written to', output / name)
+                        raise FileExistsError(f'{path.name} already exists.')
+                for path in results:
+                    path.rename(output / path.name)
+            print('Linux archive and package written to', output)
     except (OSError, ValueError, RuntimeError) as error:
         parser.exit(1, 'hqgram_linux.py: ' + redact(str(error).encode(), values if 'values' in locals() else {}).decode() + '\n')
     return 0
