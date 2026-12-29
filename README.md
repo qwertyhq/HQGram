@@ -247,6 +247,10 @@ git submodule update --init --recursive android   # или desktop
 
 Программы собираются и на серверах GitHub, журналы открыты: [Actions → Build](../../actions). Там получаются пробные неподписанные файлы, готовые лежат в [выпусках](../../releases/latest).
 
+## Ответственность
+
+HQGram бесплатный и предоставляется «как есть», без гарантий (GPL-3.0, пункты 15 и 16). Вы пользуетесь им на свой риск. Автор не получает ваши данные. Подключать ли внешние сервисы, например ИИ-помощника, и что им отправлять, решаете вы. Подробнее: [что HQGram делает с вашими данными](PRIVACY.md).
+
 ## Авторы и лицензия
 
 HQGram не связан с Telegram и командой AyuGram. Код распространяется по GPL, см. [LICENSE](LICENSE) и [NOTICE](android/NOTICE). Проект основан на работе других людей, спасибо им:
@@ -276,3 +280,5 @@ HQGram не связан с Telegram и командой AyuGram. Код рас�
 - a resizable split view on foldables, Monet themes and a Calls tab.
 
 Download it from the [latest release](../../releases/latest). It installs next to the official app. The Android source is in [`android`](android) ([build steps](android/HQGRAM.md)), the desktop source is in [`desktop`](desktop) ([Windows](desktop/docs/hqgram-windows.md) and [Linux](desktop/docs/hqgram-linux.md) builds).
+
+HQGram is free and provided "as is", without warranty (GPL-3.0, sections 15 and 16). You use it at your own risk. The author does not receive your data. Whether to connect external services, such as the AI assistant, and what to send them is up to you.
