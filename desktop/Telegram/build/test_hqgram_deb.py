@@ -6,6 +6,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import hqgram_deb as deb
@@ -57,6 +58,7 @@ class DebTest(unittest.TestCase):
         self.assertTrue(fields['Depends'].startswith('libc6 (>= 2.28), '))
         self.assertIn('libgtk-3-0t64 | libgtk-3-0', fields['Depends'])
         self.assertNotIn(',,', fields['Depends'].replace(' ', '') + fields['Recommends'].replace(' ', ''))
+        self.assertIn('pkexec | policykit-1', fields['Recommends'])
         self.assertTrue(text.endswith('\n'))
 
     def test_files_belong_to_root_and_nobody_can_change_them(self):
@@ -88,6 +90,19 @@ class DebTest(unittest.TestCase):
         self.assertEqual(entry['Desktop Action quit']['Exec'], '/usr/bin/hqgram -quit')
         service = self.read('usr/share/dbus-1/services/com.hqgram.desktop.service').decode()
         self.assertIn('Exec=/usr/bin/hqgram\n', service)
+
+    def test_update_policy(self):
+        policy = ET.fromstring(self.read('usr/share/polkit-1/actions/com.hqgram.desktop.update.policy'))
+        self.assertEqual(policy.findtext('icon_name'), deb.APP_ID)
+        action, = policy.findall('action')
+        self.assertEqual(action.get('id'), 'com.hqgram.desktop.update')
+        self.assertEqual({item.get('key'): item.text for item in action.findall('annotate')}, {
+            'org.freedesktop.policykit.exec.path': '/' + deb.PROGRAM,
+            'org.freedesktop.policykit.exec.argv1': '-hqgram-install-package'})
+        self.assertEqual({item.tag: item.text for item in action.find('defaults')},
+                         dict(allow_any='no', allow_inactive='no', allow_active='auth_admin'))
+        self.assertEqual({item.get('{http://www.w3.org/XML/1998/namespace}lang')
+                          for item in action.findall('message')}, {None, 'ru'})
 
     def test_checksums(self):
         listed = dict(reversed(line.split('  ')) for line in

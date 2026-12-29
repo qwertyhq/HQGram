@@ -1,3 +1,4 @@
+// Изменено для HQGram.
 package org.telegram.messenger;
 
 import static org.telegram.messenger.LocaleController.getString;
@@ -91,10 +92,17 @@ public class TranslateController extends BaseController {
     }
 
     public boolean isFeatureAvailable() {
+        if (com.radolyn.ayugram.translator.ChatTranslation.selected(currentAccount)) return true;
         return isChatTranslateEnabled() && UserConfig.getInstance(currentAccount).isPremium();
     }
 
     public boolean isFeatureAvailable(long dialogId) {
+        if (com.radolyn.ayugram.translator.ChatTranslation.selected(currentAccount))
+            return com.radolyn.ayugram.ai.TranslationBridge.available(currentAccount, dialogId);
+        return isTelegramFeatureAvailable(dialogId);
+    }
+
+    private boolean isTelegramFeatureAvailable(long dialogId) {
         if (!isChatTranslateEnabled()) {
             return false;
         }
@@ -225,7 +233,16 @@ public class TranslateController extends BaseController {
     }
 
     public boolean isTranslatingDialog(long dialogId) {
-        return isFeatureAvailable(dialogId) && translatingDialogs.get(dialogId, isChatAutoTranslated(dialogId));
+        return isFeatureAvailable(dialogId)
+            && (!com.radolyn.ayugram.translator.ChatTranslation.selected(currentAccount)
+                || com.radolyn.ayugram.translator.ChatTranslation.consented(currentAccount, dialogId))
+            && translatingDialogs.get(dialogId, isChatAutoTranslated(dialogId));
+    }
+
+    // Изменено для HQGram. Telegram's own summary follows Telegram's rules, whichever service translates the chat.
+    private boolean isTranslatingSummary(long dialogId) {
+        return isTranslatingDialog(dialogId)
+            && (!com.radolyn.ayugram.translator.ChatTranslation.selected(currentAccount) || isTelegramFeatureAvailable(dialogId));
     }
 
     public void toggleTranslatingDialog(long dialogId) {
@@ -233,6 +250,8 @@ public class TranslateController extends BaseController {
     }
 
     public boolean toggleTranslatingDialog(long dialogId, boolean value) {
+        if (value && com.radolyn.ayugram.translator.ChatTranslation.beforeEnable(currentAccount, dialogId,
+                () -> toggleTranslatingDialog(dialogId, true))) return false;
         boolean currentValue = isTranslatingDialog(dialogId), notified = false;
         if (value && !currentValue) {
             translatingDialogs.put(dialogId, true);
@@ -670,8 +689,7 @@ public class TranslateController extends BaseController {
         }
 
         final long dialogId = messageObject.getDialogId();
-
-        if (onScreen && messageObject.messageOwner.summarizedOpen && messageObject.messageOwner.summaryText == null && !isTranslatingDialog(messageObject.getDialogId())) {
+        if (onScreen && messageObject.messageOwner.summarizedOpen && messageObject.messageOwner.summaryText == null && !isTranslatingSummary(messageObject.getDialogId())) {
             final MessageObject finalMessageObject = messageObject;
             pushToSummarize(finalMessageObject, null, (text) -> {
                 finalMessageObject.messageOwner.summaryText = text;
@@ -682,6 +700,15 @@ public class TranslateController extends BaseController {
                 getMessagesStorage().updateMessageCustomParams(dialogId, finalMessageObject.messageOwner);
                 NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.messageTranslated, finalMessageObject, true);
             });
+        }
+
+        // Изменено для HQGram. The summary is asked from Telegram by message id, so it does not need our permission.
+        if (com.radolyn.ayugram.translator.ChatTranslation.selected(currentAccount)) {
+            if (onScreen && messageObject.messageOwner.summarizedOpen && isTranslatingSummary(dialogId)
+                    && isTranslatable(messageObject) && !isTranslateDialogHidden(dialogId)) {
+                translateSummary(messageObject, getDialogTranslateTo(dialogId));
+            }
+            if (!com.radolyn.ayugram.ai.TranslationBridge.allowed(currentAccount, dialogId, messageObject.messageOwner)) return;
         }
 
         if (!isFeatureAvailable(dialogId)) {
@@ -706,6 +733,49 @@ public class TranslateController extends BaseController {
         }
 
         final String language = getDialogTranslateTo(dialogId);
+        // Изменено для HQGram. This branch never falls through to Telegram's paid translation.
+        if (com.radolyn.ayugram.translator.ChatTranslation.selected(currentAccount)) {
+            final boolean transcription = messageObject.messageOwner.voiceTranscriptionOpen && messageObject.messageOwner.voiceTranscriptionFinal && messageObject.messageOwner.voiceTranscription != null;
+            if (onScreen && isTranslatingDialog(dialogId) && !messageObject.messageOwner.summarizedOpen && (
+                    !language.equals(messageObject.messageOwner.translatedToLanguage)
+                    || (transcription ? messageObject.messageOwner.translatedVoiceTranscription : messageObject.messageOwner.translatedText) == null
+                        && messageObject.messageOwner.translatedPoll == null && messageObject.messageOwner.translatedRichMessage == null)) {
+                final MessageObject local = messageObject;
+                // The preview of a reply to this message may have been translated already.
+                final MessageObject preview = keepReply || transcription ? null : findReplyMessageObject(dialogId, local.getId());
+                if (preview != null && preview != local && language.equals(preview.messageOwner.translatedToLanguage)
+                        && preview.messageOwner.edit_date == local.messageOwner.edit_date && TextUtils.equals(preview.messageOwner.message, local.messageOwner.message)
+                        && (preview.messageOwner.translatedText != null || preview.messageOwner.translatedPoll != null || preview.messageOwner.translatedRichMessage != null)) {
+                    if (!language.equals(local.messageOwner.translatedToLanguage)) local.messageOwner.translatedVoiceTranscription = null;
+                    local.messageOwner.translatedToLanguage = language;
+                    local.messageOwner.translatedText = preview.messageOwner.translatedText;
+                    local.messageOwner.translatedPoll = preview.messageOwner.translatedPoll;
+                    local.messageOwner.translatedRichMessage = preview.messageOwner.translatedRichMessage;
+                    getMessagesStorage().updateMessageCustomParams(dialogId, local.messageOwner);
+                    NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.messageTranslated, local);
+                    if (local.updateTranslation()) NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.updateInterfaces, 0);
+                    return;
+                }
+                com.radolyn.ayugram.translator.ChatTranslation.enqueue(currentAccount, local, language, text -> {
+                    if (text == null) return;
+                    // The caption and the transcription of one message share the language.
+                    if (!language.equals(local.messageOwner.translatedToLanguage)) {
+                        local.messageOwner.translatedText = null;
+                        local.messageOwner.translatedVoiceTranscription = null;
+                    }
+                    local.messageOwner.translatedToLanguage = language;
+                    if (text.transcription) local.messageOwner.translatedVoiceTranscription = text.text;
+                    else local.messageOwner.translatedText = text.text;
+                    local.messageOwner.translatedPoll = text.poll;
+                    local.messageOwner.translatedRichMessage = text.rich;
+                    if (keepReply) keepReplyMessage(local);
+                    getMessagesStorage().updateMessageCustomParams(dialogId, local.messageOwner);
+                    NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.messageTranslated, local);
+                    if (local.updateTranslation()) NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.updateInterfaces, 0);
+                });
+            }
+            return;
+        }
         MessageObject potentialReplyMessageObject;
         if (!keepReply && messageObject.type != MessageObject.TYPE_ARTICLE && (
                 (messageObject.messageOwner.voiceTranscriptionOpen && messageObject.messageOwner.voiceTranscriptionFinal ? messageObject.messageOwner.translatedVoiceTranscription : messageObject.messageOwner.translatedText) == null && messageObject.messageOwner.translatedPoll == null ||
@@ -758,18 +828,7 @@ public class TranslateController extends BaseController {
                     });
                 }
             } else if (finalMessageObject.messageOwner.summarizedOpen) {
-                if (finalMessageObject.messageOwner.translatedSummaryText == null || !language.equals(finalMessageObject.messageOwner.translatedSummaryLanguage)) {
-                    pushToSummarize(finalMessageObject, language, text -> {
-                        finalMessageObject.messageOwner.translatedSummaryLanguage = text != null ? language : null;
-                        finalMessageObject.messageOwner.translatedSummaryText = text;
-                        if (text == null) {
-                            finalMessageObject.messageOwner.summarizedOpen = false;
-                        }
-
-                        getMessagesStorage().updateMessageCustomParams(dialogId, finalMessageObject.messageOwner);
-                        NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.messageTranslated, finalMessageObject, true);
-                    });
-                }
+                translateSummary(finalMessageObject, language);
             } else if (
                 (finalMessageObject.messageOwner.voiceTranscriptionOpen && finalMessageObject.messageOwner.voiceTranscriptionFinal ? finalMessageObject.messageOwner.translatedVoiceTranscription : finalMessageObject.messageOwner.translatedText) == null &&
                 finalMessageObject.messageOwner.translatedPoll == null ||
@@ -862,12 +921,27 @@ public class TranslateController extends BaseController {
         }
     }
 
+    private void translateSummary(MessageObject finalMessageObject, String language) {
+        if (finalMessageObject.messageOwner.translatedSummaryText == null || !language.equals(finalMessageObject.messageOwner.translatedSummaryLanguage)) {
+            pushToSummarize(finalMessageObject, language, text -> {
+                finalMessageObject.messageOwner.translatedSummaryLanguage = text != null ? language : null;
+                finalMessageObject.messageOwner.translatedSummaryText = text;
+                if (text == null) {
+                    finalMessageObject.messageOwner.summarizedOpen = false;
+                }
+
+                getMessagesStorage().updateMessageCustomParams(finalMessageObject.getDialogId(), finalMessageObject.messageOwner);
+                NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.messageTranslated, finalMessageObject, true);
+            });
+        }
+    }
+
     public void invalidateTranslation(MessageObject messageObject) {
         if (messageObject == null || messageObject.messageOwner == null) {
             return;
         }
         final long dialogId = messageObject.getDialogId();
-        if (!isFeatureAvailable(dialogId)) {
+        if (!isFeatureAvailable(dialogId) && !isTelegramFeatureAvailable(dialogId)) {
             return;
         }
         messageObject.messageOwner.translatedToLanguage = null;
@@ -879,6 +953,7 @@ public class TranslateController extends BaseController {
         messageObject.messageOwner.translatedSummaryLanguage = null;
         getMessagesStorage().updateMessageCustomParams(dialogId, messageObject.messageOwner);
         AndroidUtilities.runOnUIThread(() -> {
+            com.radolyn.ayugram.translator.ChatTranslation.edited(currentAccount, messageObject);
             NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.messageTranslated, messageObject, false, isTranslatingDialog(dialogId));
         });
     }
@@ -1695,7 +1770,8 @@ public class TranslateController extends BaseController {
 
     public boolean isTranslating(MessageObject messageObject) {
         if (messageObject != null && messageObject.messageOwner != null && messageObject.messageOwner.summarizedOpen)
-            return loadingSummarizations.contains(Objects.hash(messageObject.getDialogId(), messageObject.getId(), isTranslatingDialog(messageObject.getDialogId()) ? 1 : 0));
+            return loadingSummarizations.contains(Objects.hash(messageObject.getDialogId(), messageObject.getId(), isTranslatingSummary(messageObject.getDialogId()) ? 1 : 0));
+        if (com.radolyn.ayugram.translator.ChatTranslation.loading(currentAccount, messageObject)) return true;
         synchronized (this) {
             return (
                 messageObject != null &&
@@ -1732,6 +1808,7 @@ public class TranslateController extends BaseController {
     }
 
     public void cancelAllTranslations() {
+        com.radolyn.ayugram.translator.ChatTranslation.cancel(currentAccount, 0);
         synchronized (this) {
             for (ArrayList<PendingTranslation> translations : pendingTranslations.values()) {
                 if (translations != null) {
@@ -1789,6 +1866,7 @@ public class TranslateController extends BaseController {
     }
 
     public void cancelTranslations(long dialogId) {
+        com.radolyn.ayugram.translator.ChatTranslation.cancel(currentAccount, dialogId);
         synchronized (this) {
             ArrayList<PendingTranslation> translations = pendingTranslations.get(dialogId);
             if (translations != null) {
@@ -1871,7 +1949,8 @@ public class TranslateController extends BaseController {
     }
 
     private boolean isLanguageRestricted(String lng) {
-        if (getUserConfig().isPremium()) {
+        // Изменено для HQGram. Our services translate chats without Premium too, so the "Do not translate" list counts for them.
+        if (getUserConfig().isPremium() || com.radolyn.ayugram.translator.ChatTranslation.selected(currentAccount)) {
             return RestrictedLanguagesSelectActivity.getRestrictedLanguages().contains(lng);
         }
         try {

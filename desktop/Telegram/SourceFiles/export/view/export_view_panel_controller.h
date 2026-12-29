@@ -10,7 +10,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "export/export_controller.h"
 #include "export/view/export_view_content.h"
 #include "base/unique_qptr.h"
-#include "base/timer.h"
 
 namespace AyuLock {
 class ExportFilter;
@@ -62,7 +61,6 @@ public:
 	}
 
 private:
-	void fillParams(const PasswordCheckState &state);
 	void stopExport();
 	void createPanel();
 	void updateState(State &&state);
@@ -79,7 +77,6 @@ private:
 	const not_null<Controller*> _process;
 	std::unique_ptr<Settings> _settings;
 	std::shared_ptr<AyuLock::ExportFilter> _lockedChats;
-	base::Timer _saveSettingsTimer;
 
 	base::unique_qptr<Ui::SeparatePanel> _panel;
 

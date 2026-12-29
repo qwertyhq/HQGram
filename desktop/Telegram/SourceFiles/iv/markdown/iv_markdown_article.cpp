@@ -2012,16 +2012,19 @@ struct EdgeBlockIndices {
 
 [[nodiscard]] EdgeBlockIndices FindEdgeBlockIndices(
 		const std::vector<PreparedBlock> &blocks) {
-	auto result = EdgeBlockIndices();
-	for (auto i = 0, count = int(blocks.size()); i != count; ++i) {
-		if (!IsAnchorOnlyBlock(blocks[i])) {
-			if (result.first < 0) {
-				result.first = i;
-			}
-			result.last = i;
-		}
+	const auto count = int(blocks.size());
+	auto first = 0;
+	while (first != count && IsAnchorOnlyBlock(blocks[first])) {
+		++first;
 	}
-	return result;
+	if (first == count) {
+		return {};
+	}
+	auto last = count - 1;
+	while (IsAnchorOnlyBlock(blocks[last])) {
+		--last;
+	}
+	return { .first = first, .last = last };
 }
 
 [[nodiscard]] MarkdownArticleEdgeBlocks CollectEdgeBlocks(
@@ -3726,6 +3729,7 @@ public:
 	~Impl();
 
 	void setRenderer(std::shared_ptr<MathRenderer> renderer);
+	bool setStyle(const style::Markdown &st);
 
 	void setMediaBlockHost(MediaBlockHost *host);
 
@@ -3918,6 +3922,7 @@ public:
 	[[nodiscard]] TextForMimeData textForContext(
 		const MarkdownArticleHitTestResult &result) const;
 
+	[[nodiscard]] MarkdownArticleSelection fullSelection() const;
 	[[nodiscard]] TextForMimeData textForSelection(
 		MarkdownArticleSelection selection,
 		const MarkdownArticleSelectionEndpoints *endpoints,
@@ -4118,6 +4123,7 @@ private:
 
 	mutable MarkdownArticleContent _content;
 	style::Markdown _style;
+	const style::Markdown *_styleSource = nullptr;
 	std::vector<RenderedFormula> _formulaRenders;
 	std::shared_ptr<MathRenderer> _renderer;
 	std::shared_ptr<InlineFormulaObjectCache> _inlineFormulaObjects;
@@ -4187,6 +4193,7 @@ MarkdownArticle::Impl::Impl(
 	const style::Markdown &st,
 	std::shared_ptr<MathRenderer> renderer)
 : _style(st)
+, _styleSource(&st)
 , _renderer(std::move(renderer))
 , _inlineFormulaObjects(CreateInlineFormulaObjectCache(_renderer)) {
 	_style.code.font = _style.code.font->monospace();
@@ -4201,6 +4208,19 @@ void MarkdownArticle::Impl::setRenderer(std::shared_ptr<MathRenderer> renderer) 
 	SetInlineFormulaObjectCacheRenderer(_inlineFormulaObjects, _renderer);
 	invalidateRasterCache();
 	invalidateLayout();
+}
+
+bool MarkdownArticle::Impl::setStyle(const style::Markdown &st) {
+	if (_styleSource == &st) {
+		return false;
+	}
+	_styleSource = &st;
+	_style = st;
+	_style.code.font = _style.code.font->monospace();
+	_cachedTextLeafs.entries.clear();
+	invalidateRasterCache();
+	invalidateLayout(false);
+	return true;
 }
 
 void MarkdownArticle::Impl::setMediaBlockHost(MediaBlockHost *host) {
@@ -4640,6 +4660,7 @@ void MarkdownArticle::Impl::paint(
 		_revealLineCounts = {};
 	}
 	local.textPalette = &textPalette;
+	_blocksPainted = true; // painting may relayout, keep these blocks alive
 	PaintBlocks(
 		p,
 		_blocks,
@@ -4651,7 +4672,6 @@ void MarkdownArticle::Impl::paint(
 		st,
 		local);
 	_retainedBlocks.clear();
-	_blocksPainted = true;
 }
 
 MarkdownArticleHitTestResult MarkdownArticle::Impl::hitTestSegments(
@@ -5785,11 +5805,15 @@ void MarkdownArticle::Impl::refreshMediaBlockHosts() {
 void MarkdownArticle::Impl::refreshMediaBlockBubbleRounding() {
 	for (const auto &[id, block] : _mediaBlocks) {
 		if (block) {
-			block->setBubbleRounding(Ui::BubbleRounding());
+			block->setBubbleRounding(_bubbleEdges.standalone
+				? _bubbleEdges.corners
+				: Ui::BubbleRounding());
 		}
 	}
 	const auto &prepared = _content.blocks.blocks;
-	if (_blocks.empty() || (_blocks.size() != prepared.size())) {
+	if (_bubbleEdges.standalone
+		|| _blocks.empty()
+		|| (_blocks.size() != prepared.size())) {
 		return;
 	}
 	const auto apply = [&](int index, bool top) {
@@ -6970,6 +6994,10 @@ void MarkdownArticle::setRenderer(std::shared_ptr<MathRenderer> renderer) {
 	_impl->setRenderer(std::move(renderer));
 }
 
+bool MarkdownArticle::setStyle(const style::Markdown &st) {
+	return _impl->setStyle(st);
+}
+
 void MarkdownArticle::setMediaBlockHost(MediaBlockHost *host) {
 	_impl->setMediaBlockHost(host);
 }
@@ -7409,6 +7437,18 @@ bool MarkdownArticle::selectionContains(
 TextForMimeData MarkdownArticle::textForContext(
 		const MarkdownArticleHitTestResult &result) const {
 	return _impl->textForContext(result);
+}
+
+MarkdownArticleSelection MarkdownArticle::Impl::fullSelection() const {
+	const auto &segments = _segments;
+	return segments.empty() ? MarkdownArticleSelection() : MarkdownArticleSelection{
+		{ segments.front().index, 0 },
+		{ segments.back().index, SegmentLength(segments.back()) },
+	};
+}
+
+MarkdownArticleSelection MarkdownArticle::fullSelection() const {
+	return _impl->fullSelection();
 }
 
 TextForMimeData MarkdownArticle::textForSelection(

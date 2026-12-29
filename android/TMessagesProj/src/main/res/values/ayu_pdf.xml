@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="HqPdfPage">PDF page</string>
+    <string name="HqPdfGoto">Go to page</string>
+    <string name="HqPdfSearch">Find text</string>
+    <string name="HqPdfSelect">Select text on this page</string>
+    <string name="HqPdfExternal">Open in another app</string>
+    <string name="HqPdfExternalError">No app could open this file</string>
+    <string name="HqPdfTextUnavailable">Text search and selection need Android 15 or later. You can go to a page by its number.</string>
+    <string name="HqPdfError">Could not open this PDF. It may be damaged or protected by a password. Try another app.</string>
+    <string name="HqPdfPageError">Could not show this page. Try another one.</string>
+    <string name="HqPdfCounter">%1$d / %2$d</string>
+    <string name="HqPdfWrongPage">Enter an existing page number</string>
+    <string name="HqPdfSearching">Searching page %1$d of %2$d…</string>
+    <string name="HqPdfNoText">There is no selectable text on this page</string>
+    <string name="HqPdfPageNumber">Page %1$d</string>
+    <string name="HqPdfProtected">Copying is not allowed in this chat</string>
+    <string name="HqPdfTooLarge">This PDF is too large to open here. The limit is 256 MB.</string>
+</resources>

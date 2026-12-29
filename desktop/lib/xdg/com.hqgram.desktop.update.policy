@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<policyconfig>
+  <vendor>HQGram</vendor>
+  <icon_name>com.hqgram.desktop</icon_name>
+  <action id="com.hqgram.desktop.update">
+    <description>Install an HQGram update</description>
+    <description xml:lang="ru">Установить обновление HQGram</description>
+    <message>Enter an administrator password to update HQGram.</message>
+    <message xml:lang="ru">Введите пароль администратора, чтобы обновить HQGram.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/hqgram/HQGram</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">-hqgram-install-package</annotate>
+  </action>
+</policyconfig>

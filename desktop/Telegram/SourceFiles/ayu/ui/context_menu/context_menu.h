@@ -45,6 +45,10 @@ void AddDeleteOwnMessagesAction(
 	not_null<Window::SessionController*> sessionController,
 	const Window::PeerMenuCallback &addCallback);
 
+void AddAiReplyAction(
+	not_null<Ui::PopupMenu*> menu,
+	not_null<Window::SessionController*> controller,
+	HistoryItem *item);
 void AddHistoryAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item);
 void AddHideMessageAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item);
 void AddUserMessagesAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item);

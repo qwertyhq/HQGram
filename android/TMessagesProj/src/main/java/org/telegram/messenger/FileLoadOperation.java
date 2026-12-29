@@ -6,7 +6,10 @@
  * Copyright Nikolai Kudashov, 2013-2018.
  */
 
+// Изменено для HQGram
 package org.telegram.messenger;
+
+import com.radolyn.ayugram.downloads.FileTransferLifecycle;
 
 import android.os.SystemClock;
 
@@ -777,9 +780,7 @@ public class FileLoadOperation {
                 FileLog.e(e);
                 result[0] = 0;
             }
-            if (state == stateFinished) {
-                result[1] = 1;
-            }
+            result[1] = FileTransferLifecycle.streamStatus(state == stateFinished, state == stateCanceled);
             countDownLatch.countDown();
         });
         try {
@@ -1458,8 +1459,8 @@ public class FileLoadOperation {
 
     private void cancelRequests(Runnable fullyCancelled) {
         FileLog.d("cancelRequests" + (fullyCancelled != null ? " with callback" : ""));
+        FileTransferLifecycle.Cancellations cancellations = new FileTransferLifecycle.Cancellations(fullyCancelled);
         if (requestInfos != null) {
-            int[] waitingForCancelledCount = new int[1];
             int[] waitingDownloadSize = new int[ConnectionsManager.DownloadConnectionsCount];
             for (int a = 0; a < requestInfos.size(); a++) {
                 RequestInfo requestInfo = requestInfos.get(a);
@@ -1470,15 +1471,12 @@ public class FileLoadOperation {
                         FileLog.d("cancelRequests cancel " + requestInfo.requestToken);
                         ConnectionsManager.getInstance(currentAccount).cancelRequest(requestInfo.requestToken, true);
                     } else {
+                        Runnable complete = cancellations.add();
                         requestInfo.whenCancelled = () -> {
                             requestInfo.whenCancelled = null;
                             requestInfo.cancelled = true;
-                            waitingForCancelledCount[0]--;
-                            if (waitingForCancelledCount[0] == 0) {
-                                fullyCancelled.run();
-                            }
+                            complete.run();
                         };
-                        waitingForCancelledCount[0]++;
                         FileLog.d("cancelRequests cancel " + requestInfo.requestToken + " with callback");
                         ConnectionsManager.getInstance(currentAccount).cancelRequest(requestInfo.requestToken, true, () -> {
                             if (requestInfo.whenCancelled != null) {
@@ -1498,6 +1496,7 @@ public class FileLoadOperation {
                 }
             }
         }
+        cancellations.seal();
     }
 
     private void cleanup() {

@@ -40,6 +40,7 @@ public final class AyuChatActions {
         account = chat.getCurrentAccount();
         dialogId = chat.getDialogId();
         AyuArchiveActions.register(chat);
+        refreshers.add(com.radolyn.ayugram.ai.Assistant.menu(chat, header));
         ghost = header.lazilyAddSubItem(TOGGLE_GHOST, R.drawable.ayu_ghost, "");
         ghost.setOnClickListener(view -> {
             AyuConfig.toggle(account);
@@ -61,7 +62,7 @@ public final class AyuChatActions {
                     header.toggleSubMenu();
                     com.radolyn.ayugram.typing.Typing.choose(chat, topicId);
                 });
-                addItem(chat, layout, R.drawable.msg_view_file, R.string.HqChatExport, () -> {
+                addItem(chat, layout, R.drawable.msg_download, R.string.HqChatExport, () -> {
                     header.toggleSubMenu();
                     com.radolyn.ayugram.export.ExportChat.show(chat, dialogId);
                 });
@@ -70,7 +71,7 @@ public final class AyuChatActions {
                 header.toggleSubMenu();
                 markRead.run();
             });
-            addItem(chat, layout, R.drawable.msg_delete, R.string.AyuDeletedMessages, () -> {
+            addItem(chat, layout, R.drawable.msg_recent, R.string.AyuDeletedMessages, () -> {
                 header.toggleSubMenu();
                 chat.presentFragment(new AyuViewDeleted(account, dialogId, topicId));
             });
@@ -128,7 +129,6 @@ public final class AyuChatActions {
                     .setNegativeButton(getString(R.string.Cancel), null)
                     .create());
         });
-        item.setMultiline(false);
         refreshers.add(() -> {
             int value = AyuExclusions.get(account, dialogId, key);
             item.setSubtext(getString(value == 1 ? R.string.AyuM3ChatNever : value == 2 ? R.string.AyuM3ChatAlways : R.string.AyuM3ChatDefault));

@@ -31,6 +31,8 @@ public final class AyuSettingsActivity extends AyuSettingsPage implements Notifi
         items.add(UItem.asButton(7, R.drawable.msg_secret, getString(R.string.HqLocks)));
         items.add(UItem.asButton(8, R.drawable.msg_edit, getString(R.string.HqTyping)));
         items.add(UItem.asButton(9, R.drawable.msg_calendar2, getString(R.string.HqRotation)));
+        items.add(UItem.asButton(10, R.drawable.msg_bot, getString(R.string.HqAiTitle)));
+        items.add(UItem.asButton(11, R.drawable.msg_settings, getString(R.string.HqOptional)));
         items.add(UItem.asButton(2, R.drawable.msg_archive, getString(R.string.AyuArchiveSection)));
         items.add(UItem.asButton(3, R.drawable.msg_search, getString(R.string.AyuFilters)));
         items.add(UItem.asButton(4, R.drawable.msg_theme, getString(R.string.AyuAppearanceSection)));
@@ -87,7 +89,9 @@ public final class AyuSettingsActivity extends AyuSettingsPage implements Notifi
         AyuSettingsPage page = null;
         if (item.id == 8) { com.radolyn.ayugram.typing.Typing.list(this); return; }
         if (item.id == 7) { com.radolyn.ayugram.lock.LockedChats.show(this); return; }
-        if (item.id == 9) page = new com.radolyn.ayugram.rotation.RotationSettings();
+        if (item.id == 11) page = new ExtraSettings();
+        else if (item.id == 10) page = new com.radolyn.ayugram.ai.AiSettings();
+        else if (item.id == 9) page = new com.radolyn.ayugram.rotation.RotationSettings();
         else if (item.id == 1) page = new AyuGhostSettingsActivity();
         else if (item.id == 2) page = new AyuArchiveSettingsActivity();
         else if (item.id == 3) page = new com.radolyn.ayugram.filters.AyuFilterSettingsActivity(currentAccount);

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="HqSearchType">Вид сообщения</string>
+    <string name="HqSearchPhotos">Фото</string>
+    <string name="HqSearchVideos">Видео</string>
+    <string name="HqSearchVoice">Голосовые</string>
+    <string name="HqSearchContinue">Продолжить поиск</string>
+    <string name="HqSearchFoundMore">Найдено: %1$d · Ещё</string>
+</resources>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="HqTranslateTitle">Перевод чата</string>
+    <string name="HqTranslateOff">Выключен</string>
+    <string name="HqTranslateAssistant">Модель помощника</string>
+    <string name="HqTranslateConsent">Текст сообщений этого чата будет отправляться в %1$s для перевода. Переводы сохранятся только на этом устройстве. За один раз отправляется до 20 сообщений. Вы можете выключить перевод кнопкой над чатом.</string>
+    <string name="HqTranslateAllow">Включить перевод</string>
+    <string name="HqTranslateSignIn">Сначала настройте вход или провайдера в разделе «ИИ-помощник»</string>
+    <string name="HqTranslateFailed">Не удалось перевести сообщения. Попробуйте позже или выберите другой сервис</string>
+</resources>

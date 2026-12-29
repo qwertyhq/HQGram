@@ -29,7 +29,8 @@ libgtk-3-0t64 | libgtk-3-0
 '''
 RECOMMENDS = '''
 libwebkit2gtk-4.1-0 | libwebkitgtk-6.0-4 | libwebkit2gtk-4.0-37,
-libpulse0, libasound2t64 | libasound2, libpipewire-0.3-0t64 | libpipewire-0.3-0, xdg-utils, desktop-file-utils, hicolor-icon-theme
+libpulse0, libasound2t64 | libasound2, libpipewire-0.3-0t64 | libpipewire-0.3-0, xdg-utils, desktop-file-utils, hicolor-icon-theme,
+pkexec | policykit-1
 '''
 
 
@@ -60,6 +61,8 @@ def shared_files():
     service = (xdg / f'{APP_ID}.service').read_text(encoding='utf-8')
     metainfo = (xdg / f'{APP_ID}.metainfo.xml').read_text(encoding='utf-8')
     files = {
+        f'usr/share/polkit-1/actions/{APP_ID}.update.policy':
+            (xdg / f'{APP_ID}.update.policy').read_text(encoding='utf-8'),
         f'usr/share/applications/{APP_ID}.desktop':
             entry.replace('Exec=HQGram', f'Exec=/{COMMAND}'),
         f'usr/share/dbus-1/services/{APP_ID}.service':

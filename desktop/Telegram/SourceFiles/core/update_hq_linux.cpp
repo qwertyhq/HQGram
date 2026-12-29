@@ -1,4 +1,5 @@
 #include "core/update_hq_linux.h"
+#include "core/update_hq_deb_paths.h"
 #include "core/update_hq_verify.h"
 
 #include <QtCore/QCryptographicHash>
@@ -506,6 +507,9 @@ int Replace(qint64 parent, const Prepared &prepared, int current,
 QString ExecutablePath() {
 	auto buffer = QByteArray(65536, Qt::Uninitialized);
 	const auto size = readlink("/proc/self/exe", buffer.data(), buffer.size());
+	if (size > 0 && buffer.first(size) == QByteArray(kProgram) + " (deleted)") {
+		return QString::fromLatin1(kProgram);
+	}
 	return size > 0 && size < buffer.size()
 		? QFile::decodeName(buffer.first(size))
 		: QString();

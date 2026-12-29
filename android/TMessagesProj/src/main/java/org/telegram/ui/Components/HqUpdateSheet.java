@@ -1,6 +1,10 @@
 package org.telegram.ui.Components;
 
 import com.radolyn.ayugram.updates.HqUpdates;
+import com.radolyn.ayugram.ui.AyuPaneDialogs;
+import org.telegram.ui.LaunchActivity;
+import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ui.ActionBar.INavigationLayout;
 import com.radolyn.ayugram.updates.UpdateState;
 
 import android.animation.Animator;
@@ -38,6 +42,8 @@ import org.telegram.ui.ActionBar.Theme;
 public class HqUpdateSheet extends BottomSheet implements NotificationCenter.NotificationCenterDelegate {
 
     private BottomSheetCell doneButton, scheduleButton;
+    private BaseFragment paneOwner;
+    private Runnable detachPane=() -> {};
     private LinearLayout progressLayout;
     private TextView progressText;
     private LineProgressView progressLine;
@@ -88,8 +94,8 @@ public class HqUpdateSheet extends BottomSheet implements NotificationCenter.Not
 
             for (int a = 0; a < 2; a++) {
                 textView[a] = new TextView(context);
-                textView[a].setLines(1);
-                textView[a].setSingleLine(true);
+                textView[a].setSingleLine(false);
+                textView[a].setMaxLines(2);
                 textView[a].setGravity(Gravity.CENTER_HORIZONTAL);
                 textView[a].setEllipsize(TextUtils.TruncateAt.END);
                 textView[a].setGravity(Gravity.CENTER);
@@ -144,6 +150,16 @@ public class HqUpdateSheet extends BottomSheet implements NotificationCenter.Not
 
     public HqUpdateSheet(Context context, TLRPC.TL_help_appUpdate update, int account) {
         super(context, false);
+        if (context instanceof LaunchActivity activity) {
+            for (INavigationLayout layout:new INavigationLayout[]{activity.getLayersActionBarLayout(),
+                    activity.getRightActionBarLayout(),activity.getActionBarLayout()}) {
+                if (layout!=null && layout.getView()!=null && layout.getView().isShown() && layout.getLastFragment()!=null) {
+                    paneOwner=layout.getLastFragment();
+                    break;
+                }
+            }
+        }
+        fullWidth = paneOwner != null;
         appUpdate = update;
         accountNum = account;
         setCanceledOnTouchOutside(false);
@@ -357,17 +373,23 @@ public class HqUpdateSheet extends BottomSheet implements NotificationCenter.Not
     @Override
     public void show() {
         super.show();
+        detachPane.run();
+        detachPane=AyuPaneDialogs.attachSheet(paneOwner,this);
         NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.appUpdateAvailable);
     }
 
     @Override
     public void dismiss() {
+        detachPane.run();
+        detachPane=() -> {};
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.appUpdateAvailable);
         super.dismiss();
     }
 
     @Override
     public void dismissInternal() {
+        detachPane.run();
+        detachPane=() -> {};
         HqUpdates.onDismiss();
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.appUpdateAvailable);
         super.dismissInternal();

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="AyuImageExport">Messages as an image</string>
+    <string name="AyuImageExportHelp">Choose what to keep in the image. Hidden words will be painted over in the image itself.</string>
+    <string name="AyuImageNames">Show names</string>
+    <string name="AyuImageAvatars">Show profile photos</string>
+    <string name="AyuImageTime">Show times</string>
+    <string name="AyuImageMedia">Show message photos</string>
+    <string name="AyuImageDark">Dark background</string>
+    <string name="AyuImageWatermark">HQGram signature</string>
+    <string name="AyuImageChooseMessages">Choose messages</string>
+    <string name="AyuImageHideWords">Hide words</string>
+    <string name="AyuImageSelectWords">Select the words to hide</string>
+    <string name="AyuImageHide">Hide</string>
+    <string name="AyuImageRestore">Restore words</string>
+    <string name="AyuImageAsPhoto">Send as a photo</string>
+    <string name="AyuImageAsFile">Send as a file</string>
+    <string name="AyuImageSave">Save to gallery</string>
+    <string name="AyuImageSaved">Image saved</string>
+    <string name="AyuImageFailed">Could not save the image. Try again.</string>
+    <string name="AyuImageTooLarge">The image is too large. Keep fewer messages.</string>
+    <string name="AyuImageEmpty">Choose at least one message</string>
+    <string name="AyuImageAttachment">Attachment</string>
+    <string name="AyuImageUnknown">Participant</string>
+</resources>

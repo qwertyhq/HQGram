@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="AyuSwipeActions">Message swipe actions</string>
+    <string name="AyuSwipeEnable">Add action</string>
+    <string name="AyuSwipeDisable">Remove action</string>
+    <string name="AyuSwipeUp">Move up</string>
+    <string name="AyuSwipeDown">Move down</string>
+    <string name="AyuSwipeAuthorless">Forward without author</string>
+    <string name="AyuSwipeAuthorlessUnavailable">The selected messages can’t be forwarded without the author</string>
+</resources>

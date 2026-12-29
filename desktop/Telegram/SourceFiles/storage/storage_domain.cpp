@@ -17,6 +17,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/serialize_common.h"
 #include "tgw/tgw_storage.h"
 
+// AyuGram includes
+#include <QtCore/QSaveFile>
+
+
 namespace Storage {
 
 struct PasscodeWrap final {
@@ -770,6 +774,39 @@ bool Domain::wrapOnDiskOpensLocalKey(
 		return WrapOpensLocalKey(wrap.keyEncrypted, wrapKey, _localKey);
 	}
 	return false;
+}
+
+QByteArray Domain::readAssistant() const {
+	auto file = QFile(BaseGlobalPath() + u"hq_ai_"_q + _dataName);
+	if (!_localKey || !file.open(QIODevice::ReadOnly)) {
+		return {};
+	}
+	auto data = EncryptedDescriptor();
+	if (!DecryptLocal(data, file.readAll(), _localKey)) {
+		return {};
+	}
+	auto bytes = QByteArray();
+	data.stream >> bytes;
+	return (CheckStreamStatus(data.stream) && data.stream.atEnd())
+		? bytes
+		: QByteArray();
+}
+
+bool Domain::writeAssistant(const QByteArray &bytes) const {
+	const auto path = BaseGlobalPath() + u"hq_ai_"_q + _dataName;
+	if (bytes.isEmpty()) {
+		return !QFileInfo::exists(path) || QFile::remove(path);
+	} else if (!_localKey) {
+		return false;
+	}
+	auto data = EncryptedDescriptor(Serialize::bytearraySize(bytes));
+	data.stream << bytes;
+	const auto encrypted = PrepareEncrypted(data, _localKey);
+	auto file = QSaveFile(path);
+	return file.open(QIODevice::WriteOnly)
+		&& file.setPermissions(QFile::ReadOwner | QFile::WriteOwner)
+		&& file.write(encrypted) == encrypted.size()
+		&& file.commit();
 }
 
 WalletEngineValue Domain::readWalletKeyring() const {

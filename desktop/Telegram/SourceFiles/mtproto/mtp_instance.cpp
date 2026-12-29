@@ -102,6 +102,7 @@ public:
 	[[nodiscard]] auto nonPremiumDelayedRequests() const
 	-> rpl::producer<mtpRequestId>;
 	[[nodiscard]] rpl::producer<mtpRequestId> floodDelayedRequests() const;
+	[[nodiscard]] crl::time requestDelay(mtpRequestId id) const;
 	[[nodiscard]] rpl::producer<> frozenErrorReceived() const;
 
 	void restart();
@@ -414,7 +415,10 @@ void Instance::Private::resolveProxyDomain(const QString &host) {
 				const QString &host,
 				const QStringList &ips,
 				crl::time expireAt) {
-			applyDomainIps(host, ips, expireAt);
+			if (!ips.isEmpty()) {
+				applyDomainIps(host, ips, expireAt);
+			}
+			_instance->proxyDomainResolved(host, ips, expireAt);
 		});
 	}
 	_domainResolver->resolve(host);
@@ -460,7 +464,6 @@ void Instance::Private::applyDomainIps(
 			session->refreshOptions();
 		}
 	}
-	_instance->proxyDomainResolved(host, ips, expireAt);
 }
 
 void Instance::Private::setGoodProxyDomain(
@@ -587,6 +590,15 @@ rpl::producer<ShiftedDcId> Instance::Private::restartsByTimeout() const {
 auto Instance::Private::nonPremiumDelayedRequests() const
 -> rpl::producer<mtpRequestId> {
 	return _nonPremiumDelayedRequests.events();
+}
+
+crl::time Instance::Private::requestDelay(mtpRequestId id) const {
+	for (const auto &[request, when] : _delayedRequests) {
+		if (request == id) {
+			return std::max(crl::time(0), when - crl::now());
+		}
+	}
+	return 0;
 }
 
 rpl::producer<mtpRequestId> Instance::Private::floodDelayedRequests() const {
@@ -2159,6 +2171,10 @@ rpl::producer<ShiftedDcId> Instance::restartsByTimeout() const {
 
 rpl::producer<mtpRequestId> Instance::nonPremiumDelayedRequests() const {
 	return _private->nonPremiumDelayedRequests();
+}
+
+crl::time Instance::requestDelay(mtpRequestId id) const {
+	return _private->requestDelay(id);
 }
 
 rpl::producer<mtpRequestId> Instance::floodDelayedRequests() const {

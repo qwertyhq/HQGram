@@ -40,10 +40,16 @@ Keep the program in a folder you can write to, otherwise it cannot update itself
 sudo apt install ./HQGram-*-linux-amd64.deb
 ```
 
-The package holds the same program as the archive. It installs to `/usr/lib/hqgram`, adds the `hqgram` command and the menu entry, and runs no scripts. A package cannot update itself: HQGram tells about a new version and opens the download page. To make a package from a finished archive:
+The package holds the same program as the archive. It installs to `/usr/lib/hqgram`, adds the `hqgram` command and the menu entry, and runs no scripts. Starting with build 7540500, HQGram downloads the signed release’s Debian package in the update window. Choose **Update** and enter an administrator password in the system prompt, or choose **Later** to keep the verified download. Cancelling the prompt leaves the update ready. HQGram restarts with the same working directory and startup flags. If a call, transfer or export starts during installation, restart manually when it finishes.
+
+The package recommends `pkexec | policykit-1`. A graphical polkit agent must be running in the active desktop session. If the prompt is unavailable or a release has no Debian package, HQGram offers the download page. Older packages need one manual upgrade to build 7540500 or later.
+
+The installed executable handles `-hqgram-install-package` before opening a profile. It copies the manifest and package into a private directory under `/var/cache`, verifies the signature, build, SHA-256 and package metadata, and runs `apt-get` with removals disabled (`dpkg --install` if apt is absent). It checks the installed version with `dpkg-query` and removes the temporary copies. The portable archive still uses its own updater.
+
+The release script’s `--linux-archive` option builds a reproducible Debian package from the staged archive, writes both SHA-256 files and includes `linux` and `linux_deb` in the same signed manifest. To make a package from a finished archive:
 
 ```sh
-python3 desktop/Telegram/build/hqgram_deb.py HQGram-7.5.4-7540400-linux-x64.tar.xz --output .
+python3 desktop/Telegram/build/hqgram_deb.py HQGram-7.5.4-7540500-linux-x64.tar.xz --output .
 ```
 
 Outside of these systems the archive needs GTK 3 to be installed.
@@ -56,3 +62,5 @@ python3 desktop/Telegram/build/test_hqgram_deb.py
 python3 desktop/Telegram/SourceFiles/test/test_hq_linux_desktop.py
 python3 desktop/Telegram/SourceFiles/test/test_hq_update_linux.py
 ```
+
+Run `test_hq_update_linux.py` as root in an isolated Linux test environment to include the package tests. The small test executable uses a temporary key and temporary paths for the installed program, package tools and staging directory. It exercises file substitution, rejected inputs, lock contention, interruption and cleanup without installing a package. The graphical password prompt and an actual package upgrade require a desktop session.

@@ -55,6 +55,10 @@ public:
 	void setClickHandlerContext(
 		QVariant context,
 		std::shared_ptr<QVariant> contextRef = nullptr);
+	void setMenuCallback(Fn<void(not_null<Ui::PopupMenu*>)> callback);
+	void setRevealLine(int line);
+	void selectAll();
+	void copySelectedText();
 	void setArticle(std::shared_ptr<MarkdownArticle> article);
 	void articleContentChanged();
 	void setSearchMatches(
@@ -130,7 +134,6 @@ private:
 	[[nodiscard]] QVariant clickHandlerContext() const;
 	[[nodiscard]] QVariant viewerToastClickHandlerContext() const;
 	void showToast(const QString &text) const;
-	void copySelectedText();
 	void copyCodeBlock(const MarkdownArticleHitTestResult &state);
 
 	[[nodiscard]] Ui::VisibleRange articleVisibleBand() const;
@@ -206,6 +209,9 @@ private:
 	Ui::VisibleRange _visibleRange;
 	Ui::ScrollDirectionLock _scrollDirectionLock;
 	base::unique_qptr<Ui::PopupMenu> _contextMenu;
+	Fn<void(not_null<Ui::PopupMenu*>)> _menuCallback;
+	int _revealLine = -1;
+	MarkdownArticleRevealPaintState _reveal;
 	bool _activeHorizontalScrollDrag = false;
 	bool _articlePainted = false;
 	bool _mediaCreationRetried = false;

@@ -325,7 +325,7 @@ public class ApplicationLoader extends Application {
         super.onCreate();
 
         // The widget engine's isolated process has no files, network or accounts: none of the client starts there.
-        if (org.telegram.utils.twidget.WidgetEngineService.isEngineProcess()) {
+        if (org.telegram.utils.twidget.WidgetEngineService.isEngineProcess() || com.radolyn.ayugram.pdf.PdfService.isPdfProcess()) {
             return;
         }
 
@@ -366,6 +366,7 @@ public class ApplicationLoader extends Application {
         }
 
         NativeLoader.initNativeLibs(ApplicationLoader.applicationContext);
+        com.radolyn.ayugram.proxy.ProxyController.init();
 
         try {
             ConnectionsManager.native_setJava(false);
@@ -433,7 +434,7 @@ public class ApplicationLoader extends Application {
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         // The widget engine's isolated process skips the client's start in onCreate, and so does every callback after it.
-        if (org.telegram.utils.twidget.WidgetEngineService.isEngineProcess()) {
+        if (org.telegram.utils.twidget.WidgetEngineService.isEngineProcess() || com.radolyn.ayugram.pdf.PdfService.isPdfProcess()) {
             return;
         }
         try {
@@ -441,6 +442,7 @@ public class ApplicationLoader extends Application {
             AndroidUtilities.checkDisplaySize(applicationContext, newConfig);
             VideoCapturerDevice.checkScreenCapturerSize();
             AndroidUtilities.resetTabletFlag();
+            org.telegram.ui.LaunchActivity.onApplicationConfigurationChanged(); // AyuGram
         } catch (Exception e) {
             e.printStackTrace();
         }

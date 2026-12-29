@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="HqProxyPin">Закрепить</string>
+    <string name="HqProxyUnpin">Открепить</string>
+    <string name="HqProxyRename">Переименовать прокси</string>
+    <string name="HqProxyNameLocal">Название останется на этом устройстве. Оставьте поле пустым, чтобы показывать адрес.</string>
+    <string name="HqProxyPinLimit">Можно закрепить не больше 10 прокси.</string>
+    <string name="HqProxyVpnPaused">Приостановлен на время VPN</string>
+</resources>

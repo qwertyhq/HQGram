@@ -4,6 +4,7 @@
  * You should have received a copy of the license in this archive (see LICENSE).
  *
  * Copyright Nikolai Kudashov, 2013-2018.
+ * Изменено для HQGram.
  */
 
 package org.telegram.messenger;
@@ -1290,12 +1291,7 @@ public class ImageLoader {
                                 if (secureDocumentKey != null) {
                                     RandomAccessFile f = new RandomAccessFile(cacheFileFinal, "r");
                                     int len = (int) f.length();
-                                    byte[] bytes = bytesLocal.get();
-                                    byte[] data = bytes != null && bytes.length >= len ? bytes : null;
-                                    if (data == null) {
-                                        bytes = data = new byte[len];
-                                        bytesLocal.set(bytes);
-                                    }
+                                    byte[] data = com.radolyn.ayugram.media.AyuImageLoading.buffer(bytesLocal, len);
                                     f.readFully(data, 0, len);
                                     f.close();
                                     EncryptedFileInputStream.decryptBytesWithKeyFile(data, 0, len, secureDocumentKey);
@@ -1388,12 +1384,7 @@ public class ImageLoader {
                             RandomAccessFile f = new RandomAccessFile(cacheFileFinal, "r");
                             int len = (int) f.length();
                             int offset = 0;
-                            byte[] bytesThumb = bytesThumbLocal.get();
-                            byte[] data = bytesThumb != null && bytesThumb.length >= len ? bytesThumb : null;
-                            if (data == null) {
-                                bytesThumb = data = new byte[len];
-                                bytesThumbLocal.set(bytesThumb);
-                            }
+                            byte[] data = com.radolyn.ayugram.media.AyuImageLoading.buffer(bytesThumbLocal, len);
                             f.readFully(data, 0, len);
                             f.close();
                             boolean error = false;
@@ -1544,12 +1535,7 @@ public class ImageLoader {
                                     RandomAccessFile f = new RandomAccessFile(cacheFileFinal, "r");
                                     int len = (int) f.length();
                                     int offset = 0;
-                                    byte[] bytes = bytesLocal.get();
-                                    byte[] data = bytes != null && bytes.length >= len ? bytes : null;
-                                    if (data == null) {
-                                        bytes = data = new byte[len];
-                                        bytesLocal.set(bytes);
-                                    }
+                                    byte[] data = com.radolyn.ayugram.media.AyuImageLoading.buffer(bytesLocal, len);
                                     f.readFully(data, 0, len);
                                     f.close();
                                     boolean error = false;
@@ -1846,12 +1832,7 @@ public class ImageLoader {
 
         try {
             int len = photoBytes.length - 3 + Bitmaps.header.length + Bitmaps.footer.length;
-            byte[] bytes = bytesLocal.get();
-            byte[] data = bytes != null && bytes.length >= len ? bytes : null;
-            if (data == null) {
-                bytes = data = new byte[len];
-                bytesLocal.set(bytes);
-            }
+            byte[] data = com.radolyn.ayugram.media.AyuImageLoading.buffer(bytesLocal, len);
             System.arraycopy(Bitmaps.header, 0, data, 0, Bitmaps.header.length);
             System.arraycopy(photoBytes, 3, data, Bitmaps.header.length, photoBytes.length - 3);
             System.arraycopy(Bitmaps.footer, 0, data, Bitmaps.header.length + photoBytes.length - 3, Bitmaps.footer.length);
@@ -2755,12 +2736,7 @@ public class ImageLoader {
         }
         WebInstantView.cancelLoadPhoto(imageReceiver);
         ArrayList<Runnable> runnables = imageReceiver.getLoadingOperations();
-        if (!runnables.isEmpty()) {
-            for (int i = 0; i < runnables.size(); i++) {
-                imageLoadQueue.cancelRunnable(runnables.get(i));
-            }
-            runnables.clear();
-        }
+        com.radolyn.ayugram.media.AyuImageLoading.cancel(runnables, imageLoadQueue::cancelRunnable);
         imageReceiver.addLoadingImageRunnable(null);
         imageLoadQueue.postRunnable(() -> {
             for (int a = 0; a < 3; a++) {
@@ -2777,9 +2753,7 @@ public class ImageLoader {
                 }
                 int TAG = imageReceiver.getTag(type);
                 if (TAG != 0) {
-                    if (a == 0) {
-                        removeFromWaitingForThumb(TAG, imageReceiver);
-                    }
+                    removeFromWaitingForThumb(TAG, imageReceiver);
                     CacheImage ei = imageLoadingByTag.get(TAG);
                     if (ei != null) {
                         ei.removeImageReceiver(imageReceiver);

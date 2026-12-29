@@ -15,6 +15,7 @@
 #include "ayu/ui/settings/settings_other.h"
 #include "ayu/ui/ayu_logo.h"
 #include "ayu/ayu_settings.h"
+#include "ayu/ai/hq_ai_settings.h"
 #include "ayu/hq_build.h"
 #include "ayu/hq_lock_ui.h"
 #include "ayu/hq_rotation.h"
@@ -123,6 +124,12 @@ void BuildCategories(SectionBuilder &builder) {
 		.icon = { &st::menuIconGroupReactions },
 	});
 	const auto controller = builder.controller();
+	builder.addButton({
+		.id = u"hq/ai"_q,
+		.title = HqAi::SettingsTitle(),
+		.icon = { &st::menuIconAiPrompt },
+		.onClick = [=] { HqAi::ShowSettings(controller); },
+	});
 	builder.addButton({
 		.id = u"hq/news"_q,
 		.title = rpl::single(Ayu::NewsText()),

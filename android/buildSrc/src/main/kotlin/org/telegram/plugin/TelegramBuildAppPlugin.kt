@@ -51,7 +51,7 @@ class TelegramBuildAppPlugin : Plugin<Project> {
                 ?: error("defaultConfig.versionCode is not set in ${project.path}")
             (variant as ApplicationVariant).outputs.forEach { output ->
                 val hqgram = project.path == ":TMessagesProj_App" && variant.name == "afatRelease"
-                val hqVersion = project.providers.gradleProperty("hqVersionCode").orNull?.toInt() ?: 74800
+                val hqVersion = project.providers.gradleProperty("hqVersionCode").orNull?.toInt() ?: 74904
                 output.versionCode.set(if (hqgram) hqVersion else baseVersionCode * 10 + abiVersionCode)
                 if (telegramApp.apkName.isPresent) {
                     output.outputFileName.set(telegramApp.apkName)
@@ -67,7 +67,7 @@ class TelegramBuildAppPlugin : Plugin<Project> {
             ) {
                 stringsXml.from(
                     telegramModule.fileTree("src/main/res/values") {
-                        include("strings.xml", "ayu_*.xml")
+                        include("strings.xml", "ayu_ai.xml", "ayu_*.xml")
                         // Read straight from resources by AyuLoginBranding.
                         exclude("ayu_brand.xml")
                     },
@@ -78,7 +78,7 @@ class TelegramBuildAppPlugin : Plugin<Project> {
 
                 localizationFiles.from(
                     telegramModule.fileTree("src/main/res") {
-                        include("values-*/strings.xml", "values-*/ayu_*.xml")
+                        include("values-*/strings.xml", "values-*/ayu_ai.xml", "values-*/ayu_*.xml")
                     },
                     project.fileTree("src/main/res") {
                         include("values-*/strings.xml")

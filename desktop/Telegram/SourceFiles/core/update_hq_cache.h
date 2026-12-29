@@ -1,6 +1,9 @@
 #pragma once
 
 #include "core/update_hq_verify.h"
+#ifdef HQGRAM_PORTABLE_LINUX
+#include "core/update_hq_deb.h"
+#endif // HQGRAM_PORTABLE_LINUX
 
 #include <QtCore/QCryptographicHash>
 #include <QtCore/QDir>
@@ -15,7 +18,8 @@ namespace HQCacheDetails {
 inline const QRegularExpression &InstallerPattern() {
 	static const auto result = QRegularExpression(QString::fromLatin1(
 		"\\AHQGram-[0-9]+[.][0-9]+[.][0-9]+-([0-9]+)-"
-		"(macos-arm64[.]dmg|windows-x64-setup[.]exe|linux-x64[.]tar[.]xz)\\z"));
+		"(macos-arm64[.]dmg|windows-x64-setup[.]exe|linux-x64[.]tar[.]xz"
+		"|linux-amd64[.]deb)\\z"));
 	return result;
 }
 
@@ -49,6 +53,8 @@ inline HQAsset PlatformAsset(const HQManifest &manifest) {
 	return manifest.macos;
 #elif defined Q_OS_WIN
 	return manifest.windows;
+#elif defined HQGRAM_PORTABLE_LINUX
+	return HQLinuxUpdate::IsPackage() ? manifest.linuxDeb : manifest.linuxAsset;
 #else
 	return manifest.linuxAsset;
 #endif // Q_OS_MACOS

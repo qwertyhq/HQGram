@@ -81,6 +81,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QWindow>
 
 // AyuGram includes
+#include "ayu/ai/hq_ai_account.h"
+#include "ayu/ai/hq_ai_boxes.h"
+#include "ayu/ai/hq_ai_chat.h"
+#include "ayu/ai/hq_ai_text.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/ui/settings/settings_main.h"
 #include "ayu/utils/telegram_helpers.h"
@@ -708,29 +712,37 @@ void MainMenu::setupMenu() {
 			st::mainMenuButton,
 			std::move(descriptor));
 	};
-	const auto addBadgedAction = [&](
+	const auto addToggledAction = [&](
 			rpl::producer<QString> text,
 			IconDescriptor &&descriptor,
-			rpl::producer<bool> shown,
-			QDate firstPublicReleaseDateWithBadge,
-			int badgeExtraDays = 0) {
+			rpl::producer<bool> shown) {
 		const auto result = _menu->add(
 			object_ptr<Ui::SlideWrap<Ui::SettingsButton>>(
 				_menu,
 				CreateButtonWithIcon(
 					_menu,
-					rpl::duplicate(text),
+					std::move(text),
 					st::mainMenuButton,
 					std::move(descriptor))));
-		Ui::NewBadge::AddAfterButtonText(
-			result->entity(),
-			std::move(text),
-			st::mainMenuButton,
-			firstPublicReleaseDateWithBadge,
-			badgeExtraDays);
 		result->toggleOn(std::move(shown));
 		result->finishAnimating();
 		return result->entity();
+	};
+	const auto addBadgedAction = [&](
+			rpl::producer<QString> text,
+			IconDescriptor &&descriptor,
+			rpl::producer<bool> shown,
+			QDate firstPublicReleaseDateWithBadge) {
+		const auto result = addToggledAction(
+			rpl::duplicate(text),
+			std::move(descriptor),
+			std::move(shown));
+		Ui::NewBadge::AddAfterButtonText(
+			result,
+			std::move(text),
+			st::mainMenuButton,
+			firstPublicReleaseDateWithBadge);
+		return result;
 	};
 	if (!_controller->session().supportMode()) {
 		if (settings.showMyProfileInDrawer())
@@ -843,15 +855,13 @@ void MainMenu::setupMenu() {
 
 		const auto session = &controller->session();
 		if (settings.showMoneyInDrawer())
-		addBadgedAction(
+		addToggledAction(
 			tr::lng_wallet_menu(),
 			{ &st::walletMenuIcon },
 			session->appConfig().value(
 			) | rpl::map([=] {
 				return session->appConfig().walletAvailable();
-			}) | rpl::distinct_until_changed(),
-			QDate(2026, 10, 9),
-			14
+			}) | rpl::distinct_until_changed()
 		)->setClickedCallback([=] {
 			controller->window().hideSettingsAndLayer();
 			Wallet::ShowWallet(session);
@@ -911,6 +921,32 @@ void MainMenu::setupMenu() {
 			_controller->session().supportTemplates().reload();
 		});
 	}
+	const auto addAssistant = [&](QString title, const style::icon &icon, Fn<void()> open) {
+		const auto button = _menu->add(
+			object_ptr<Ui::SlideWrap<Ui::SettingsButton>>(
+				_menu,
+				CreateButtonWithIcon(
+					_menu,
+					rpl::single(std::move(title)),
+					st::mainMenuButton,
+					{ &icon })));
+		button->toggleOn(rpl::single(rpl::empty) | rpl::then(
+			HqAi::Changes()
+		) | rpl::map([] {
+			return HqAi::Enabled() && !HqAi::SigningIn();
+		}));
+		button->finishAnimating();
+		button->entity()->setClickedCallback(std::move(open));
+	};
+	addAssistant(HqAi::Text("AI assistant", "ИИ-помощник"),
+		st::menuIconAiPrompt, [=] {
+			const auto window = controller;
+			closeLayer();
+			HqAi::ShowChat(window);
+		});
+	addAssistant(HqAi::Text("What did I miss?", "Что я пропустил"),
+		st::menuIconInfo, [=] { HqAi::ShowMissed(controller); });
+
 	addAction(
 		tr::lng_menu_settings(),
 		{ &st::menuIconSettings }

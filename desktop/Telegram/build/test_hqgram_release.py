@@ -120,6 +120,16 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual((self.output / payload['linux']['name']).read_bytes(),
                          archive.read_bytes())
 
+        envelope = json.loads((self.output / 'hqgram-desktop.json').read_bytes())
+        signed = base64.b64decode(envelope['payload'])
+        self.assertTrue(self.verify_signature(signed, base64.b64decode(envelope['signature'])))
+        asset = json.loads(signed)['linux_deb']
+        name = 'HQGram-7.5.4-7540200-linux-amd64.deb'
+        data = (self.output / name).read_bytes()
+        digest = hashlib.sha256(data).hexdigest()
+        self.assertEqual(asset, dict(name=name, size=len(data), sha256=digest))
+        self.assertEqual((self.output / (name + '.sha256')).read_text(), f'{digest}  {name}\n')
+
     def test_refuses_previous_bundle(self):
         (self.root / 'Contents').mkdir()
         info = dict(CFBundleIdentifier='com.hqgram.desktop',

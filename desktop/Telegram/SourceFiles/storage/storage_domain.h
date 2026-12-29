@@ -134,6 +134,9 @@ public:
 	void writeAccounts();
 	void startFromScratch();
 
+	[[nodiscard]] QByteArray readAssistant() const;
+	[[nodiscard]] bool writeAssistant(const QByteArray &bytes) const;
+
 	[[nodiscard]] WalletEngineValue readWalletKeyring() const;
 	[[nodiscard]] bool writeWalletKeyring(const QByteArray &bytes) const;
 	[[nodiscard]] bool removeWalletKeyring();

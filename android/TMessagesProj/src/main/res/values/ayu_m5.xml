@@ -1,5 +1,5 @@
 <resources>
-    <string name="HqAutoUpdate">Check for updates automatically</string>
+    <string name="HqAutoUpdate">Auto-check for updates</string>
     <string name="HqCheckUpdate">Check for updates</string>
     <string name="HqCheckFailed">Could not check for updates</string>
     <string name="HqPaused">Download paused. Tap to retry.</string>

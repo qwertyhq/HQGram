@@ -21,6 +21,9 @@ on:
         description: macOS
         type: boolean
         default: false
+  # GitHub deletes what nobody has used for a week.
+  schedule:
+    - cron: '23 4 */4 * *'
 
 permissions:
   contents: read
@@ -100,13 +103,25 @@ jobs:
         run: git submodule update --init --recursive --depth 1 --jobs 8 desktop
       - name: Get the official Telegram build image
         run: docker pull -q "$IMAGE" && docker tag "$IMAGE" tdesktop:centos_env && df -h /
+      - name: Restore the compiled files
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ccache
+          key: linux-ccache-${{ github.run_id }}
+          restore-keys: linux-ccache-
       - name: Build
         env:
           TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
           TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
         run: |
-          bash desktop/Telegram/build/hqgram_linux.sh --jobs 4
+          bash desktop/Telegram/build/hqgram_linux.sh --jobs 4 --ccache ccache
           mkdir -p result && cp desktop/out/hqgram-linux/*.{tar.xz,deb} result/
+          du -sh ccache
+      - name: Save the compiled files
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ccache
+          key: linux-ccache-${{ github.run_id }}
       - *describe
       - name: Keep the result
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -209,15 +224,19 @@ jobs:
           if ((Get-FileHash $file).Hash -ne '8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0') { throw 'Wrong Inno Setup file' }
           Start-Process $file -Wait -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER /DIR=D:\TBuild\tools\Inno'
           if (!(Test-Path D:\TBuild\tools\Inno\ISCC.exe)) { throw 'Inno Setup is not installed' }
+      # Every project already compiles its files in parallel: more projects at once,
+      # or more than three compilers, do not fit into the 16 GB of this computer.
       - name: Build
         shell: cmd
+        timeout-minutes: 330
         env:
+          _CL_: /MP3
           TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
           TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
         run: |
           call "%VCVARS%" amd64 10.0.26100.0 || exit /b 1
           cd /d D:\TBuild\HQGram\desktop
-          python Telegram\build\hqgram_windows.py --skip-prepare --jobs 4 || exit /b 1
+          python Telegram\build\hqgram_windows.py --skip-prepare --no-debug-info --jobs 1 || exit /b 1
           mkdir "%GITHUB_WORKSPACE%\result"
           copy out\HQGram-*-setup.exe "%GITHUB_WORKSPACE%\result\"
       - *describe
@@ -239,10 +258,10 @@ jobs:
       - &macos-tools
         name: Get the libraries and tools
         run: |
-          brew install --quiet automake libtool meson nasm ninja pkg-config
+          brew install --quiet automake ccache libtool meson nasm ninja pkg-config
           git config --global user.email build@localhost && git config --global user.name build
           git submodule update --init --recursive --depth 1 --jobs 8 desktop
-          echo "LIBS_KEY=macos-libs-$(shasum -a 256 desktop/Telegram/build/prepare/prepare.py | cut -c1-20)" >> "$GITHUB_ENV"
+          echo "LIBS_KEY=macos-libs-slim-$(shasum -a 256 desktop/Telegram/build/prepare/prepare.py | cut -c1-20)" >> "$GITHUB_ENV"
           xcodebuild -version; df -h .
       - &macos-restore
         name: Restore the libraries
@@ -262,7 +281,15 @@ jobs:
         run: bash desktop/Telegram/build/prepare/mac.sh silent
       - name: Keep only what the program needs
         if: steps.libs.outputs.cache-hit != 'true'
+        env:
+          FINISHED: ${{ steps.prepare.outcome == 'success' }}
         run: |
+          # Debug builds, the second copy of Qt and debug data are 90% of the size. Leave the Rust archive as it is:
+          # after strip its symbols clash.
+          if [ "$FINISHED" = true ]; then
+            rm -rf Libraries/qt_[0-9]* Libraries/tg_owt/out/Debug*
+            find Libraries/local/Qt-* Libraries/tg_owt/out -name '*.a' -type f -exec strip -S {} + 2>/dev/null
+          fi
           bash "$PWD/desktop/Telegram/build/libraries_prune.sh" Libraries local -name '*.a' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' -o -perm +111
           du -sh Libraries ThirdParty
       - name: Save the libraries
@@ -287,19 +314,37 @@ jobs:
       - *checkout
       - *macos-tools
       - *macos-restore
+      - name: Restore the compiled files
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ccache
+          key: macos-ccache-${{ github.run_id }}
+          restore-keys: macos-ccache-
       - name: Build
         working-directory: desktop
         env:
           TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
           TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          CXXFLAGS: -Xclang -fno-pch-timestamp
+          OBJCXXFLAGS: -Xclang -fno-pch-timestamp
+          CMAKE_C_COMPILER_LAUNCHER: ccache
+          CMAKE_CXX_COMPILER_LAUNCHER: ccache
+          CMAKE_OBJC_COMPILER_LAUNCHER: ccache
+          CMAKE_OBJCXX_COMPILER_LAUNCHER: ccache
         run: |
           python3 Telegram/configure.py -G Ninja -C "$PWD/Telegram/build/hqgram_windows.cmake" \
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DDESKTOP_APP_MAC_ARCH=arm64 \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 -DTDESKTOP_API_TEST=OFF \
             -DDESKTOP_APP_DISABLE_AUTOUPDATE=ON -DDESKTOP_APP_DISABLE_CRASH_REPORTS=ON > configure.log 2>&1 \
             || { sed "s/$TELEGRAM_API_HASH/[redacted]/g" configure.log | tail -60; exit 1; }
-          cmake --build out --target Telegram --parallel 3
+          python3 Telegram/build/hqgram_ccache.py ../ccache cmake --build out --target Telegram --parallel 3
+          du -sh ../ccache
           mkdir -p ../result && tar -C out -cJf ../result/HQGram-macos-arm64-unsigned.tar.xz HQGram.app
+      - name: Save the compiled files
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ccache
+          key: macos-ccache-${{ github.run_id }}
       - *describe
       - name: Keep the result
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -308,3 +353,48 @@ jobs:
           path: result
           retention-days: 7
           if-no-files-found: error
+
+  # Only the newest compiled files stay, the space is limited.
+  tidy:
+    needs: [linux, macos]
+    if: always() && github.event_name != 'schedule'
+    name: Remove old compiled files
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          for system in linux macos; do
+            gh cache list --ref "$GITHUB_REF" --key "$system-ccache-" --sort created_at --order desc --limit 50 --json id --jq '.[1:][].id' \
+              | xargs -r -n 1 gh cache delete
+          done
+          gh cache list --limit 50
+
+  keep-macos:
+    if: github.event_name == 'schedule'
+    name: Keep the macOS libraries
+    runs-on: macos-26
+    steps:
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            Libraries
+            ThirdParty
+          key: macos-libs-keep
+          restore-keys: macos-libs-
+
+  keep-windows:
+    if: github.event_name == 'schedule'
+    name: Keep the Windows libraries
+    runs-on: windows-2025-vs2026
+    steps:
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            D:\TBuild\HQGram\Libraries
+            D:\TBuild\HQGram\ThirdParty
+          key: windows-libs-keep
+          restore-keys: windows-libs-

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="HqSearchType">Message type</string>
+    <string name="HqSearchPhotos">Photos</string>
+    <string name="HqSearchVideos">Videos</string>
+    <string name="HqSearchVoice">Voice messages</string>
+    <string name="HqSearchContinue">Continue searching</string>
+    <string name="HqSearchFoundMore">Found: %1$d · More</string>
+</resources>

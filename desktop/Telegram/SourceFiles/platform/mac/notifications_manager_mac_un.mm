@@ -26,6 +26,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <Cocoa/Cocoa.h>
 #include <UserNotifications/UserNotifications.h>
 
+// AyuGram includes
+#include "ayu/ai/hq_ai_digest_notify.h"
+
+
 namespace {
 
 using Manager = Platform::Notifications::UNManager;
@@ -98,6 +102,14 @@ API_AVAILABLE(macos(10.14))
 		didReceiveNotificationResponse:(UNNotificationResponse *)response
 		withCompletionHandler:(void (^)(void))completionHandler {
 	NSDictionary *userInfo = response.notification.request.content.userInfo;
+	const auto digest = QString::fromNSString([userInfo objectForKey:@"hqgramDigest"]);
+	if (!digest.isEmpty()) {
+		if ([response.actionIdentifier isEqualToString:UNNotificationDefaultActionIdentifier]) {
+			crl::on_main([=] { HqAi::ActivateDigestNotification(digest); });
+		}
+		completionHandler();
+		return;
+	}
 	const auto notificationManagerId
 		= Platform::Notifications::NotificationManagerId(userInfo);
 	DEBUG_LOG(("Received UN notification with instance %1, mine: %2"

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="HqFolderAdmin">Где я админ</string>
+    <string name="HqFolderAdminInfo">Только группы и каналы, где вы администратор. Правило хранится на этом устройстве. Чаты, которые вы добавите сами, тоже останутся в папке.</string>
+    <string name="HqFolderCountUnmuted">Считать только чаты со звуком</string>
+    <string name="HqFolderCountUnmutedInfo">В значках папок считаются непрочитанные чаты с включёнными уведомлениями. Упоминание в чате без звука не увеличит счётчик. Настройка хранится на этом устройстве для этого аккаунта.</string>
+</resources>

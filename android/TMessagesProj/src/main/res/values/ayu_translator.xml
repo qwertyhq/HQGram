@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="HqTranslateTitle">Chat translation</string>
+    <string name="HqTranslateOff">Off</string>
+    <string name="HqTranslateAssistant">Assistant model</string>
+    <string name="HqTranslateConsent">Messages in this chat will be sent to %1$s for translation. Translations are saved only on this device. Each request includes up to 20 messages. You can turn translation off with the button above the chat.</string>
+    <string name="HqTranslateAllow">Turn on translation</string>
+    <string name="HqTranslateSignIn">First sign in or choose a provider in AI assistant settings</string>
+    <string name="HqTranslateFailed">Could not translate the messages. Try again later or choose another service</string>
+</resources>

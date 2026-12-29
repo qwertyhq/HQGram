@@ -313,6 +313,16 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     private ActionBarLayout layersActionBarLayout;
     public ActionBarLayout rightActionBarLayout;
     private RelativeLayout launchLayout;
+    private java.lang.ref.WeakReference<View> assistantSidebar = new java.lang.ref.WeakReference<>(null);
+
+    public void assistantList(View view) {
+        if (launchLayout == null || tabletFullSize) return;
+        View previous = assistantSidebar.get();
+        if (previous != null && previous.getParent() == launchLayout) launchLayout.removeView(previous);
+        assistantSidebar = new java.lang.ref.WeakReference<>(view);
+        launchLayout.addView(view, launchLayout.indexOfChild(actionBarLayout.getView()) + 1);
+    }
+
     // AyuGram
     private com.radolyn.ayugram.ui.AyuTabletSplit tabletSplit;
     private FrameLayout shadowTablet;
@@ -354,6 +364,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
 
     private boolean tabletFullSize;
     private boolean checkLayoutPending;
+    private boolean tabletLayout; // AyuGram: which layouts setupActionBarLayout() has built
 
     private String loadingThemeFileName;
     private String loadingThemeWallpaperName;
@@ -421,6 +432,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         instance = this;
         ApplicationLoader.postInitApplication();
         com.radolyn.ayugram.ghost.AyuGhostShortcut.publish(); // AyuGram
+        com.radolyn.ayugram.messageexport.MessageExport.cleanupCache();
         AndroidUtilities.checkDisplaySize(this, getResources().getConfiguration());
         currentAccount = UserConfig.selectedAccount;
         if (BuildVars.DEBUG_VERSION || BuildVars.DEBUG_PRIVATE_VERSION) {
@@ -462,6 +474,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         if (Build.VERSION.SDK_INT >= 24) {
             AndroidUtilities.isInMultiwindow = isInMultiWindowMode();
         }
+        AndroidUtilities.setWindowTablet(getResources().getBoolean(R.bool.isTablet)); // AyuGram
         Theme.createCommonChatResources();
         Theme.createDialogsResources(this);
         if (SharedConfig.passcodeHash.length() != 0 && SharedConfig.appLocked) {
@@ -926,7 +939,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             tabletSplit.getHandleView().setVisibility(View.GONE);
             tabletSplit = null;
         }
-        if (AndroidUtilities.isTablet()) {
+        tabletLayout = AndroidUtilities.isTablet();
+        if (tabletLayout) {
             getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
 
             launchLayout = new RelativeLayout(this) {
@@ -981,6 +995,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                     if (!tabletFullSize) {
                         final int leftWidth = tabletSplit.getLeftPaneWidth();
                         actionBarLayout.getView().measure(MeasureSpec.makeMeasureSpec(leftWidth, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
+                        View sidebar = assistantSidebar.get();
+                        if (sidebar != null && sidebar.getParent() == this) sidebar.measure(MeasureSpec.makeMeasureSpec(leftWidth, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
                         rightActionBarLayout.getView().measure(MeasureSpec.makeMeasureSpec(width - leftWidth, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
                     } else {
                         actionBarLayout.getView().measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
@@ -1003,6 +1019,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                         // AyuGram
                         final int leftWidth = tabletSplit.getLeftPaneWidth();
                         actionBarLayout.getView().layout(0, 0, actionBarLayout.getView().getMeasuredWidth(), actionBarLayout.getView().getMeasuredHeight());
+                        View sidebar = assistantSidebar.get();
+                        if (sidebar != null && sidebar.getParent() == this) sidebar.layout(0, 0, leftWidth, height);
                         rightActionBarLayout.getView().layout(leftWidth, 0, leftWidth + rightActionBarLayout.getView().getMeasuredWidth(), rightActionBarLayout.getView().getMeasuredHeight());
                     } else {
                         actionBarLayout.getView().layout(0, 0, actionBarLayout.getView().getMeasuredWidth(), actionBarLayout.getView().getMeasuredHeight());
@@ -1280,9 +1298,12 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             return;
         }
         switchingAccount = true;
+        com.radolyn.ayugram.ai.ChatSession.switching(currentAccount);
 
         ConnectionsManager.getInstance(currentAccount).setAppPaused(true, false);
         UserConfig.selectedAccount = account;
+        com.radolyn.ayugram.notifications.AccountNotifications.refresh(currentAccount);
+        com.radolyn.ayugram.notifications.AccountNotifications.refresh(account);
         UserConfig.getInstance(0).saveConfig(false);
 
         checkCurrentAccount();
@@ -1338,7 +1359,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             RestrictedLanguagesSelectActivity.checkRestrictedLanguages(true);
             clearFragments();
             actionBarLayout.rebuildLogout();
-            if (AndroidUtilities.isTablet()) {
+            if (tabletLayout) { // AyuGram: the device may have been folded or unfolded while the app is hidden
                 layersActionBarLayout.rebuildLogout();
                 rightActionBarLayout.rebuildLogout();
             }
@@ -1351,7 +1372,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             fragment.onFragmentDestroy();
         }
         mainFragmentsStack.clear();
-        if (AndroidUtilities.isTablet()) {
+        if (tabletLayout) { // AyuGram
             for (BaseFragment fragment : layerFragmentsStack) {
                 fragment.onFragmentDestroy();
             }
@@ -1420,7 +1441,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     }
 
     private void checkLayout() {
-        if (!AndroidUtilities.isTablet() || rightActionBarLayout == null || AndroidUtilities.getWasTablet() != null && AndroidUtilities.getWasTablet() != AndroidUtilities.isTabletForce()) {
+        if (!tabletLayout || !AndroidUtilities.isTablet()) { // AyuGram
             return;
         }
 
@@ -1434,7 +1455,10 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                         ((ChatActivity) chatFragment).setIgnoreAttachOnPause(true);
                         ((ChatActivity) chatFragment).setKeepVoiceRecordingOnPause(true);
                     }
+                    if (chatFragment instanceof com.radolyn.ayugram.ai.AssistantChat assistant) assistant.movingPane();
+                    if (chatFragment instanceof com.radolyn.ayugram.messageexport.MessageExport export) export.movingPane();
                     chatFragment.onPause();
+                    if (chatFragment instanceof com.radolyn.ayugram.pdf.PdfViewer pdf) pdf.movingPane();
                     chatFragment.onFragmentDestroy();
                     chatFragment.setParentLayout(null);
                     fragmentStack.remove(chatFragment);
@@ -1458,7 +1482,10 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                         ((ChatActivity) chatFragment).setIgnoreAttachOnPause(true);
                         ((ChatActivity) chatFragment).setKeepVoiceRecordingOnPause(true);
                     }
+                    if (chatFragment instanceof com.radolyn.ayugram.ai.AssistantChat assistant) assistant.movingPane();
+                    if (chatFragment instanceof com.radolyn.ayugram.messageexport.MessageExport export) export.movingPane();
                     chatFragment.onPause();
+                    if (chatFragment instanceof com.radolyn.ayugram.pdf.PdfViewer pdf) pdf.movingPane();
                     chatFragment.onFragmentDestroy();
                     chatFragment.setParentLayout(null);
                     fragmentStack.remove(chatFragment);
@@ -1472,6 +1499,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             rightActionBarLayout.getView().setVisibility(View.GONE);
             backgroundTablet.setVisibility(!actionBarLayout.getFragmentStack().isEmpty() ? View.GONE : View.VISIBLE);
         }
+        com.radolyn.ayugram.pdf.HqPdf.layout(this, !tabletFullSize);
     }
 
     private void showUpdateActivity(int account, TLRPC.TL_help_appUpdate update, boolean check) {
@@ -1655,7 +1683,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 return false;
             }
         }
-        if (com.radolyn.ayugram.updates.HqUpdates.openNotification(action)) {
+        if (com.radolyn.ayugram.ai.DigestManager.notification(action) || com.radolyn.ayugram.updates.HqUpdates.openNotification(action)) {
             intent.setAction(Intent.ACTION_MAIN);
             return true;
         }
@@ -6292,7 +6320,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         super.onNewIntent(intent);
         // a fold / unfold in the background may already have switched isTablet() (the application gets the new
         // configuration first) while this activity's layouts are still the old ones: switch them before opening anything
-        invalidateTabletMode();
+        updateTabletMode();
         checkLayout();
         handleIntent(intent, true, false, false, null, true, true);
     }
@@ -6300,7 +6328,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     public void onNewIntent(Intent intent, Browser.Progress progress) {
         com.radolyn.ayugram.ghost.AyuGhostShortcut.prepare(intent); // AyuGram
         super.onNewIntent(intent);
-        invalidateTabletMode();
+        updateTabletMode();
         checkLayout();
         handleIntent(intent, true, false, false, progress, true, false);
     }
@@ -7001,6 +7029,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         com.radolyn.ayugram.lock.LockScreen.background(false);
         GramWalletStorageAuth.onActivityStopped(this);
         isStarted = false;
+        if (instance == this) AndroidUtilities.setWindowTablet(null); // AyuGram
         PipCoordinator.getInstance().onActivityStop(this);
         if (PhotoViewer.hasInstance() && PhotoViewer.getInstance().isVisible()) {
             PhotoViewer.getInstance().onStop();
@@ -7259,6 +7288,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.startAllHeavyOperations, 4096);
         MediaController.getInstance().setFeedbackView(feedbackView = actionBarLayout.getView(), true);
         ApplicationLoader.mainInterfacePaused = false;
+        com.radolyn.ayugram.ai.ChatSession.resume();
+        com.radolyn.ayugram.ai.DigestManager.restore();
         MessagesController.getInstance(currentAccount).sortDialogs(null);
         showLanguageAlert(false);
         Utilities.stageQueue.postRunnable(() -> {
@@ -7316,7 +7347,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         } else if (VoIPPiPView.getInstance() != null) {
             VoIPPiPView.getInstance().onResume();
         }
-        invalidateTabletMode();
+        updateTabletMode();
         SpoilerEffect2.pause(false);
 
         if (ApplicationLoader.applicationLoaderInstance != null) {
@@ -7338,12 +7369,35 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
 
     public static Runnable whenResumed;
 
-    private void invalidateTabletMode() {
-        Boolean wasTablet = AndroidUtilities.getWasTablet();
-        if (wasTablet == null) {
+    /**
+     * AyuGram: lays the window out for its own configuration. A cached process is told about a fold late, so the
+     * application may still have the old configuration when this window is already resumed on the other screen.
+     */
+    private void updateTabletMode() {
+        if (drawerLayoutContainer == null) {
             return;
         }
-        AndroidUtilities.resetWasTabletFlag();
+        AndroidUtilities.checkDisplaySize(this, getResources().getConfiguration());
+        AndroidUtilities.setWindowTablet(getResources().getBoolean(R.bool.isTablet));
+        final boolean rebuilt = tabletLayout != AndroidUtilities.isTablet();
+        invalidateTabletMode();
+        if (rebuilt || tabletLayout && tabletFullSize == isTabletSplitMode()) {
+            checkLayout();
+        }
+    }
+
+    /** The application has just written its own screen size and reset the flags; the visible window has the last word. */
+    public static void onApplicationConfigurationChanged() {
+        AndroidUtilities.runOnUIThread(() -> {
+            final LaunchActivity activity = instance;
+            if (activity != null && activity.isStarted && !activity.isFinishing()) {
+                activity.updateTabletMode();
+            }
+        });
+    }
+
+    private void invalidateTabletMode() {
+        final boolean wasTablet = tabletLayout; // AyuGram
         if (wasTablet != AndroidUtilities.isTablet()) {
             long dialogId = 0;
             long topicId = 0;
@@ -7366,6 +7420,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                             dialogId = ((ChatActivity) fragment).getDialogId();
                             topicId = ((ChatActivity) fragment).getTopicId();
                         }
+                    } else if (fragment instanceof com.radolyn.ayugram.ai.AssistantChat) { // AyuGram: it is a chat too
+                        rightFragmentsStack.add(fragment);
                     } else {
                         layerFragmentsStack.add(fragment);
                     }
@@ -7405,8 +7461,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         AndroidUtilities.setPreferredMaxRefreshRate(getWindow());
         super.onConfigurationChanged(newConfig);
         PipCoordinator.getInstance().onConfigurationChanged(newConfig);
-        AndroidUtilities.resetTabletFlag();
-        invalidateTabletMode();
+        updateTabletMode();
         checkLayout();
         AndroidUtilities.runOnUIThread(() -> AndroidUtilities.applyPendingOrientationUnlock(this));
         EmbedBottomSheet embedBottomSheet = EmbedBottomSheet.getInstance();

@@ -7,6 +7,7 @@
 #include "core/update_hq_install.h"
 #ifdef HQGRAM_PORTABLE_LINUX
 #include "core/launcher.h"
+#include "core/update_hq_deb.h"
 #include "core/update_hq_linux.h"
 #endif // HQGRAM_PORTABLE_LINUX
 #include "data/data_download_manager.h"
@@ -42,6 +43,8 @@
 #include <QtGui/QDesktopServices>
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkReply>
+
+#include <thread>
 
 // AyuGram includes
 #include "ayu/hq_build.h"
@@ -121,6 +124,8 @@ enum class Phase {
 	Checking,
 	Downloading,
 	Preparing,
+	InstallingPackage,
+	Installed,
 };
 
 struct Progress {
@@ -141,6 +146,8 @@ QString StatusText(const Progress &progress, bool button) {
 			: 0);
 	case Phase::Verifying:
 	case Phase::Preparing: return Ayu::UpdateVerifyingText();
+	case Phase::InstallingPackage: return Ayu::UpdateInstallingText();
+	case Phase::Installed: return Ayu::UpdateInstalledShortText();
 	case Phase::Ready: return Ayu::UpdateReadyText();
 	default: break;
 	}
@@ -163,6 +170,7 @@ QString ProgressText(const Progress &progress) {
 		Ui::FormatSizeText(progress.ready),
 		Ui::FormatSizeText(progress.total));
 	case Phase::Preparing: return Ayu::UpdatePreparingText();
+	case Phase::InstallingPackage: return Ayu::UpdatePasswordText();
 	default: return StatusText(progress, false);
 	}
 	return QString();
@@ -245,7 +253,8 @@ void ProgressBox(
 	}) | rpl::distinct_until_changed(
 	) | rpl::on_next([=](Phase stage) {
 		box->clearButtons();
-		if (stage == Phase::Preparing || stage == Phase::Verifying) {
+		if (stage == Phase::Preparing || stage == Phase::Verifying
+			|| stage == Phase::InstallingPackage) {
 			return;
 		}
 		if (stage == Phase::Downloading) {
@@ -271,6 +280,11 @@ private:
 	void verify(bool installing);
 	void showError();
 	void showOffer();
+	void offerPage(const QString &text);
+#ifdef HQGRAM_PORTABLE_LINUX
+	void packageFinished(HQLinuxUpdate::PackageResult result);
+	void restartPackage();
+#endif // HQGRAM_PORTABLE_LINUX
 	[[nodiscard]] bool canInstall();
 	void release();
 	void showProgress();
@@ -326,6 +340,19 @@ void Download::show() {
 	_manual = true;
 	switch (Current.current().stage) {
 	case Phase::Available: showOffer(); break;
+#ifdef HQGRAM_PORTABLE_LINUX
+	case Phase::Installed:
+		if (Busy()) {
+			Ui::show(Ui::MakeInformBox(Ayu::UpdateInstalledText()));
+		} else {
+			Ui::show(Ui::MakeConfirmBox({
+				.text = Ayu::UpdateRestartNowText(),
+				.confirmed = crl::guard(this, [=, this] { restartPackage(); }),
+				.cancelText = Ayu::UpdateLaterText(),
+			}));
+		}
+		break;
+#endif // HQGRAM_PORTABLE_LINUX
 	case Phase::Ready:
 		verify(false);
 		showProgress();
@@ -569,7 +596,12 @@ void Download::offer() {
 		return ready(*_cached, _manual);
 	}
 	closeProgress();
-	if (manifest->build == Ayu::kHQBuild || asset.name.isEmpty()) {
+#ifdef HQGRAM_PORTABLE_LINUX
+	const auto missing = asset.name.isEmpty() && !HQLinuxUpdate::IsPackage();
+#else
+	const auto missing = asset.name.isEmpty();
+#endif // HQGRAM_PORTABLE_LINUX
+	if (manifest->build == Ayu::kHQBuild || missing) {
 		if (_manual) {
 			Ui::show(Ui::MakeInformBox(Ayu::UpdateCurrentText()));
 		}
@@ -588,7 +620,9 @@ bool Download::canInstall() {
 #ifdef HQGRAM_PORTABLE_LINUX
 	const auto path = HQLinuxUpdate::ExecutablePath();
 	const auto another = HQLinuxUpdate::AnotherInstance(path);
-	const auto writable = !another && HQLinuxUpdate::CanInstall(path);
+	const auto writable = !another && (HQLinuxUpdate::IsPackage()
+		? _asset.name.endsWith(u".deb"_q)
+		: HQLinuxUpdate::CanInstall(path));
 #elif defined Q_OS_MACOS
 	const auto another = HQAnotherInstance();
 	const auto writable = !another && HQCanInstall();
@@ -604,15 +638,19 @@ bool Download::canInstall() {
 	} else if (writable) {
 		return true;
 	}
+	offerPage(Ayu::UpdateReadOnlyText());
+	return false;
+}
+
+void Download::offerPage(const QString &text) {
 	const auto tag = _tag;
 	Ui::show(Ui::MakeConfirmBox({
-		.text = Ayu::UpdateReadOnlyText(),
+		.text = text,
 		.confirmed = [=](Fn<void()> close) {
 			close();
 			QDesktopServices::openUrl(QUrl(ReleaseUrl() + u"tag/"_q + tag));
 		},
 	}));
-	return false;
 }
 
 void Download::showOffer() {
@@ -680,16 +718,21 @@ void Download::askRestart() {
 	if (!canInstall()) {
 		return;
 	}
+	const auto package = _asset.name.endsWith(u".deb"_q);
+#else
+	constexpr auto package = false;
 #endif // HQGRAM_PORTABLE_LINUX
 	Ui::show(Ui::MakeConfirmBox({
-		.text = Ayu::UpdateRestartText(),
+		.text = package ? Ayu::UpdatePasswordText() : Ayu::UpdateRestartText(),
 		.confirmed = crl::guard(this, [=, this](Fn<void()> close) {
 			close();
 			if (Active == this && Current.current().stage == Phase::Ready) {
 				verify(true);
 			}
 		}),
-		.confirmText = Ayu::UpdateRestartButtonText(),
+		.confirmText = package
+			? Ayu::UpdateInstallButtonText()
+			: Ayu::UpdateRestartButtonText(),
 		.cancelText = Ayu::UpdateLaterText(),
 	}), Ui::LayerOption::KeepOther);
 }
@@ -701,6 +744,22 @@ void Download::prepare() {
 		Current = Progress{ Phase::Ready };
 		return;
 	}
+#ifdef HQGRAM_PORTABLE_LINUX
+	if (_asset.name.endsWith(u".deb"_q)) {
+		Current = Progress{ Phase::InstallingPackage };
+		showProgress();
+		const auto dir = CacheDirectory();
+		const auto done = crl::guard(this, [=, this](HQLinuxUpdate::PackageResult result) {
+			packageFinished(result);
+		});
+		// The password may take minutes, the shared threads must stay free.
+		std::thread([=] {
+			const auto result = HQLinuxUpdate::InstallPackage(dir);
+			crl::on_main([=] { done(result); });
+		}).detach();
+		return;
+	}
+#endif // HQGRAM_PORTABLE_LINUX
 	Current = Progress{ Phase::Preparing };
 	showProgress();
 #ifdef Q_OS_MAC
@@ -739,6 +798,50 @@ void Download::prepare() {
 	}));
 #endif // Q_OS_MAC
 }
+
+#ifdef HQGRAM_PORTABLE_LINUX
+void Download::packageFinished(HQLinuxUpdate::PackageResult result) {
+	using HQLinuxUpdate::PackageResult;
+	closeProgress();
+	switch (result) {
+	case PackageResult::Installed:
+	case PackageResult::AlreadyInstalled:
+		WritePendingBuild(_build);
+		Current = Progress{ Phase::Installed };
+		if (!Busy()) {
+			restartPackage();
+		} else if (!App().passcodeLocked()) {
+			show();
+		}
+		return;
+	case PackageResult::Cancelled:
+		Current = Progress{ Phase::Ready };
+		return;
+	case PackageResult::NoAgent:
+		Current = Progress{ Phase::Ready };
+		if (!App().passcodeLocked()) {
+			offerPage(Ayu::UpdateNoAgentText());
+		}
+		return;
+	default:
+		_error = (result == PackageResult::Busy)
+			? Ayu::UpdatePackageBusyText()
+			: Ayu::UpdateNotInstalledText();
+		fail();
+		return;
+	}
+}
+
+void Download::restartPackage() {
+	if (Busy()) {
+		return show();
+	}
+	HQLinuxUpdate::SchedulePackageRestart(
+		cWorkingDir(),
+		Launcher::Instance().arguments());
+	Quit();
+}
+#endif // HQGRAM_PORTABLE_LINUX
 
 void Download::install(bool ready) {
 	const auto busy = Busy();

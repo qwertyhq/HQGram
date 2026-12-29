@@ -5,6 +5,7 @@
 package com.radolyn.ayugram.ui;
 
 import android.content.Context;
+import android.app.Dialog;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -38,6 +39,7 @@ import static org.telegram.messenger.LocaleController.getString;
 /** Local saved messages rendered with Telegram's message cells and media viewer. */
 abstract class AyuMessageArchive extends BaseFragment implements com.radolyn.ayugram.lock.LockScreen.ProtectedScreen {
     @Override public long lockDialogId() { return archiveDialogId(); }
+    private final java.util.Map<Dialog,Runnable> dialogBindings=new java.util.IdentityHashMap<>();
     private final int title;
     private final int emptyText;
     private final ArrayList<MessageObject> messages = new ArrayList<>();
@@ -177,7 +179,21 @@ abstract class AyuMessageArchive extends BaseFragment implements com.radolyn.ayu
     @Override
     public void onFragmentDestroy() {
         destroyed = true;
+        for (Runnable clear:dialogBindings.values()) clear.run();
+        dialogBindings.clear();
         super.onFragmentDestroy();
+    }
+
+    @Override public Dialog showDialog(Dialog dialog,boolean allowInTransition,Dialog.OnDismissListener dismiss) {
+        Dialog shown=super.showDialog(dialog,allowInTransition,dismiss);
+        if (shown!=null) dialogBindings.put(shown,AyuPaneDialogs.attach(this,shown));
+        return shown;
+    }
+
+    @Override protected void onDialogDismiss(Dialog dialog) {
+        Runnable clear=dialogBindings.remove(dialog);
+        if (clear!=null) clear.run();
+        super.onDialogDismiss(dialog);
     }
 
     private void openMedia(MessageObject message) {

@@ -54,7 +54,7 @@ public final class ArchiveSearch extends AyuMessageArchive {
             name[0] = label;
             refresh.run();
         }));
-        when.setOnClickListener(v -> AlertsCreator.createDatePickerDialog(f.getContext(),
+        when.setOnClickListener(v -> AyuPaneDialogs.show(f, AlertsCreator.createDatePickerDialog(f.getContext(),
                 2013 - Calendar.getInstance().get(Calendar.YEAR), 0, 0,
                 day.get(Calendar.DAY_OF_MONTH), day.get(Calendar.MONTH), day.get(Calendar.YEAR),
                 getString(R.string.HqDate), false, (year, month, date) -> {
@@ -65,7 +65,7 @@ public final class ArchiveSearch extends AyuMessageArchive {
                 }).setNeutralButton(getString(R.string.Reset), (d, w) -> {
                     selected[0] = false;
                     refresh.run();
-                }).show());
+                }).create()));
         f.showDialog(new AlertDialog.Builder(f.getContext(), f.getResourceProvider()).setTitle(getString(R.string.HqFind))
                 .setView(form).setNegativeButton(getString(R.string.Cancel), null)
                 .setPositiveButton(getString(R.string.Search), (d, w) -> {

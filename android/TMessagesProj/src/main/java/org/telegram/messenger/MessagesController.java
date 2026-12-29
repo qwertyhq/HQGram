@@ -4,11 +4,13 @@
  * You should have received a copy of the license in this archive (see LICENSE).
  *
  * Copyright Nikolai Kudashov, 2013-2018.
+ * Изменено для HQGram.
  */
 
 package org.telegram.messenger;
 
 import org.telegram.messenger.simbinding.SimBindController;
+import com.radolyn.ayugram.folders.FolderRoles;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.getString;
 import static org.telegram.messenger.NotificationsController.TYPE_CHANNEL;
@@ -351,6 +353,11 @@ public class MessagesController extends BaseController implements NotificationCe
     public boolean dialogsLoaded;
     private SparseIntArray nextDialogsCacheOffset = new SparseIntArray();
     private SparseBooleanArray loadingDialogs = new SparseBooleanArray();
+    private final android.util.SparseLongArray dialogRetryAfter = new android.util.SparseLongArray();
+
+    public long getDialogRetryAfter(int folderId) {
+        return dialogRetryAfter.get(folderId);
+    }
     private SparseBooleanArray dialogsEndReached = new SparseBooleanArray();
     private SparseBooleanArray serverDialogsEndReached = new SparseBooleanArray();
 
@@ -1206,6 +1213,7 @@ public class MessagesController extends BaseController implements NotificationCe
             } else if (dialogId < 0) {
                 TLRPC.Chat chat = messagesController.getChat(-dialogId);
                 if (chat != null) {
+                    if (!FolderRoles.allows(accountInstance.getCurrentAccount(), id, chat)) return false;
                     if (ChatObject.isCommunity(chat)) {
                         return (flags & DIALOG_FILTER_FLAG_ALL_CHATS) == DIALOG_FILTER_FLAG_ALL_CHATS;
                     } else if (ChatObject.isChatCollapsedInCommunity(accountInstance.getCurrentAccount(), chat)) {
@@ -2098,6 +2106,7 @@ public class MessagesController extends BaseController implements NotificationCe
                     putUsers(users, true);
                     putChats(chats, true);
                     dialogFiltersLoaded = true;
+                    FolderRoles.onFiltersChanged(currentAccount);
                     getNotificationCenter().postNotificationName(NotificationCenter.dialogFiltersUpdated);
                     if (remote == 0) {
                         loadRemoteFilters(false);
@@ -2527,6 +2536,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void removeFilter(DialogFilter filter) {
+        FolderRoles.forget(currentAccount, filter.id);
         dialogFilters.remove(filter);
         dialogFiltersById.remove(filter.id);
         if (unreadOnlyFilterIds.remove(filter.id)) {
@@ -4381,6 +4391,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void cleanup() {
+        FolderRoles.clear(currentAccount);
         getContactsController().cleanup();
         MediaController.getInstance().cleanup();
         getNotificationsController().cleanup();
@@ -4579,6 +4590,7 @@ public class MessagesController extends BaseController implements NotificationCe
         dialogsLoaded = false;
         nextDialogsCacheOffset.clear();
         loadingDialogs.clear();
+        dialogRetryAfter.clear();
         dialogsEndReached.clear();
         serverDialogsEndReached.clear();
 
@@ -4955,6 +4967,7 @@ public class MessagesController extends BaseController implements NotificationCe
         if (chat.migrated_to != null) com.radolyn.ayugram.ghost.AyuExclusions.migrate(currentAccount, -chat.id, -chat.migrated_to.channel_id);
         if (chat.migrated_to != null) com.radolyn.ayugram.lock.ChatLocks.migrate(currentAccount, -chat.id, -chat.migrated_to.channel_id);
         TLRPC.Chat oldChat = chats.get(chat.id);
+        final boolean wasAdminForFolders = ChatObject.hasAdminRights(oldChat);
         if (oldChat == chat) {
             return;
         }
@@ -5130,6 +5143,13 @@ public class MessagesController extends BaseController implements NotificationCe
             });
         }
 
+        if (FolderRoles.hasAny(currentAccount) && wasAdminForFolders != ChatObject.hasAdminRights(chats.get(chat.id))) {
+            AndroidUtilities.runOnUIThread(() -> {
+                sortDialogs(null);
+                com.radolyn.ayugram.folders.FolderCounters.scheduleRecount(currentAccount);
+                getNotificationCenter().postNotificationName(NotificationCenter.dialogsNeedReload);
+            });
+        }
         if (chat instanceof TLRPC.TL_community) {
             final long communityId = chat.id;
             if (getChatFull(communityId) == null) {
@@ -7441,6 +7461,10 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void deleteMessages(ArrayList<Integer> messages, ArrayList<Long> randoms, TLRPC.EncryptedChat encryptedChat, long dialogId, boolean forAll, int mode, boolean cacheOnly, long taskId, TLObject taskRequest, int topicId, boolean movedToScheduled, int movedToScheduledMessageId) {
+        deleteMessages(messages, randoms, encryptedChat, dialogId, forAll, mode, cacheOnly, taskId, taskRequest, topicId, movedToScheduled, movedToScheduledMessageId, null);
+    }
+
+    public void deleteMessages(ArrayList<Integer> messages, ArrayList<Long> randoms, TLRPC.EncryptedChat encryptedChat, long dialogId, boolean forAll, int mode, boolean cacheOnly, long taskId, TLObject taskRequest, int topicId, boolean movedToScheduled, int movedToScheduledMessageId, java.util.function.Consumer<Boolean> completion) {
         final boolean scheduled = mode == ChatActivity.MODE_SCHEDULED;
         final boolean quickReplies = mode == ChatActivity.MODE_QUICK_REPLIES;
         final boolean welcomeMessages = mode == ChatActivity.MODE_WELCOME_MESSAGES;
@@ -7589,6 +7613,7 @@ public class MessagesController extends BaseController implements NotificationCe
             }
 
             getConnectionsManager().sendRequest(req, (response, error) -> {
+                if (completion != null) AndroidUtilities.runOnUIThread(() -> completion.accept(error == null));
                 if (error == null) {
                     TLRPC.TL_messages_affectedMessages res = (TLRPC.TL_messages_affectedMessages) response;
                     processNewChannelDifferenceParams(res.pts, res.pts_count, channelId);
@@ -7623,6 +7648,7 @@ public class MessagesController extends BaseController implements NotificationCe
             }
 
             getConnectionsManager().sendRequest(req, (response, error) -> {
+                if (completion != null) AndroidUtilities.runOnUIThread(() -> completion.accept(error == null));
                 if (error == null) {
                     TLRPC.TL_messages_affectedMessages res = (TLRPC.TL_messages_affectedMessages) response;
                     processNewDifferenceParams(-1, res.pts, -1, res.pts_count);
@@ -10743,6 +10769,13 @@ public class MessagesController extends BaseController implements NotificationCe
                     if (onEmptyCallback != null && dialogsRes.dialogs.isEmpty()) {
                         AndroidUtilities.runOnUIThread(onEmptyCallback);
                     }
+                } else {
+                    AndroidUtilities.runOnUIThread(() -> {
+                        loadingDialogs.put(folderId, false);
+                        int seconds = error.text != null && error.text.startsWith("FLOOD_WAIT_")
+                                ? Math.max(1, Utilities.parseInt(error.text)) : 16;
+                        dialogRetryAfter.put(folderId, android.os.SystemClock.elapsedRealtime() + seconds * 1000L);
+                    });
                 }
             });
         }

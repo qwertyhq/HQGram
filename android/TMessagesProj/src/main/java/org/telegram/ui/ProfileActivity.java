@@ -13045,7 +13045,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         Context context = actionBar.getContext();
         otherItem.removeAllSubItems();
         if (getDialogId() != 0 && !DialogObject.isEncryptedDialog(getDialogId())) {
-            otherItem.addSubItem(com.radolyn.ayugram.export.ExportChat.ACTION, R.drawable.msg_view_file, getString(R.string.HqChatExport));
+            otherItem.addSubItem(com.radolyn.ayugram.export.ExportChat.ACTION, R.drawable.msg_download, getString(R.string.HqChatExport));
         }
         if (getDialogId() != 0 && getDialogId() != getUserConfig().getClientUserId()) otherItem.addSubItem(com.radolyn.ayugram.lock.LockScreen.ACTION, R.drawable.msg_mini_lock2,
             getString(com.radolyn.ayugram.lock.LockScreen.label(currentAccount, getDialogId())));
@@ -14072,6 +14072,12 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                             return dontApplyPeerColor(color, false);
                         }
                     };
+                    if (viewType == VIEW_TYPE_TEXT_DETAIL) {
+                        // The two labels share a 60 dp row. Keep their baselines, trim the overlapping bottom padding.
+                        textDetailCell.textView.setPadding(dp(6), dp(2), dp(6), 0);
+                        textDetailCell.valueTextView.setPadding(0, dp(1), 0, dp(2));
+                        textDetailCell.rightValueTextView.setPadding(0, dp(1), 0, dp(2));
+                    }
                     textDetailCell.setContentDescriptionValueFirst(true);
                     view = textDetailCell;
                     break;

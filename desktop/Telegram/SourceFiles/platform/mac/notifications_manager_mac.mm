@@ -34,6 +34,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <thread>
 #include <Cocoa/Cocoa.h>
 
+// AyuGram includes
+#include "ayu/ai/hq_ai_digest_notify.h"
+
+
 namespace {
 
 constexpr auto kQuerySettingsEachMs = crl::time(1000);
@@ -112,6 +116,13 @@ using NotificationTokens = Platform::Notifications::NotificationTokens;
 
 - (void) userNotificationCenter:(NSUserNotificationCenter *)center didActivateNotification:(NSUserNotification *)notification {
 	NSDictionary *notificationUserInfo = [notification userInfo];
+	const auto digest = QString::fromNSString([notificationUserInfo objectForKey:@"hqgramDigest"]);
+	if (!digest.isEmpty()) {
+		if (notification.activationType == NSUserNotificationActivationTypeContentsClicked) {
+			crl::on_main([=] { HqAi::ActivateDigestNotification(digest); });
+		}
+		return;
+	}
 	const auto notificationManagerId
 		= Platform::Notifications::NotificationManagerId(notificationUserInfo);
 	DEBUG_LOG(("Received notification with instance %1, mine: %2").arg(notificationManagerId).arg(_managerId));

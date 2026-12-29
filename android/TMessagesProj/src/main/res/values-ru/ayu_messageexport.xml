@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="AyuImageExport">Сообщения в картинку</string>
+    <string name="AyuImageExportHelp">Выберите, что оставить в картинке. Скрытые слова будут закрашены в самом изображении.</string>
+    <string name="AyuImageNames">Показывать имена</string>
+    <string name="AyuImageAvatars">Показывать фото профиля</string>
+    <string name="AyuImageTime">Показывать время</string>
+    <string name="AyuImageMedia">Показывать фотографии сообщений</string>
+    <string name="AyuImageDark">Тёмный фон</string>
+    <string name="AyuImageWatermark">Подпись HQGram</string>
+    <string name="AyuImageChooseMessages">Выбрать сообщения</string>
+    <string name="AyuImageHideWords">Спрятать слова</string>
+    <string name="AyuImageSelectWords">Выделите слова, которые нужно скрыть</string>
+    <string name="AyuImageHide">Спрятать</string>
+    <string name="AyuImageRestore">Вернуть слова</string>
+    <string name="AyuImageAsPhoto">Отправить как фото</string>
+    <string name="AyuImageAsFile">Отправить как файл</string>
+    <string name="AyuImageSave">Сохранить в галерею</string>
+    <string name="AyuImageSaved">Картинка сохранена</string>
+    <string name="AyuImageFailed">Не удалось сохранить картинку. Попробуйте ещё раз.</string>
+    <string name="AyuImageTooLarge">Картинка слишком большая. Оставьте меньше сообщений.</string>
+    <string name="AyuImageEmpty">Выберите хотя бы одно сообщение</string>
+    <string name="AyuImageAttachment">Вложение</string>
+    <string name="AyuImageUnknown">Участник</string>
+</resources>

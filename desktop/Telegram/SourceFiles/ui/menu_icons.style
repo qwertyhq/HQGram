@@ -106,6 +106,7 @@ menuIconStartStream: icon {{ "menu/start_stream", menuIconColor }};
 menuIconStartStreamWith: icon {{ "menu/start_stream_with", menuIconColor }};
 menuIconVideoChat: icon {{ "menu/video_chat", menuIconColor }};
 menuIconTranslate: icon {{ "menu/translate", menuIconColor }};
+menuIconAiPrompt: icon {{ "menu/ai_prompt", menuIconColor }};
 menuIconReportAntiSpam: icon {{ "menu/false_positive", menuIconColor }};
 menuIconSpoiler: icon {{ "menu/spoiler_on", menuIconColor }};
 menuIconQualityHigh: icon {{ "menu/quality_hd", menuIconColor }};
@@ -226,7 +227,7 @@ menuIconPendingRequests: icon {{ "menu/pending_requests-24x24", menuIconColor }}
 menuIconRemovedUsers: icon {{ "menu/removed_users-24x24", menuIconColor }};
 menuIconWelcomeMessage: icon {{ "menu/welcome_message-24x24", menuIconColor }};
 menuIconStar: icon {{ "menu/star", menuIconColor }};
-menuIconGrams: icon {{ "payments/ton_emoji-18x18", menuIconColor, point(3px, 2px) }};
+menuIconGrams: icon {{ "menu/wallet-24x24", menuIconColor }};
 menuIconFragment: icon {{ "fragment", menuIconColor }};
 
 menuIconTTL: icon {{ "menu/auto_delete", menuIconColor }};

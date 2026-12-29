@@ -54,6 +54,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/ai/hq_ai_account.h"
+#include "ayu/ai/hq_ai_chat.h"
+#include "ayu/ai/hq_ai_digest.h"
+#include "ayu/ai/hq_ai_text.h"
+#include "base/invoke_queued.h"
+#include "styles/style_ayu_styles.h"
 
 
 namespace Window {
@@ -152,16 +158,16 @@ void FiltersMenu::setup() {
 	}, _outer.lifetime());
 
 	_parent->heightValue(
-	) | rpl::on_next([=](int height) {
-		const auto width = st::windowFiltersWidth;
-		_outer.setGeometry({ 0, 0, width, height });
-		_menu.resizeToWidth(width);
-		_menu.move(0, 0);
-		_scroll.setGeometry(
-			{ 0, _menu.height(), width, height - _menu.height() });
-		_container->resizeToWidth(width);
-		_container->move(0, 0);
+	) | rpl::on_next([=] {
+		updateGeometry();
 	}, _outer.lifetime());
+	rpl::merge(
+		HqAi::Changes(),
+		Lang::Updated()
+	) | rpl::on_next([=] {
+		updateAssistant();
+	}, _outer.lifetime());
+	updateAssistant();
 
 	auto premium = Data::AmPremiumValue(&_session->session());
 
@@ -212,6 +218,7 @@ void FiltersMenu::setup() {
 
 	Core::App().settings().chatFiltersTabsModeValue(
 	) | rpl::skip(1) | rpl::on_next([=] {
+		updateAssistant();
 		if (!_list) {
 			return;
 		}
@@ -226,6 +233,43 @@ void FiltersMenu::setup() {
 		}
 		refresh();
 	}, _outer.lifetime());
+}
+
+// Always at hand below the folders, whatever their number.
+void FiltersMenu::updateAssistant() {
+	_assistant = nullptr;
+	if (HqAi::Shown(HqAi::Place::Side) && !HqAi::SigningIn()) {
+		const auto mode = tabsMode();
+		_assistant = base::make_unique_q<Ui::SideBarButton>(
+			&_outer,
+			tr::marked(HqAi::Text("AI chat", "ИИ-чат")),
+			buttonStyle());
+		_assistant->setShowIcon(mode != Ui::ChatsFiltersTabsMode::TextOnly);
+		_assistant->setShowText(mode != Ui::ChatsFiltersTabsMode::IconsOnly);
+		_assistant->setIconOverride(&st::hqAiSideIcon, &st::hqAiSideIconActive);
+		_assistant->setClickedCallback([=] {
+			InvokeQueued(&_outer, [=] { HqAi::ShowChat(_session); });
+		});
+		_assistant->show();
+	}
+	updateGeometry();
+}
+
+void FiltersMenu::updateGeometry() {
+	const auto width = st::windowFiltersWidth;
+	const auto height = _parent->height();
+	_outer.setGeometry({ 0, 0, width, height });
+	_menu.resizeToWidth(width);
+	_menu.move(0, 0);
+	auto bottom = height;
+	if (_assistant) {
+		_assistant->resizeToWidth(width);
+		bottom = std::max(height - _assistant->height(), _menu.height());
+		_assistant->move(0, bottom);
+	}
+	_scroll.setGeometry({ 0, _menu.height(), width, bottom - _menu.height() });
+	_container->resizeToWidth(width);
+	_container->move(0, 0);
 }
 
 void FiltersMenu::setupDragAndDrop() {
@@ -834,6 +878,12 @@ void FiltersMenu::showMenu(QPoint position, FilterId id) {
 		auto filteredChats = [=] {
 			return _session->session().data().chatsFilters().chatsList(id);
 		};
+		if (HqAi::Enabled() && !HqAi::SigningIn()) {
+			addAction(HqAi::Text("Digest", "Сводка"),
+				crl::guard(&_outer, [=] { HqAi::ShowFolderDigest(_session, id); }),
+				&st::menuIconSchedule);
+		}
+
 		MarkAsReadMenu::AddChatListAction(
 			_session,
 			MarkAsReadMenu::ChatListKind::Folder,

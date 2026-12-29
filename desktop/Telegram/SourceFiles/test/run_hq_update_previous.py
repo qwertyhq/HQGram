@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the verifier and its tests unchanged from the published pre-Linux tree."""
+"""Run the verifier and its tests unchanged from the two published trees."""
 
 import argparse
 import hashlib
@@ -9,7 +9,10 @@ import subprocess
 import tempfile
 
 
-PREVIOUS = 'e42df78d9b6459f5a1b58dacd0ce95b4dc0de6cb'
+PREVIOUS = {
+    7540300: 'e42df78d9b6459f5a1b58dacd0ce95b4dc0de6cb',
+    7540400: '47e751e81b9e912ed827c1ea2a2987c9f738adf0',
+}
 
 
 def main():
@@ -21,6 +24,12 @@ def main():
     parser.add_argument('--openssl-prefix', type=Path)
     arguments = parser.parse_args()
     os.environ.pop('TZ', None)
+    for build, revision in PREVIOUS.items():
+        print('Testing', build, flush=True)
+        check(root, arguments, revision)
+
+
+def check(root, arguments, revision):
     with tempfile.TemporaryDirectory(prefix='hq-update-previous-') as name:
         work = Path(name)
         include = work / 'include/core'
@@ -30,7 +39,7 @@ def main():
                 ('core/update_hq_verify.h', include / 'update_hq_verify.h'),
                 ('test/test_hq_update_verify.cpp', work / 'previous_test_hq_update_verify.cpp')):
             data = subprocess.run(
-                ['git', 'show', PREVIOUS + ':Telegram/SourceFiles/' + original],
+                ['git', 'show', revision + ':Telegram/SourceFiles/' + original],
                 cwd=root, check=True, capture_output=True).stdout
             destination.write_bytes(data)
             print('Unchanged', original, hashlib.sha256(data).hexdigest(), flush=True)

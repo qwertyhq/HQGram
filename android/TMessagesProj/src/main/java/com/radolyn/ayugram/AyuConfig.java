@@ -32,6 +32,17 @@ public final class AyuConfig {
         return AyuExclusions.hideRead(account, dialogId) || startedAt <= readsResumedAt.get(account);
     }
 
+    /** Same toggle path as the three visible local settings, with an explicit target value. */
+    public static void setAssistantOption(int account, String option, boolean value) {
+        Option target = switch (option) {
+            case "DELETED" -> Option.DELETED;
+            case "HISTORY" -> Option.HISTORY;
+            case "HIDE_SPONSORED" -> Option.HIDE_SPONSORED;
+            default -> throw new IllegalArgumentException();
+        };
+        if (target.get(account) != value) target.toggle(account);
+    }
+
     enum Option {
         MASTER(R.string.AyuGhost, false),
         READ(R.string.AyuRead, true),

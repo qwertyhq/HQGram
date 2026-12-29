@@ -4,6 +4,7 @@
  * You should have received a copy of the license in this archive (see LICENSE).
  *
  * Copyright Nikolai Kudashov, 2013-2018.
+ * Изменено для HQGram.
  */
 
 package org.telegram.messenger;
@@ -352,7 +353,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
     private float pressedProgress;
     private int animateFromIsPressed;
     private String uniqKeyPrefix;
-    private ArrayList<Runnable> loadingOperations = new ArrayList<>();
+    private final ArrayList<Runnable> loadingOperations = new ArrayList<>();
     private boolean attachedToWindow;
     private boolean videoThumbIsSame;
     private boolean allowLoadingOnAttachedOnly = false;
@@ -3220,7 +3221,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
     }
 
     public void addLoadingImageRunnable(Runnable loadOperationRunnable) {
-        loadingOperations.add(loadOperationRunnable);
+        com.radolyn.ayugram.media.AyuImageLoading.add(loadingOperations, loadOperationRunnable);
     }
 
     public ArrayList<Runnable> getLoadingOperations() {

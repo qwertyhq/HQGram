@@ -6,7 +6,10 @@
  * Copyright Nikolai Kudashov, 2013-2018.
  */
 
+// Изменено для HQGram
 package org.telegram.messenger;
+
+import com.radolyn.ayugram.downloads.FileTransferLifecycle;
 
 import android.text.TextUtils;
 import android.util.SparseArray;
@@ -225,8 +228,7 @@ public class FileLoader extends BaseController {
     private static SparseArray<File> mediaDirs = null;
     private FileLoaderDelegate delegate = null;
 
-    private int lastReferenceId;
-    private final ConcurrentHashMap<Integer, Object> parentObjectReferences = new ConcurrentHashMap<>();
+    private final FileTransferLifecycle.References<Object> parentObjectReferences = new FileTransferLifecycle.References<>();
 
     private static final FileLoader[] Instance = new FileLoader[UserConfig.MAX_ACCOUNT_COUNT];
 
@@ -290,9 +292,7 @@ public class FileLoader extends BaseController {
     }
 
     public int getFileReference(Object parentObject) {
-        int reference = lastReferenceId++;
-        parentObjectReferences.put(reference, parentObject);
-        return reference;
+        return parentObjectReferences.put(parentObject);
     }
 
     public Object getParentObject(int reference) {
@@ -830,6 +830,20 @@ public class FileLoader extends BaseController {
     }
 
 
+    private static boolean isOwnMediaDocument(MessageObject message, TLRPC.Document document) {
+        if (message == null || document == null) return false;
+        TLRPC.Document primary = message.getDocumentFast();
+        TLRPC.MessageMedia media = MessageObject.getMedia(message.messageOwner);
+        return FileTransferLifecycle.ownsDocument(document.id, primary == null ? null : primary.id,
+            media == null ? null : media.alt_documents, d -> d.id, FileLoader::isVideoQualityDocument);
+    }
+
+    private static boolean isVideoQualityDocument(TLRPC.Document document) {
+        for (TLRPC.DocumentAttribute attribute : document.attributes)
+            if (attribute instanceof TLRPC.TL_documentAttributeVideo) return true;
+        return false;
+    }
+
     private FileLoadOperation loadFileInternal(final TLRPC.Document document, final SecureDocument secureDocument, final WebFile webDocument, TLRPC.TL_fileLocationToBeDeprecated location, final ImageLocation imageLocation, Object parentObject, final String locationExt, final long locationSize, int priority, FileLoadOperationStream stream, final long streamOffset, boolean streamPriority, final int cacheType) {
         String fileName;
         if (location != null) {
@@ -854,7 +868,7 @@ public class FileLoader extends BaseController {
             loadOperationPathsUI.put(fileName, new LoadOperationUIObject());
         }
 
-        if (document != null && parentObject instanceof MessageObject && ((MessageObject) parentObject).putInDownloadsStore && !((MessageObject) parentObject).isAnyKindOfSticker()) {
+        if (document != null && parentObject instanceof MessageObject && ((MessageObject) parentObject).putInDownloadsStore && !((MessageObject) parentObject).isAnyKindOfSticker() && isOwnMediaDocument((MessageObject) parentObject, document)) {
             getDownloadController().startDownloadFile(document, (MessageObject) parentObject);
         }
 
@@ -1023,7 +1037,7 @@ public class FileLoader extends BaseController {
                 }
                 if (parentObject instanceof MessageObject) {
                     MessageObject messageObject = (MessageObject) parentObject;
-                    if (document != null && messageObject.putInDownloadsStore) {
+                    if (document != null && messageObject.putInDownloadsStore && !messageObject.isAnyKindOfSticker() && isOwnMediaDocument(messageObject, document)) {
                         getDownloadController().onDownloadComplete(messageObject);
                     }
                 }
@@ -1048,8 +1062,10 @@ public class FileLoader extends BaseController {
                     delegate.fileDidFailedLoad(fileName, reason);
                 }
 
-                if (document != null && parentObject instanceof MessageObject && reason == 0) {
-                    getDownloadController().onDownloadFail((MessageObject) parentObject, reason);
+                if (document != null && parentObject instanceof MessageObject messageObject && reason == 0) {
+                    if (messageObject.putInDownloadsStore && !messageObject.isAnyKindOfSticker() && isOwnMediaDocument(messageObject, document)) {
+                        getDownloadController().onDownloadFail(messageObject, reason);
+                    }
                 } else if (reason == -1) {
                     LaunchActivity.checkFreeDiscSpaceStatic(2);
                 }

@@ -222,6 +222,7 @@ public class ProxySettingsActivity extends BaseFragment {
                         return;
                     }
 
+                    SharedConfig.ProxyInfo oldMetadata = new SharedConfig.ProxyInfo(currentProxyInfo.settings);
                     currentProxyInfo.settings = ProxySettings.builder()
                         .setType(currentType)
                         .setAddress(inputFields[FIELD_IP].getText().toString())
@@ -231,6 +232,7 @@ public class ProxySettingsActivity extends BaseFragment {
                         .setSecret(currentType != ProxySettings.Type.SOCKS5 ? inputFields[FIELD_SECRET].getText().toString() : "")
                         .build();
 
+                    com.radolyn.ayugram.proxy.ProxyController.moved(oldMetadata, currentProxyInfo);
                     SharedPreferences preferences = MessagesController.getGlobalMainSettings();
                     SharedPreferences.Editor editor = preferences.edit();
                     boolean enabled;

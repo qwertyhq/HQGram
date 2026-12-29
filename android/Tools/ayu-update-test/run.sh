@@ -16,7 +16,7 @@ bt=$sdk/build-tools/36.0.0
 jar=$sdk/platforms/android-36/android.jar
 device() { "$sdk/platform-tools/adb" -s "$serial" "$@"; }
 name=$(device emu avd name | tr -d '\r' | head -1)
-[[ -n "$name" && "$name" != aleria-* && $(device shell getprop ro.kernel.qemu | tr -d '\r') == 1 ]] || exit 2
+[[ "$name" == ayu* && $(device shell getprop ro.kernel.qemu | tr -d '\r') == 1 ]] || exit 2
 echo "AVD $name"
 code=$(device shell dumpsys package com.hqgram.messenger | sed -n 's/^ *versionCode=\([0-9]*\).*/\1/p' | head -1)
 if [[ -n "$code" && "$code" -gt 74599 ]]; then

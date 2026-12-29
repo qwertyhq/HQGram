@@ -223,7 +223,22 @@ int main(int argc, char **argv) {
 	payload = Payload();
 	payload["linux"] = Asset(u"HQGram-7.5.4-7540201-linux-x64.tar.xz"_s);
 	const auto all = VerifyHQManifest(Envelope(payload, key), 7540200);
-	Check(all && !all->linuxAsset.name.isEmpty(), "Linux archive accepted");
+	Check(all && !all->linuxAsset.name.isEmpty() && all->linuxDeb.name.isEmpty(),
+		"Linux archive without package accepted");
+	payload["linux_deb"] = Asset(u"HQGram-7.5.4-7540201-linux-amd64.deb"_s);
+	const auto deb = VerifyHQManifest(Envelope(payload, key), 7540200);
+	Check(deb && !deb->linuxDeb.name.isEmpty(), "Debian package accepted");
+	for (const auto name : {
+		u"HQGram-7.5.4-7540201-linux-x64.deb"_s,
+		u"HQGram-7.5.5-7540201-linux-amd64.deb"_s,
+		u"HQGram-7.5.4-7540202-linux-amd64.deb"_s,
+		u"../HQGram-7.5.4-7540201-linux-amd64.deb"_s,
+	}) {
+		payload["linux_deb"] = Asset(name);
+		Check(!VerifyHQManifest(Envelope(payload, key), 7540200),
+			"invalid Debian package rejected");
+	}
+	payload.remove("linux_deb");
 	payload.remove("macos");
 	payload.remove("windows");
 	Check(bool(VerifyHQManifest(Envelope(payload, key), 7540200)),

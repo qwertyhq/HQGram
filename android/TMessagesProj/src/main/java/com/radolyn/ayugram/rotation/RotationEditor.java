@@ -53,7 +53,7 @@ final class RotationEditor extends AyuSettingsPage {
     @Override protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         Rotation.State s = Rotation.state(owner,emoji);
         if (emoji) {
-            TextDetailSettingsCell cell = new TextDetailSettingsCell(getContext());
+            TextDetailSettingsCell cell = RotationSettings.detailCell(getContext());
             cell.setTextAndValue(getString(R.string.HqRotatePick),getString(R.string.HqEmojiStatus),false);
             if (!draft.value.isEmpty()) RotationSettings.icon(cell.getTextView(),draft.value);
             cell.setOnClickListener(this::pick);
@@ -86,29 +86,30 @@ final class RotationEditor extends AyuSettingsPage {
         if (index > 0) items.add(UItem.asButton(5,getString(R.string.HqRotateUp),String.valueOf(index+1)));
         if (index < s.entries.size()-(original == null ? 0 : 1))
             items.add(UItem.asButton(6,getString(R.string.HqRotateDown),String.valueOf(index+1)));
-        if (original != null) items.add(UItem.asButton(7,getString(R.string.Delete)).red());
         items.add(UItem.asButton(8,getString(R.string.Save)));
         items.add(UItem.asButton(9,getString(R.string.Cancel)));
+        if (original != null) {
+            items.add(UItem.asShadow(null));
+            items.add(UItem.asButton(7,getString(R.string.Delete)).red());
+        }
     }
 
     private View days() {
         LinearLayout row = new LinearLayout(getContext());
-        row.setPadding(dp(6),dp(6),dp(6),dp(12));
+        row.setClickable(true); // Keeps the list from clearing a held day.
+        row.setOrientation(LinearLayout.VERTICAL);
         for (int i=0; i<7; i++) {
             int bit = 1<<i;
-            boolean selected = (draft.days & bit) != 0;
-            TextView chip = new TextView(getContext());
-            chip.setGravity(Gravity.CENTER);
-            chip.setText(RotationSettings.day(i));
-            chip.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,13);
-            chip.setSelected(selected);
-            chip.setTextColor(getThemedColor(selected ? Theme.key_featuredStickers_buttonText : Theme.key_windowBackgroundWhiteBlackText));
-            chip.setBackground(Theme.createRoundRectDrawable(dp(18),getThemedColor(selected ? Theme.key_featuredStickers_addButton : Theme.key_windowBackgroundGray)));
-            chip.setOnClickListener(v -> {
+            TextCheckCell cell = new TextCheckCell(getContext(),getResourceProvider());
+            String day = java.time.DayOfWeek.of(i+1).getDisplayName(java.time.format.TextStyle.FULL,
+                LocaleController.getInstance().getCurrentLocale());
+            cell.setTextAndCheck(day,(draft.days & bit)!=0,i<6);
+            cell.setBackground(Theme.getSelectorDrawable(false));
+            cell.setOnClickListener(v -> {
                 draft.days ^= bit;
                 update(draft.days == 0 ? R.string.HqRotateDayError : 0);
             });
-            row.addView(chip,LayoutHelper.createLinear(0,36,1f,2,0,2,0));
+            row.addView(cell,LayoutHelper.createLinear(-1,-2));
         }
         return row;
     }
@@ -174,15 +175,15 @@ final class RotationEditor extends AyuSettingsPage {
     private void custom() {
         LinearLayout box = new LinearLayout(getContext());
         box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(21),dp(8),dp(21),0);
         LinearLayout row = new LinearLayout(getContext());
         NumberPicker hours = picker(row,168,draft.duration/3600,R.string.HqRotateHours);
         NumberPicker minutes = picker(row,59,draft.duration/60%60,R.string.HqRotateMinutes);
         box.addView(row);
-        TextView hint = new TextView(getContext());
-        hint.setGravity(Gravity.CENTER);
-        hint.setText(getString(R.string.HqRotateRange));
-        hint.setTextColor(getThemedColor(Theme.key_dialogTextGray));
-        box.addView(hint);
+        TextInfoPrivacyCell info = new TextInfoPrivacyCell(getContext(),getResourceProvider());
+        info.setText(getString(R.string.HqRotateRange));
+        TextView hint = info.getTextView();
+        box.addView(info);
         AlertDialog dialog = new AlertDialog.Builder(getParentActivity()).setView(box)
                 .setPositiveButton(getString(R.string.OK),null).setNegativeButton(getString(R.string.Cancel),null).create();
         showDialog(dialog);

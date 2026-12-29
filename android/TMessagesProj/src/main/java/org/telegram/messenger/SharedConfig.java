@@ -866,6 +866,7 @@ public class SharedConfig {
     }
 
     public static void clearConfig() {
+        com.radolyn.ayugram.ai.AiSettings.reset();
         saveIncomingPhotos = false;
         appLocked = false;
         passcodeType = PASSCODE_TYPE_PIN;
@@ -1511,10 +1512,14 @@ public class SharedConfig {
     }
 
     public static boolean isProxyEnabled() {
-        return MessagesController.getGlobalMainSettings().getBoolean("proxy_enabled", false) && currentProxy != null;
+        // Login can be shown before the proxy list has been loaded.
+        SharedPreferences preferences = MessagesController.getGlobalMainSettings();
+        return com.radolyn.ayugram.proxy.ProxyController.effective(preferences.getBoolean("proxy_enabled", false))
+                && ProxySettings.fromSharedPreferences(preferences).isValid();
     }
 
     public static void deleteProxy(ProxyInfo proxyInfo) {
+        com.radolyn.ayugram.proxy.ProxyController.remove(proxyInfo);
         if (currentProxy == proxyInfo) {
             currentProxy = null;
             SharedPreferences preferences = MessagesController.getGlobalMainSettings();

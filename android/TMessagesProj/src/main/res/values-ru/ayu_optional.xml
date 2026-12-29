@@ -1,0 +1,15 @@
+<resources>
+    <string name="HqOptional">Жесты и функции чата</string>
+    <string name="HqQuick">Быстрый выбор фото и стикеров</string>
+    <string name="HqSwipe">Действия при смахивании</string>
+    <string name="HqSwipeOrder">Выбор и порядок действий</string>
+    <string name="HqForwardAnonymous">Пересылка без автора при удержании</string>
+    <string name="HqSearchByTypeOption">Поиск по виду сообщения</string>
+    <string name="HqImageExport">Сохранять сообщения как картинку</string>
+    <string name="HqPdfReader">Открывать PDF в HQGram</string>
+    <string name="HqPauseProxy">Отключать прокси при работе VPN</string>
+    <string name="HqGestureHelp">Удерживайте скрепку или смайлик и проведите пальцем к нужной картинке. Чтобы выбрать действие над сообщением, смахните его влево и проведите вверх или вниз. Настройка прокси действует для всех аккаунтов.</string>
+    <string name="HqNotifyAccounts">Уведомления по аккаунтам</string>
+    <string name="HqNotifyAccountsHelp">Текущий аккаунт всегда получает уведомления. Для остальных учитываются галочки ниже и общая настройка уведомлений всех аккаунтов.</string>
+    <string name="HqOptionalTranslation">Перевод чатов</string>
+</resources>

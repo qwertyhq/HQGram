@@ -508,6 +508,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     private ActionBarMenuItem downloadsItem;
     private DownloadProgressIcon downloadProgressIcon;
     private boolean downloadsItemVisible;
+    private ActionBarMenuItem assistantItem;
     public ActionBarMenuItem searchItem;
     private ActionBarMenuItem optionsItem;
     private ActionBarMenuItem speedItem;
@@ -3383,6 +3384,12 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         fragmentSearchFieldWatcher.setDoNotCloseAfterFieldEmpty();
 
         if (initialDialogsType == DIALOGS_TYPE_DEFAULT) {
+            if (!onlySelect && folderId==0 && communityId==0) {
+                assistantItem=menu.addItem(9745,R.drawable.msg_bot);
+                assistantItem.setContentDescription(getString(R.string.HqAiTitle));
+                assistantItem.setVisibility(com.radolyn.ayugram.ai.Assistant.enabled()?View.VISIBLE:View.GONE);
+                assistantItem.setOnClickListener(v -> com.radolyn.ayugram.ai.AssistantChat.open(this,0));
+            }
             optionsItem = menu.addItem(4, R.drawable.ic_ab_other);
             optionsItem.setContentDescription(LocaleController.getString(R.string.AccDescrMoreOptions));
             optionsItem.setOnClickListener(v -> {
@@ -3621,13 +3628,13 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                         return 0;
                     }
                     if (tabId == filterTabsView.getDefaultTabId()) {
-                        return getMessagesStorage().getMainUnreadCount();
+                        return com.radolyn.ayugram.folders.FolderCounters.getMainUnreadCount(currentAccount);
                     }
                     ArrayList<MessagesController.DialogFilter> dialogFilters = getMessagesController().getDialogFilters();
                     if (tabId < 0 || tabId >= dialogFilters.size()) {
                         return 0;
                     }
-                    return getMessagesController().getDialogFilters().get(tabId).unreadCount;
+                    return com.radolyn.ayugram.folders.FolderCounters.getUnreadCount(currentAccount, dialogFilters.get(tabId));
                 }
 
                 @Override
@@ -3781,6 +3788,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                                     FilterCreateActivity.FilterInvitesBottomSheet.show(DialogsActivity.this, finalFilter, null);
                                 }
                             })
+                            .addIf(!defaultTab && finalFilter != null && !finalFilter.locked && com.radolyn.ayugram.ai.Assistant.enabled(),
+                                R.drawable.msg_calendar2, LocaleController.getString(R.string.HqAiDigest),
+                                () -> com.radolyn.ayugram.ai.DigestPicker.folder(DialogsActivity.this, finalFilter))
                             .addIf(!defaultTab, R.drawable.msg_delete, LocaleController.getString(R.string.FilterDeleteItem), true, () -> {
                                 showDeleteAlert(dialogFilter);
                             })
@@ -7042,6 +7052,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     @Override
     public void onResume() {
         super.onResume();
+        if (assistantItem!=null) assistantItem.setVisibility(com.radolyn.ayugram.ai.Assistant.enabled()?View.VISIBLE:View.GONE);
         if (hasMainTabs && folderId == 0 && communityId == 0 && !onlySelect && isMainDialogList()) {
             if (onlineNow == null) onlineNow = new com.radolyn.ayugram.online.OnlineNow(this);
             onlineNow.overlay(onlineOverlay);
@@ -10449,8 +10460,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
         checkUi_itemDownloadsVisibility();
 
-        final SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("mainconfig", Activity.MODE_PRIVATE);
-        boolean proxyEnabled = preferences.getBoolean("proxy_enabled", false);
+        boolean proxyEnabled = SharedConfig.isProxyEnabled();
         final boolean connected = currentConnectionState == ConnectionsManager.ConnectionStateConnected || currentConnectionState == ConnectionsManager.ConnectionStateUpdating;
         proxyMenuSubItem.setSubtext(getString(proxyEnabled ? (connected ? R.string.MenuProxyConnected : R.string.MenuProxyConnecting) : R.string.MenuProxyDisabled));
         proxyDrawable.setConnected(proxyEnabled, connected, animated);
@@ -10879,6 +10889,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             updateVisibleRows(MessagesController.UPDATE_MASK_SELECT_DIALOG);
         } else if (id == NotificationCenter.notificationsSettingsUpdated) {
             updateVisibleRows(0);
+            com.radolyn.ayugram.folders.FolderCounters.scheduleRecount(currentAccount);
         } else if (id == NotificationCenter.messageReceivedByAck || id == NotificationCenter.messageReceivedByServer || id == NotificationCenter.messageSendError) {
             updateVisibleRows(MessagesController.UPDATE_MASK_SEND_STATE);
         } else if (id == NotificationCenter.didSetPasscode) {
@@ -13588,6 +13599,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
     private void showItemOptions() {
         ItemOptions io = ItemOptions.makeOptions(this, optionsItem);
+        if (com.radolyn.ayugram.ai.Assistant.enabled()) {
+            io.add(R.drawable.msg_bot,getString(R.string.HqAiTitle),() -> com.radolyn.ayugram.ai.AssistantChat.open(this,0));
+            io.add(R.drawable.msg_markunread, getString(R.string.HqAiMissed),
+                () -> com.radolyn.ayugram.ai.Assistant.missed(this));
+        }
         io.setColors(getThemedColor(Theme.key_actionBarDefaultTitle), getThemedColor(Theme.key_actionBarDefaultTitle));
         io.setDimAlpha(0x08);
 
@@ -13746,12 +13762,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 presentFragment(new ProxyListActivity());
             });
 
-            final SharedPreferences preferences = ApplicationLoader.applicationContext
-                    .getSharedPreferences("mainconfig", Activity.MODE_PRIVATE);
-
-            final String proxyAddress = preferences.getString("proxy_ip", "");
-            final boolean proxyEnabled = preferences.getBoolean("proxy_enabled", false);
-            final boolean proxyVisible = proxyEnabled && !TextUtils.isEmpty(proxyAddress)
+            final boolean proxyVisible = SharedConfig.isProxyEnabled()
                     || getMessagesController().blockedCountry && !SharedConfig.proxyList.isEmpty();
 
             if (proxyVisible) {

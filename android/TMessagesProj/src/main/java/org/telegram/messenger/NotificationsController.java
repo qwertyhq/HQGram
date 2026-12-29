@@ -4,6 +4,7 @@
  * You should have received a copy of the license in this archive (see LICENSE).
  *
  * Copyright Nikolai Kudashov, 2013-2018.
+ * Изменено для HQGram.
  */
 
 package org.telegram.messenger;
@@ -11,6 +12,7 @@ package org.telegram.messenger;
 import com.radolyn.ayugram.filters.HiddenPeers;
 
 import com.radolyn.ayugram.notifications.AyuNotificationIds;
+import com.radolyn.ayugram.notifications.UnreadSnapshot;
 
 // AyuGram
 import com.radolyn.ayugram.notifications.AyuNotificationIcons;
@@ -118,6 +120,7 @@ public class NotificationsController extends BaseController implements Notificat
     private final ArrayList<MessageObject> delayedPushMessages = new ArrayList<>();
     private final LongSparseArray<SparseArray<MessageObject>> pushMessagesDict = new LongSparseArray<>();
     private final LongSparseArray<MessageObject> fcmRandomMessagesDict = new LongSparseArray<>();
+    private final UnreadSnapshot<MessageObject> unreadSnapshots = new UnreadSnapshot<>(NotificationsController::isSamePushMessage);
     private final LongSparseArray<Point> smartNotificationsDialogs = new LongSparseArray<>();
     private static NotificationManagerCompat notificationManager = null;
     private static NotificationManager systemNotificationManager = null;
@@ -391,7 +394,7 @@ public class NotificationsController extends BaseController implements Notificat
     public void showTonConnectNotification(String dapp, long time) {
         notificationsQueue.postRunnable(() -> {
             if (!getUserConfig().isClientActivated()
-                    || !SharedConfig.showNotificationsForAllAccounts && currentAccount != UserConfig.selectedAccount) {
+                    || !com.radolyn.ayugram.notifications.AccountNotifications.shouldShow(currentAccount)) {
                 return;
             }
             try {
@@ -457,6 +460,7 @@ public class NotificationsController extends BaseController implements Notificat
             pushMessages.clear();
             pushMessagesDict.clear();
             fcmRandomMessagesDict.clear();
+            unreadSnapshots.clear();
             pushDialogs.clear();
             wearNotificationsIds.clear();
             lastWearNotifiedMessageId.clear();
@@ -1257,6 +1261,7 @@ public class NotificationsController extends BaseController implements Notificat
                 }
                 if (isFcm && !messageObject.isOauthPush) {
                     getMessagesStorage().putPushMessage(messageObject);
+                    unreadSnapshots.track(messageObject);
                 }
 
                 long originalDialogId = dialogId;
@@ -1587,12 +1592,23 @@ public class NotificationsController extends BaseController implements Notificat
         });
     }
 
-    public void processLoadedUnreadMessages(LongSparseArray<Integer> dialogs, ArrayList<TLRPC.Message> messages, ArrayList<MessageObject> push, ArrayList<TLRPC.User> users, ArrayList<TLRPC.Chat> chats, ArrayList<TLRPC.EncryptedChat> encryptedChats, Collection<StoryNotification> storyPushes) {
+    public int queueUnreadSnapshot() {
+        return unreadSnapshots.queue();
+    }
+
+    private static boolean isSamePushMessage(MessageObject a, MessageObject b) {
+        return a == b || UnreadSnapshot.isSamePushMessage(a.currentAccount, a.getDialogId(), a.getId(), a.messageOwner.random_id,
+            b.currentAccount, b.getDialogId(), b.getId(), b.messageOwner.random_id);
+    }
+
+    public void processLoadedUnreadMessages(LongSparseArray<Integer> dialogs, ArrayList<TLRPC.Message> messages, ArrayList<MessageObject> push, ArrayList<TLRPC.User> users, ArrayList<TLRPC.Chat> chats, ArrayList<TLRPC.EncryptedChat> encryptedChats, Collection<StoryNotification> storyPushes, int unreadSnapshot) {
         getMessagesController().putUsers(users, true);
         getMessagesController().putChats(chats, true);
         getMessagesController().putEncryptedChats(encryptedChats, true);
 
         notificationsQueue.postRunnable(() -> {
+            if (!unreadSnapshots.shouldApply(unreadSnapshot)) return;
+            List<MessageObject> missingPushes = unreadSnapshots.apply(unreadSnapshot, pushMessages);
             pushDialogs.clear();
             pushMessages.clear();
             pushMessagesDict.clear();
@@ -1693,14 +1709,12 @@ public class NotificationsController extends BaseController implements Notificat
                 }
             }
 
-            if (push != null) {
-                for (int a = 0; a < push.size(); a++) {
-                    MessageObject messageObject = push.get(a);
+            ArrayList<MessageObject> pushes = unreadSnapshots.merge(push, missingPushes, pushMessages);
+            if (!pushes.isEmpty()) {
+                for (int a = 0; a < pushes.size(); a++) {
+                    MessageObject messageObject = pushes.get(a);
                     if (HiddenPeers.hide(currentAccount, messageObject)) continue;
                     int mid = messageObject.getId();
-                    if (pushMessagesDict.indexOfKey(mid) >= 0) {
-                        continue;
-                    }
                     if (isPersonalMessage(messageObject)) {
                         personalCount++;
                     }
@@ -1808,7 +1822,7 @@ public class NotificationsController extends BaseController implements Notificat
             if (!UserConfig.getInstance(a).isClientActivated()) {
                 continue;
             }
-            if (!SharedConfig.showNotificationsForAllAccounts && UserConfig.selectedAccount != a) {
+            if (!com.radolyn.ayugram.notifications.AccountNotifications.shouldShow(a)) {
                 continue;
             }
 
@@ -4199,7 +4213,7 @@ public class NotificationsController extends BaseController implements Notificat
     }
 
     private void showOrUpdateNotification(boolean notifyAboutLast) {
-        if (!getUserConfig().isClientActivated() || pushMessages.isEmpty() && storyPushMessages.isEmpty() || !SharedConfig.showNotificationsForAllAccounts && currentAccount != UserConfig.selectedAccount) {
+        if (!getUserConfig().isClientActivated() || pushMessages.isEmpty() && storyPushMessages.isEmpty() || !com.radolyn.ayugram.notifications.AccountNotifications.shouldShow(currentAccount)) {
             dismissNotification();
             return;
         }

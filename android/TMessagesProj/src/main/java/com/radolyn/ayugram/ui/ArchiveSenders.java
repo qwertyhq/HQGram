@@ -52,7 +52,7 @@ final class ArchiveSenders extends RecyclerListView.SelectionAdapter {
             public void onTextChanged(CharSequence s, int start, int before, int count) {}
             public void afterTextChanged(Editable s) { adapter.filter(s.toString()); }
         });
-        picker.show();
+        AyuPaneDialogs.show(f,picker);
         Utilities.globalQueue.postRunnable(() -> {
             try {
                 ArrayList<Long> closed = new ArrayList<>(com.radolyn.ayugram.lock.ChatLocks.ids(slot));

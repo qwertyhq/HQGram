@@ -85,6 +85,11 @@
     <uses-sdk tools:overrideLibrary="com.google.mlkit.vision.segmentation.subject"/>
 
     <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <category android:name="android.intent.category.BROWSABLE"/>
+            <data android:scheme="https"/>
+        </intent>
         <package android:name="com.google.android.apps.maps"/>
         <intent>
             <action android:name="android.intent.action.VIEW"/>
@@ -493,6 +498,10 @@
             </intent-filter>
         </receiver>
 
+        <!-- An untrusted PDF is parsed with an isolated UID and only its read-only descriptor. -->
+        <service android:name="com.radolyn.ayugram.pdf.PdfService"
+            android:process=":hq_pdf" android:isolatedProcess="true" android:exported="false" />
+
         <!-- The widget engine (HTML widgets' code): no permissions, files or network; one process for every widget. -->
         <service
             android:name="org.telegram.utils.twidget.WidgetEngineService"
@@ -518,6 +527,19 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+        <receiver android:name="com.radolyn.ayugram.ai.DigestAlarm$Receiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <service android:name="com.radolyn.ayugram.ai.DigestAlarm$Service"
+            android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <service android:name="com.radolyn.ayugram.ai.SignInService"
+            android:exported="false" android:foregroundServiceType="dataSync" />
         <service android:name="com.radolyn.ayugram.export.ExportService"
             android:exported="false" android:foregroundServiceType="dataSync" />
 

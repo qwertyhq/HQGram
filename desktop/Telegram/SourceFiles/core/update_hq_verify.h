@@ -20,6 +20,7 @@ struct HQManifest {
 	HQAsset macos;
 	HQAsset windows;
 	HQAsset linuxAsset;
+	HQAsset linuxDeb;
 };
 
 [[nodiscard]] std::optional<HQManifest> VerifyHQManifest(

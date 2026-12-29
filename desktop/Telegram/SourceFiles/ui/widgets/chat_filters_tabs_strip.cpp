@@ -45,6 +45,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/ai/hq_ai_account.h"
+#include "ayu/ai/hq_ai_digest.h"
+#include "ayu/ai/hq_ai_text.h"
 
 
 namespace Ui {
@@ -94,6 +97,12 @@ void ShowMenu(
 			tr::lng_filters_context_edit(tr::now),
 			[=] { EditExistingFilter(controller, id); },
 			&st::menuIconEdit);
+
+		if (HqAi::Enabled() && !HqAi::SigningIn()) {
+			addAction(HqAi::Text("Digest", "Сводка"),
+				crl::guard(parent, [=] { HqAi::ShowFolderDigest(controller, id); }),
+				&st::menuIconSchedule);
+		}
 
 		MarkAsReadMenu::AddChatListAction(
 			controller,

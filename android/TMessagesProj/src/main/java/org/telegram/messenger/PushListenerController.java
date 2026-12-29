@@ -1,3 +1,4 @@
+// Изменено для HQGram
 package org.telegram.messenger;
 
 import static org.telegram.messenger.LocaleController.getString;
@@ -111,9 +112,10 @@ public class PushListenerController {
                 int currentAccount = -1;
                 String loc_key = null;
                 String jsonString = null;
+                NativeByteBuffer buffer = null;
                 try {
                     byte[] bytes = Base64.decode(data, Base64.URL_SAFE);
-                    NativeByteBuffer buffer = new NativeByteBuffer(bytes.length);
+                    buffer = new NativeByteBuffer(bytes.length);
                     buffer.writeBytes(bytes);
                     buffer.position(0);
 
@@ -1531,6 +1533,8 @@ public class PushListenerController {
                         FileLog.e("error in loc_key = " + loc_key + " json " + jsonString);
                     }
                     FileLog.e(e);
+                } finally {
+                    if (buffer != null) buffer.reuse();
                 }
             });
         });

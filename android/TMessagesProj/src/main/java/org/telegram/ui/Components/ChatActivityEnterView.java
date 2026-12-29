@@ -4,11 +4,13 @@
  * You should have received a copy of the license in this archive (see LICENSE).
  *
  * Copyright Nikolai Kudashov, 2013-2018.
+ * Изменено для HQGram.
  */
 
 package org.telegram.ui.Components;
 
 import com.radolyn.ayugram.SendConfirmation;
+import com.radolyn.ayugram.quick.*;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.dpf2;
@@ -292,7 +294,7 @@ public class ChatActivityEnterView extends FrameLayout implements
     public interface ChatActivityEnterViewDelegate {
 
         default void onEditTextScroll() {}
-        
+
         default void onContextMenuOpen() {}
 
         default void onContextMenuClose() {}
@@ -322,6 +324,8 @@ public class ChatActivityEnterView extends FrameLayout implements
         void onMessageEditEnd(boolean loading);
 
         void didPressAttachButton();
+
+        default void didSelectQuickPhoto(MediaController.PhotoEntry photo,boolean notify,int scheduleDate,int scheduleRepeatPeriod,boolean forceDocument) {}
 
         default void didPressStreamingStop() {}
 
@@ -486,6 +490,34 @@ public class ChatActivityEnterView extends FrameLayout implements
     private boolean sendRoundEnabled = true;
     private boolean sendVoiceEnabled = true;
     public boolean sendPlainEnabled = true;
+    private QuickTilesMenu.Touch quickAttachTouch,quickStickerTouch;
+
+    private boolean quickAllowed(boolean stickers) {
+        if(parentFragment==null || parentFragment.getParentLayout()==null || parentFragment.getParentLayout().getOverlayContainerView()==null || parentFragment.getParentActivity()==null
+                || parentFragment.isPaused() || parentFragment.getChatActivityEnterView()!=this || isPaused
+                || dictTrashShown() || emojiButton.isFormatMode() || isEphemeralMessageVisible() || isRichDraftActive()
+                || !TextUtils.isEmpty(getSlowModeTimer()) || isInScheduleMode()
+                || adjustPanLayoutHelper!=null && adjustPanLayoutHelper.animationInProgress()) return false;
+        android.view.accessibility.AccessibilityManager accessibility=(android.view.accessibility.AccessibilityManager)getContext().getSystemService(Context.ACCESSIBILITY_SERVICE);
+        if(accessibility!=null && accessibility.isTouchExplorationEnabled()) return false;
+        TLRPC.Chat group=parentFragment.getCurrentChat();
+        TLRPC.User user=parentFragment.getCurrentUser();
+        TLRPC.UserFull full=user==null?null:MessagesController.getInstance(currentAccount).getUserFull(user.id);
+        if(SharedConfig.appLocked || SharedConfig.isWaitingForPasscodeEnter || MessagesController.getInstance(currentAccount).getSendPaidMessagesStars(dialog_id)>0) return false;
+
+        boolean writable=stickers?!emojiButtonRestricted && !isPopupShowing() && (group==null || ChatObject.canSendStickers(group)):
+            attachLayoutPaddingAlpha!=0f && dictationButtonsHidden==0f && parentFragment.allowSendPhotos();
+        return QuickGesture.allowed(com.radolyn.ayugram.ExtraOptions.enabled(currentAccount,"quick"),
+            DialogObject.isEncryptedDialog(dialog_id),com.radolyn.ayugram.lock.ChatLocks.configured(currentAccount,dialog_id),
+            group!=null && group.noforwards || full!=null && (full.noforwards_my_enabled || full.noforwards_peer_enabled),
+            isEditingMessage(),isRecordingAudioVideo(),writable);
+    }
+
+    private void closeQuickMenus() {
+        if(quickAttachTouch!=null) quickAttachTouch.close();
+        if(quickStickerTouch!=null) quickStickerTouch.close();
+    }
+
     private boolean emojiButtonRestricted;
 
 
@@ -4121,6 +4153,17 @@ public class ChatActivityEnterView extends FrameLayout implements
                 }
             }
         });
+        quickStickerTouch=new QuickTilesMenu.Touch(()->quickAllowed(true),anchor->{
+            if(!quickAllowed(true)) return null;
+            final int slot=currentAccount;
+            final long target=dialog_id,owner=UserConfig.getInstance(slot).getClientUserId();
+            java.util.function.BooleanSupplier valid=()->slot==currentAccount && target==dialog_id && owner==UserConfig.getInstance(slot).getClientUserId() && quickAllowed(true);
+            QuickStickersMenu menu=new QuickStickersMenu(parentFragment,anchor,valid,sticker->{
+                if(valid.getAsBoolean()) onStickerSelected(sticker,null,"recent",null,false,true,0,0);
+            });
+            return menu.isClosed()?null:menu;
+        });
+        emojiButton.setOnTouchListener(quickStickerTouch);
         messageEditTextContainer.addView(emojiButton, LayoutHelper.createFrame(DEFAULT_HEIGHT, DEFAULT_HEIGHT, Gravity.BOTTOM | Gravity.LEFT, 2, 0, 0, 0));
         setEmojiButtonImage(false, false);
 
@@ -4244,6 +4287,19 @@ public class ChatActivityEnterView extends FrameLayout implements
                 }
                 delegate.didPressAttachButton();
             });
+            quickAttachTouch=new QuickTilesMenu.Touch(()->quickAllowed(false),anchor->{
+                if(!quickAllowed(false)) return null;
+                final long target=dialog_id;
+                final int owner=currentAccount;
+                final long user=UserConfig.getInstance(owner).getClientUserId();
+                return new QuickAttachMenu(parentFragment,anchor,()->owner==currentAccount && target==dialog_id && user==UserConfig.getInstance(owner).getClientUserId() && quickAllowed(false),new QuickAttachMenu.Delegate(){
+                    @Override public void gallery(){if(quickAllowed(false) && delegate!=null) delegate.didPressAttachButton();}
+                    @Override public void send(MediaController.PhotoEntry photo,boolean notify,int date,int repeat,boolean document){
+                        if(quickAllowed(false) && delegate!=null) delegate.didSelectQuickPhoto(photo,notify,date,repeat,document);
+                    }
+                });
+            });
+            attachButton.setOnTouchListener(quickAttachTouch);
             attachButton.setContentDescription(getString(R.string.AccDescrAttachButton));
             updateFieldRight(1);
         }
@@ -10866,6 +10922,7 @@ public class ChatActivityEnterView extends FrameLayout implements
     }
 
     public void onDestroy() {
+        closeQuickMenus();
         aiAlwaysCancel(false); // [AI-ALWAYS]
         if (voiceLive != null) { // [VOICE-LIVE]
             voiceLive.onDestroy();
@@ -11029,6 +11086,7 @@ public class ChatActivityEnterView extends FrameLayout implements
     private Runnable hideKeyboardRunnable;
 
     public void onPause() {
+        closeQuickMenus();
         isPaused = true;
         if (voiceLive != null) voiceLive.dispose("chat paused"); // [VOICE-LIVE]
         if (dictHold() && recordingAudioVideo) dictRecordingStop(); // [DICT-VOICE] nothing records: the text stays
@@ -11108,6 +11166,7 @@ public class ChatActivityEnterView extends FrameLayout implements
     }
 
     public void setDialogId(long id, int account) {
+        closeQuickMenus();
         dialog_id = id;
         AndroidUtilities.runOnUIThread(this::updateAiAlways); // [AI-ALWAYS] after the account switch below
         if (currentAccount != account) {
@@ -20613,7 +20672,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         text.text = message[0].toString();
         return text;
     }
-    
+
     private WindowInsetsInAppController windowInsetsInAppController;
 
     public void setInAppInsetsController(WindowInsetsInAppController inAppInsetsController) {

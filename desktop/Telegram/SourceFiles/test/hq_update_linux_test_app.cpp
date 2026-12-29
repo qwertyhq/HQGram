@@ -1,4 +1,6 @@
 #include "core/update_hq_linux.h"
+#include "core/update_hq_cache.h"
+#include "core/update_hq_deb.h"
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDir>
@@ -22,6 +24,28 @@ void Write(const QString &path, const QByteArray &data) {
 } // namespace
 
 int main(int argc, char **argv) {
+	using namespace Core::HQLinuxUpdate;
+	if (const auto result = RunPackageInstaller(argc, argv, 7540300)) {
+		return *result;
+	}
+	if (argc == 3 && QByteArray(argv[1]) == "pkexec") {
+		return int(InstallPackage(QFile::decodeName(argv[2])));
+	}
+	if (argc == 3 && QByteArray(argv[1]) == "restart") {
+		using namespace Qt::StringLiterals;
+		SchedulePackageRestart(QFile::decodeName(argv[2]),
+			{ u"-many"_s, u"-url"_s, u"-startintray"_s });
+		RestartPackageIfRequested();
+		return 3;
+	}
+	if (argc == 3 && QByteArray(argv[1]) == "cache") {
+		const auto manifest = Core::ReadHQCache(QFile::decodeName(argv[2]), 7540300);
+		if (!manifest) {
+			return 3;
+		}
+		QTextStream(stdout) << Core::HQCacheDetails::PlatformAsset(*manifest).name;
+		return 0;
+	}
 	if (const auto result = Core::HQLinuxUpdate::RunHelper(argc, argv, 7540300)) {
 		return *result;
 	}

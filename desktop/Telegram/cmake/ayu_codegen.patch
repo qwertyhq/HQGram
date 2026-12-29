@@ -1,0 +1,73 @@
+diff --git a/codegen/lang/subsets.cpp b/codegen/lang/subsets.cpp
+index c1a3373..dcb38a9 100644
+--- a/codegen/lang/subsets.cpp
++++ b/codegen/lang/subsets.cpp
+@@ -196,4 +196,5 @@ void Scan(const QByteArray &content, Scanned &result) {
+-		if (data[i] != 'l'
+-			|| data[i + 1] != 'n'
+-			|| data[i + 2] != 'g'
+-			|| data[i + 3] != '_'
++		const auto isKeyPrefix = (data[i] == 'l' && data[i + 1] == 'n'
++			&& data[i + 2] == 'g' && data[i + 3] == '_')
++			|| (data[i] == 'a' && data[i + 1] == 'y'
++				&& data[i + 2] == 'u' && data[i + 3] == '_');
++		if (!isKeyPrefix
+diff --git a/codegen/style/generator.cpp b/codegen/style/generator.cpp
+index 2526efd..7fb9530 100644
+--- a/codegen/style/generator.cpp
++++ b/codegen/style/generator.cpp
+@@ -38,0 +39,14 @@ const auto kMustBeContrast = std::map<QString, QString>{
++const auto kWideMultiplicable = std::map<QString, QString>{
++	{"msgMaxWidth", "1.0"},
++	{"historyGroupWidthMax", "1.0"},
++	{"msgServicePhotoWidth", "1.0"},
++	// tied to `msgMaxWidth` (should have the same mult, or previews would look bad)
++	{"maxMediaSize", "1.0"},
++	{"maxGifSize", "0.6"},
++	{"maxStickerSize", "0.6"},
++	{"maxVideoMessageSize", "0.75"},
++	{"maxAnimatedEmojiSize", "0.6"},
++	{"maxWallPaperWidth", "1.0"},
++	{"maxWallPaperHeight", "1.0"},
++};
++
+@@ -290 +304,2 @@ QString Generator::valueAssignmentCode(
+-		bool ignoreCopy) const {
++		bool ignoreCopy,
++		const QString& name) const {
+@@ -301 +316,6 @@ QString Generator::valueAssignmentCode(
+-	case Tag::Pixels: return pxValueName(value.Int());
++	case Tag::Pixels: {
++		if (kWideMultiplicable.contains(name)) {
++			return QString("AyuUiSettings::getWideMultiplied(%1, %2)").arg(pxValueName(value.Int())).arg(kWideMultiplicable.at(name));
++		}
++		return pxValueName(value.Int());
++	} break;
+@@ -319,0 +340,3 @@ QString Generator::valueAssignmentCode(
++		if (kWideMultiplicable.contains(name)) {
++			return QString("{ AyuUiSettings::getWideMultiplied(%1, %3), AyuUiSettings::getWideMultiplied(%2, %3) }").arg(pxValueName(v.width), pxValueName(v.height)).arg(kWideMultiplicable.at(name));
++		}
+@@ -643,0 +667,12 @@ bool Generator::writeIncludesInSource() {
++	const auto ayuIncluded = !module_.enumVariables([=](const Variable &value) -> bool
++	{
++		for (const auto &name : value.name) {
++			if (kWideMultiplicable.contains(name)) {
++				return false;
++			}
++		}
++		return true;
++	});
++	if (ayuIncluded) {
++		source_->include("ayu/ayu_ui_settings.h");
++	}
+@@ -998 +1033 @@ void init_" << baseName_ << "(int scale) {\n\
+-		auto value = valueAssignmentCode(variable.value);
++		auto value = valueAssignmentCode(variable.value, false, variable.name.first());
+diff --git a/codegen/style/generator.h b/codegen/style/generator.h
+index 19a9f38..17df8b5 100644
+--- a/codegen/style/generator.h
++++ b/codegen/style/generator.h
+@@ -38 +38,2 @@ private:
+-		bool ignoreCopy = false) const;
++		bool ignoreCopy = false,
++		const QString& name = QString()) const;

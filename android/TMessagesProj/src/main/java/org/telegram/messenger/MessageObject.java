@@ -363,6 +363,7 @@ public class MessageObject {
     private boolean generatedWithCompactMode;
     private float generatedWithFontSize;
     public boolean wasJustSent;
+    public boolean localFullWidthArticle;
     public boolean isBotPendingDraft;
 
     public static Pattern urlPattern;
@@ -8753,7 +8754,7 @@ public class MessageObject {
     }
 
     private int getParentWidth() {
-        if (preview && parentWidth > 0)
+        if ((preview || localFullWidthArticle) && parentWidth > 0)
             return parentWidth;
         if (AndroidUtilities.isTablet())
             return type == TYPE_ARTICLE ? getTabletChatWidth() : AndroidUtilities.getMinTabletSide();

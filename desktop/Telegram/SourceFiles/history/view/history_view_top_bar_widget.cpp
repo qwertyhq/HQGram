@@ -33,6 +33,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_stories.h"
 #include "data/data_user.h"
 #include "dialogs/dialogs_main_list.h"
+#include "history/view/controls/history_view_agent_model.h"
 #include "history/view/history_view_send_action.h"
 #include "history/history.h"
 #include "info/profile/info_profile_values.h"
@@ -76,6 +77,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/ai/hq_ai_account.h"
+#include "ayu/ai/hq_ai_button.h"
+#include "ayu/ai/hq_ai_messages.h"
+#include "ayu/ai/hq_ai_text.h"
+#include "ayu/hq_lock.h"
 #include "ayu/hq_typing.h"
 #include "boxes/peers/edit_participants_box.h"
 #include "data/data_chat_filters.h"
@@ -143,6 +149,7 @@ TopBarWidget::TopBarWidget(
 , _menuToggle(this, st::topBarMenuToggle)
 , _recentActions(this, st::topBarRecentActions)
 , _admins(this, st::topBarAdmins)
+, _assistant(this, st::hqAiHeaderButton)
 , _titlePeerText(st::windowMinWidth / 3)
 , _onlineUpdater([=] { updateOnlineDisplay(); }) {
 	setAttribute(Qt::WA_OpaquePaintEvent);
@@ -196,6 +203,20 @@ TopBarWidget::TopBarWidget(
 				ParticipantsBoxController::Role::Admins);
 		}
 	});
+
+	_assistant->setAccessibleName(HqAi::Text("AI assistant", "ИИ-помощник"));
+	_assistant->setClickedCallback([=] {
+		if (const auto history = _activeChat.key.history()) {
+			const auto topic = _activeChat.key.topic();
+			HqAi::ShowMenu(_controller, history, topic ? topic->rootId().bare : 0);
+		}
+	});
+	rpl::merge(
+		HqAi::Changes(),
+		AyuLock::Changes(&controller->session())
+	) | rpl::on_next([=] {
+		updateControlsVisibility();
+	}, lifetime());
 
 	AyuSettings::getInstance().quickAdminShortcutsChanges(
 	) | rpl::on_next([=](bool) {
@@ -347,6 +368,17 @@ void TopBarWidget::connectingAnimationCallback() {
 
 void TopBarWidget::refreshLang() {
 	InvokeQueued(this, [this] { updateControlsGeometry(); });
+}
+
+bool TopBarWidget::startCall() {
+	if (!window()->isActiveWindow()
+		|| !_call->isVisible()
+		|| showSelectedActions()
+		|| _searchMode) {
+		return false;
+	}
+	call({});
+	return true;
 }
 
 void TopBarWidget::call(Calls::StartOutgoingCallArgs args) {
@@ -1012,6 +1044,12 @@ void TopBarWidget::setActiveChat(
 				updateControlsGeometry();
 			}, _activeChatLifetime);
 
+			Controls::AgentChatStateValue(
+				peer
+			) | rpl::on_next([=] {
+				updateOnlineDisplay();
+			}, _activeChatLifetime);
+
 			if (const auto channel = peer->asChannel()) {
 				if (channel->canEditStories()
 					&& !channel->owner().stories().albumIdsCountKnown(
@@ -1409,6 +1447,13 @@ void TopBarWidget::updateControlsGeometry() {
 		_rightTaken += _admins->width();
 	}
 
+	_assistant->setVisible(_assistantAllowed
+		&& (width() >= st::hqAiHeaderMinWidth));
+	_assistant->moveToRight(_rightTaken, otherButtonsTop);
+	if (!_assistant->isHidden()) {
+		_rightTaken += _assistant->width();
+	}
+
 	_search->moveToRight(_rightTaken, otherButtonsTop);
 	if (!_search->isHidden()) {
 		_rightTaken += _search->width() + st::topBarCallSkip;
@@ -1545,6 +1590,15 @@ void TopBarWidget::updateControlsVisibility() {
 	_recentActions->setVisible(amChannelAdmin);
 	_admins->setVisible(amChannelAdmin
 		|| (shortcutsChannel && shortcutsChannel->isMegagroup()));
+
+	const auto assisted = (section == Section::History
+		|| (section == Section::Replies && _activeChat.key.topic()))
+		? _activeChat.key.history() : nullptr;
+	_assistantAllowed = assisted
+		&& HqAi::Shown(HqAi::Place::Header)
+		&& !HqAi::SigningIn()
+		&& !_chooseForReportReason
+		&& HqAi::Allowed(assisted);
 
 	const auto callsEnabled = [&] {
 		if (const auto peer = _activeChat.key.peer()) {
@@ -2063,10 +2117,14 @@ void TopBarWidget::updateOnlineDisplay() {
 	const auto now = base::unixtime::now();
 	bool titlePeerTextOnline = false;
 	if (const auto user = peer->asUser()) {
+		const auto agentStatus = Controls::AgentModelStatusText(
+			Controls::LookupAgentChatState(user).model);
 		if (session().supportMode()
 			&& !session().supportHelper().infoCurrent(user).text.empty()) {
 			text = QString::fromUtf8("\xe2\x9a\xa0\xef\xb8\x8f check info");
 			titlePeerTextOnline = false;
+		} else if (!agentStatus.isEmpty()) {
+			text = agentStatus;
 		} else {
 			text = Data::OnlineText(user, now);
 			titlePeerTextOnline = Data::OnlineTextActive(user, now);

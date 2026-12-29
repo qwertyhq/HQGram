@@ -71,10 +71,9 @@ public final class AyuTabletSplit {
         catch (ClassCastException ignored) { return Float.NaN; }
     }
 
+    /** Follows the window: the application may still have the orientation from before a fold. */
     private static boolean landscape() {
-        Context context = ApplicationLoader.applicationContext;
-        return context != null ? context.getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-                : AndroidUtilities.displaySize.x > AndroidUtilities.displaySize.y;
+        return AndroidUtilities.displaySize.x > AndroidUtilities.displaySize.y;
     }
 
     public static int getLayoutLeftWidth(int fullWidth, int insetLeft, int insetRight) {

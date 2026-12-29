@@ -36,7 +36,7 @@ def package(out):
     build = re.search(r'kHQBuild = ([0-9]+);', header.read_text()).group(1)
     subprocess.run([compiler, f'/DHQBuild={build}',
                     Path(__file__).with_name('hqgram_setup.iss')], check=True)
-    installer = out / f'HQGram-7.5.4-{build}-windows-x64-setup.exe'
+    installer = out / f'HQGram-7.6.0-{build}-windows-x64-setup.exe'
     digest = hashlib.sha256()
     with installer.open('rb') as stream:
         for block in iter(lambda: stream.read(1024 * 1024), b''):
@@ -66,6 +66,8 @@ def main():
                         help='reuse already prepared dependencies')
     parser.add_argument('--build-only', action='store_true',
                         help='skip installer and checksum creation')
+    parser.add_argument('--no-debug-info', action='store_true',
+                        help='smaller and faster: a check build needs no .pdb')
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error('--jobs must be positive')
@@ -84,11 +86,12 @@ def main():
         '-C', str(DESKTOP / 'Telegram/build/hqgram_windows.cmake'),
         '-DTDESKTOP_API_TEST=OFF', '-DDESKTOP_APP_DISABLE_AUTOUPDATE=ON',
         '-DDESKTOP_APP_DISABLE_CRASH_REPORTS=ON',
+        *(['-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT='] if args.no_debug_info else []),
     ], values, env={**os.environ, **values})
     run_build_step([
         'cmake', '--build', 'out', '--config', 'Release',
         '--target', 'Telegram', '--parallel', str(args.jobs), '--', '/v:minimal',
-    ], values)
+    ], values, env={**os.environ, '_LINK_': '/DEBUG:NONE /OPT:REF,NOICF'})  # The .pdb is too big to link.
     if not args.build_only:
         package(OUT)
 

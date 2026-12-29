@@ -1,0 +1,15 @@
+<resources>
+    <string name="HqOptional">Gestures and chat features</string>
+    <string name="HqQuick">Quick photos and stickers</string>
+    <string name="HqSwipe">Swipe actions</string>
+    <string name="HqSwipeOrder">Choose and reorder actions</string>
+    <string name="HqForwardAnonymous">Hold to forward without the author</string>
+    <string name="HqSearchByTypeOption">Filter search by message type</string>
+    <string name="HqImageExport">Save messages as an image</string>
+    <string name="HqPdfReader">Open PDFs in HQGram</string>
+    <string name="HqPauseProxy">Pause proxy when VPN is active</string>
+    <string name="HqGestureHelp">Hold the paperclip or emoji button and slide to a photo or sticker. Swipe a message left and slide up or down to choose an action. The proxy setting applies to all accounts.</string>
+    <string name="HqNotifyAccounts">Account notifications</string>
+    <string name="HqNotifyAccountsHelp">The current account always receives notifications. Other accounts follow your choices here and the global setting for all accounts.</string>
+    <string name="HqOptionalTranslation">Chat translation</string>
+</resources>

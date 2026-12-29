@@ -4,7 +4,7 @@
     <string name="AyuM3ChatFilters">Filters for this chat</string>
     <string name="AyuM3ChatReadReceipts">Read receipts</string>
     <string name="AyuM3ChatTyping">Typing status</string>
-    <string name="AyuM3ChatSaving">Save deleted messages and edits</string>
+    <string name="AyuM3ChatSaving">Save deleted</string>
     <string name="AyuM3ChatDefault">Default</string>
     <string name="AyuM3ChatNever">Never</string>
     <string name="AyuM3ChatAlways">Always</string>

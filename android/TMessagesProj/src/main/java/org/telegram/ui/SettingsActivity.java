@@ -856,6 +856,16 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     }
 
     private void presentSettingFragment(BaseFragment fragment) {
+        // HQGram keeps its own section list in the left pane while a section opens on the right.
+        if (fragment instanceof com.radolyn.ayugram.AyuSettingsActivity && AndroidUtilities.isTablet()
+                && LaunchActivity.instance != null && LaunchActivity.instance.getActionBarLayout() != null) {
+            INavigationLayout main = LaunchActivity.instance.getActionBarLayout();
+            INavigationLayout right = LaunchActivity.instance.getRightActionBarLayout();
+            if (right != null) right.removeAllFragments();
+            main.presentFragment(new INavigationLayout.NavigationParams(fragment)
+                    .setNoAnimation(true).setCheckPresentFromDelegate(false));
+            return;
+        }
         if (AndroidUtilities.isTablet() && LaunchActivity.instance != null && LaunchActivity.instance.getRightActionBarLayout() != null) {
             final INavigationLayout layout = LaunchActivity.instance.getRightActionBarLayout();
             if (!layout.getFragmentStack().isEmpty()) {

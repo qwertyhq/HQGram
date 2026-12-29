@@ -73,6 +73,10 @@ def make_dmg(app, output):
 
 def copy_asset(source, output):
     shutil.copyfile(source, output)
+    return describe_asset(output)
+
+
+def describe_asset(output):
     digest = hashlib.sha256()
     size = 0
     with output.open('rb') as stream:
@@ -192,9 +196,13 @@ def package_release(*, macos, windows, output, key, public_key, version, build, 
             payload['windows'] = copy_asset(
                 windows, stage / f'HQGram-{version}-{build}-windows-x64-setup.exe')
         if linux:
-            check_linux_archive(linux)
+            from hqgram_deb import make_deb
             payload['linux'] = copy_asset(
                 linux, stage / f'HQGram-{version}-{build}-linux-x64.tar.xz')
+            deb = make_deb(stage / payload['linux']['name'], stage, version, build)
+            if deb.stat().st_size > 512 * 1024 * 1024:
+                raise ValueError('Linux package exceeds the installer size limit.')
+            payload['linux_deb'] = describe_asset(deb)
         check_assets(stage, payload, version, build)
         encoded = json.dumps(payload, sort_keys=True, separators=(',', ':')).encode('ascii')
         signature = sign_payload(encoded, key)
@@ -235,7 +243,7 @@ def main():
             public_key=configured_public_key(), version=version, build=build, tag=args.tag)
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
         parser.exit(1, f'hqgram_release.py: {error}\n')
-    for platform in ('macos', 'windows', 'linux'):
+    for platform in ('macos', 'windows', 'linux', 'linux_deb'):
         if platform in payload:
             asset = payload[platform]
             print(f'{asset["sha256"]}  {asset["name"]}')

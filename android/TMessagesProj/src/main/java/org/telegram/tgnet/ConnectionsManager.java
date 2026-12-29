@@ -1,4 +1,7 @@
+// Изменено для HQGram
 package org.telegram.tgnet;
+
+import com.radolyn.ayugram.downloads.FileTransferLifecycle;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
@@ -450,6 +453,10 @@ public class ConnectionsManager extends BaseController {
                         buff.reused = true;
                         responseSize = buff.limit();
                         int magic = buff.readInt32(true);
+                        if (FileTransferLifecycle.droppedRunning(magic)) {
+                            onRequestClear(currentAccount, requestToken, true);
+                            return;
+                        }
                         try {
                             resp = object.deserializeResponse(buff, magic, true);
                         } catch (Exception e2) {
@@ -578,7 +585,6 @@ public class ConnectionsManager extends BaseController {
         ConnectionsManager connectionsManager = getInstance(currentAccount);
         if (connectionsManager == null) return;
         RequestCallbacks callbacks = connectionsManager.requestCallbacks.get(requestToken);
-        connectionsManager.requestCallbacks.remove(requestToken);
         if (callbacks != null) {
             if (callbacks.onComplete != null) {
                 callbacks.onComplete.run(response, errorCode, errorText, networkType, timestamp, requestMsgId, dcId);
@@ -587,6 +593,7 @@ public class ConnectionsManager extends BaseController {
         } else {
 //            FileLog.d("{rc} onRequestComplete(" + currentAccount + ", " + requestToken + "): not found request " + requestToken + "! " + connectionsManager.requestCallbacks.size() + " requests' callbacks");
         }
+        connectionsManager.requestCallbacks.remove(requestToken);
     }
 
     public static void onRequestQuickAck(int currentAccount, int requestToken) {
@@ -654,6 +661,10 @@ public class ConnectionsManager extends BaseController {
     }
 
     public int getConnectionState() {
+        // The native state can still describe the previous route while VPN takes over.
+        if (connectionState == ConnectionStateConnectingToProxy && !SharedConfig.isProxyEnabled()) {
+            return ConnectionStateConnecting;
+        }
         if (connectionState == ConnectionStateConnected && isUpdating) {
             return ConnectionStateUpdating;
         }
@@ -680,7 +691,7 @@ public class ConnectionsManager extends BaseController {
     public void init(int version, int layer, int apiId, String deviceModel, String systemVersion, String appVersion, String langCode, String systemLangCode, String configPath, String logPath, String regId, String cFingerprint, int timezoneOffset, long userId, boolean userPremium, boolean enablePushConnection) {
         final SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("mainconfig", Activity.MODE_PRIVATE);
         final ProxySettings proxySettings = ProxySettings.fromSharedPreferences(preferences);
-        if (preferences.getBoolean("proxy_enabled", false) && proxySettings.isValid()) {
+        if (com.radolyn.ayugram.proxy.ProxyController.effective(preferences.getBoolean("proxy_enabled", false)) && proxySettings.isValid()) {
             if (proxySettings.getType() == ProxySettings.Type.WEB) {
                 int localPort = WebProxyTransport.start(proxySettings.getAddress(), proxySettings.getSecret());
                 native_setProxySettings(currentAccount, "127.0.0.1", localPort != 0 ? localPort : 9, "", "",
@@ -1002,6 +1013,7 @@ public class ConnectionsManager extends BaseController {
     }
 
     public static void setProxySettings(boolean enabled, ProxySettings settings) {
+        enabled = com.radolyn.ayugram.proxy.ProxyController.effective(enabled);
         String address = "";
         int port = 0;
         String username = "";

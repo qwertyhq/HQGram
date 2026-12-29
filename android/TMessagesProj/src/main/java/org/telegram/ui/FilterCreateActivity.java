@@ -1,4 +1,9 @@
+/* Изменено для HQGram. */
 package org.telegram.ui;
+
+import com.radolyn.ayugram.folders.FolderPolicy;
+import com.radolyn.ayugram.folders.FolderRoles;
+import org.telegram.ui.Cells.TextCheckCell;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.dpf2;
@@ -132,6 +137,7 @@ public class FilterCreateActivity extends BaseFragment {
     private boolean newFilterAnimations = true;
     private int newFilterFlags;
     private int newFilterColor;
+    private int newRoleMode;
     private ArrayList<Long> newAlwaysShow;
     private ArrayList<Long> newNeverShow;
     private LongSparseIntArray newPinned;
@@ -225,6 +231,7 @@ public class FilterCreateActivity extends BaseFragment {
 
     @Override
     public boolean onFragmentCreate() {
+        newRoleMode = creatingNew ? FolderPolicy.NONE : FolderRoles.getMode(currentAccount, filter.id);
         updateRows();
         return super.onFragmentCreate();
     }
@@ -296,6 +303,23 @@ public class FilterCreateActivity extends BaseFragment {
         nameRow = items.size();
         items.add(ItemInner.asEdit());
         items.add(ItemInner.asShadow(null));
+        if (!filter.isChatlist()) {
+            items.add(ItemInner.asCheck(LocaleController.getString(R.string.HqFolderAdmin), newRoleMode == FolderPolicy.ADMIN)
+                .whenClicked(v -> {
+                    newRoleMode = newRoleMode == FolderPolicy.ADMIN ? FolderPolicy.NONE : FolderPolicy.ADMIN;
+                    if (newRoleMode == FolderPolicy.ADMIN) {
+                        newFilterFlags &= ~(MessagesController.DIALOG_FILTER_FLAG_CONTACTS | MessagesController.DIALOG_FILTER_FLAG_NON_CONTACTS | MessagesController.DIALOG_FILTER_FLAG_BOTS);
+                        newFilterFlags |= MessagesController.DIALOG_FILTER_FLAG_GROUPS | MessagesController.DIALOG_FILTER_FLAG_CHANNELS;
+                        if (!nameChangedManually && TextUtils.isEmpty(newFilterName)) {
+                            newFilterName = LocaleController.getString(R.string.HqFolderAdmin);
+                            if (nameEditTextCell != null) nameEditTextCell.editTextEmoji.setText(newFilterName);
+                        }
+                    }
+                    updateRows();
+                    checkDoneButton(true);
+                }));
+            items.add(ItemInner.asShadow(LocaleController.getString(R.string.HqFolderAdminInfo)));
+        }
         items.add(ItemInner.asHeader(LocaleController.getString(R.string.FilterInclude)));
         items.add(ItemInner.asButton(R.drawable.msg2_chats_add, LocaleController.getString(R.string.FilterAddChats), false).whenClicked(v -> selectChatsFor(true)));
 
@@ -1079,6 +1103,7 @@ public class FilterCreateActivity extends BaseFragment {
         final ArrayList<TLRPC.MessageEntity> entities = getMediaDataController().getEntities(parsedTitle, false);
         saveFilterToServer(filter, newFilterFlags, parsedTitle[0].toString(), entities, !newFilterAnimations, newFilterColor, newAlwaysShow, newNeverShow, newPinned, creatingNew, false, hasUserChanged, true, progress, this, () -> {
 
+            FolderRoles.setMode(currentAccount, filter.id, newFilterFlags, newRoleMode);
             hasUserChanged = false;
             creatingNew = false;
             filter.flags = newFilterFlags;
@@ -1092,51 +1117,7 @@ public class FilterCreateActivity extends BaseFragment {
         });
     }
 
-    private static void processAddFilter(MessagesController.DialogFilter filter, int newFilterFlags, String newFilterName, ArrayList<TLRPC.MessageEntity> newFilterNameEntities, boolean newFilterNoanimate, int newFilterColor, ArrayList<Long> newAlwaysShow, ArrayList<Long> newNeverShow, boolean creatingNew, boolean atBegin, boolean hasUserChanged, boolean resetUnreadCounter, BaseFragment fragment, Runnable onFinish) {
-        if (filter.flags != newFilterFlags || hasUserChanged) {
-            filter.pendingUnreadCount = -1;
-            if (resetUnreadCounter) {
-                filter.unreadCount = -1;
-            }
-        }
-        filter.flags = newFilterFlags;
-        filter.name = newFilterName;
-        filter.entities = newFilterNameEntities;
-        filter.color = newFilterColor;
-        filter.neverShow = newNeverShow;
-        filter.alwaysShow = newAlwaysShow;
-        filter.title_noanimate = newFilterNoanimate;
-        if (creatingNew) {
-            fragment.getMessagesController().addFilter(filter, atBegin);
-        } else {
-            fragment.getMessagesController().onFilterUpdate(filter);
-        }
-        fragment.getMessagesStorage().saveDialogFilter(filter, atBegin, true);
-        if (atBegin) {
-            TLRPC.TL_messages_updateDialogFiltersOrder req = new TLRPC.TL_messages_updateDialogFiltersOrder();
-            ArrayList<MessagesController.DialogFilter> filters = fragment.getMessagesController().getDialogFilters();
-            for (int a = 0, N = filters.size(); a < N; a++) {
-                req.order.add(filters.get(a).id);
-            }
-            fragment.getConnectionsManager().sendRequest(req, null);
-        }
-        if (onFinish != null) {
-            onFinish.run();
-        }
-    }
-
-    public static void saveFilterToServer(MessagesController.DialogFilter filter, int newFilterFlags, String newFilterName, ArrayList<TLRPC.MessageEntity> newFilterNameEntities, boolean newFilterNoanimate, int newFilterColor, ArrayList<Long> newAlwaysShow, ArrayList<Long> newNeverShow, LongSparseIntArray newPinned, boolean creatingNew, boolean atBegin, boolean hasUserChanged, boolean resetUnreadCounter, boolean progress, BaseFragment fragment, Runnable onFinish) {
-        if (fragment == null || fragment.getParentActivity() == null) {
-            return;
-        }
-        AlertDialog progressDialog;
-        if (progress) {
-            progressDialog = new AlertDialog(fragment.getParentActivity(), AlertDialog.ALERT_TYPE_SPINNER);
-            progressDialog.setCanCancel(false);
-            progressDialog.show();
-        } else {
-            progressDialog = null;
-        }
+    public static TLRPC.TL_messages_updateDialogFilter filterRequest(MessagesController.DialogFilter filter, int newFilterFlags, String newFilterName, ArrayList<TLRPC.MessageEntity> newFilterNameEntities, boolean newFilterNoanimate, int newFilterColor, ArrayList<Long> newAlwaysShow, ArrayList<Long> newNeverShow, LongSparseIntArray newPinned, BaseFragment fragment) {
         TLRPC.TL_messages_updateDialogFilter req = new TLRPC.TL_messages_updateDialogFilter();
         req.id = filter.id;
         req.flags |= 1;
@@ -1227,6 +1208,55 @@ public class FilterCreateActivity extends BaseFragment {
                 }
             }
         }
+        return req;
+    }
+
+    public static void processAddFilter(MessagesController.DialogFilter filter, int newFilterFlags, String newFilterName, ArrayList<TLRPC.MessageEntity> newFilterNameEntities, boolean newFilterNoanimate, int newFilterColor, ArrayList<Long> newAlwaysShow, ArrayList<Long> newNeverShow, boolean creatingNew, boolean atBegin, boolean hasUserChanged, boolean resetUnreadCounter, BaseFragment fragment, Runnable onFinish) {
+        if (filter.flags != newFilterFlags || hasUserChanged) {
+            filter.pendingUnreadCount = -1;
+            if (resetUnreadCounter) {
+                filter.unreadCount = -1;
+            }
+        }
+        filter.flags = newFilterFlags;
+        filter.name = newFilterName;
+        filter.entities = newFilterNameEntities;
+        filter.color = newFilterColor;
+        filter.neverShow = newNeverShow;
+        filter.alwaysShow = newAlwaysShow;
+        filter.title_noanimate = newFilterNoanimate;
+        if (creatingNew) {
+            fragment.getMessagesController().addFilter(filter, atBegin);
+        } else {
+            fragment.getMessagesController().onFilterUpdate(filter);
+        }
+        fragment.getMessagesStorage().saveDialogFilter(filter, atBegin, true);
+        if (atBegin) {
+            TLRPC.TL_messages_updateDialogFiltersOrder req = new TLRPC.TL_messages_updateDialogFiltersOrder();
+            ArrayList<MessagesController.DialogFilter> filters = fragment.getMessagesController().getDialogFilters();
+            for (int a = 0, N = filters.size(); a < N; a++) {
+                req.order.add(filters.get(a).id);
+            }
+            fragment.getConnectionsManager().sendRequest(req, null);
+        }
+        if (onFinish != null) {
+            onFinish.run();
+        }
+    }
+
+    public static void saveFilterToServer(MessagesController.DialogFilter filter, int newFilterFlags, String newFilterName, ArrayList<TLRPC.MessageEntity> newFilterNameEntities, boolean newFilterNoanimate, int newFilterColor, ArrayList<Long> newAlwaysShow, ArrayList<Long> newNeverShow, LongSparseIntArray newPinned, boolean creatingNew, boolean atBegin, boolean hasUserChanged, boolean resetUnreadCounter, boolean progress, BaseFragment fragment, Runnable onFinish) {
+        if (fragment == null || fragment.getParentActivity() == null) {
+            return;
+        }
+        AlertDialog progressDialog;
+        if (progress) {
+            progressDialog = new AlertDialog(fragment.getParentActivity(), AlertDialog.ALERT_TYPE_SPINNER);
+            progressDialog.setCanCancel(false);
+            progressDialog.show();
+        } else {
+            progressDialog = null;
+        }
+        TLRPC.TL_messages_updateDialogFilter req = filterRequest(filter, newFilterFlags, newFilterName, newFilterNameEntities, newFilterNoanimate, newFilterColor, newAlwaysShow, newNeverShow, newPinned, fragment);
         fragment.getConnectionsManager().sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
             if (progress) {
                 try {
@@ -1253,6 +1283,7 @@ public class FilterCreateActivity extends BaseFragment {
 
     private boolean hasChanges() {
         hasUserChanged = false;
+        if (FolderPolicy.effective(newFilterFlags, newRoleMode) != FolderRoles.getMode(currentAccount, filter.id)) return true;
         if (filter.alwaysShow.size() != newAlwaysShow.size()) {
             hasUserChanged = true;
         }
@@ -1309,6 +1340,7 @@ public class FilterCreateActivity extends BaseFragment {
     private static final int VIEW_TYPE_HEADER_COLOR_PREVIEW = 9;
     private static final int VIEW_TYPE_COLOR = 10;
     private static final int VIEW_TYPE_HEADER_ANIMATED = 11;
+    private static final int VIEW_TYPE_LOCAL_CHECK = 12;
 
     private static class ItemInner extends AdapterWithDiffUtils.Item {
 
@@ -1317,6 +1349,7 @@ public class FilterCreateActivity extends BaseFragment {
         private CharSequence text;
         private CharSequence subtext;
         private boolean newSpan;
+        private boolean checked;
 
         private boolean include; // or exclude
         private long did;
@@ -1330,6 +1363,13 @@ public class FilterCreateActivity extends BaseFragment {
 
         public ItemInner(int viewType, boolean selectable) {
             super(viewType, selectable);
+        }
+
+        public static ItemInner asCheck(CharSequence text, boolean checked) {
+            ItemInner item = new ItemInner(VIEW_TYPE_LOCAL_CHECK, false);
+            item.text = text;
+            item.checked = checked;
+            return item;
         }
 
         public static ItemInner asHeader(CharSequence text) {
@@ -1414,6 +1454,7 @@ public class FilterCreateActivity extends BaseFragment {
             if (this.viewType != other.viewType) {
                 return false;
             }
+            if (viewType == VIEW_TYPE_LOCAL_CHECK) return checked == other.checked && TextUtils.equals(text, other.text);
             if (viewType == VIEW_TYPE_HEADER_ANIMATED) {
                 return TextUtils.equals(text, other.text) && TextUtils.equals(subtext, other.subtext);
             }
@@ -1475,6 +1516,9 @@ public class FilterCreateActivity extends BaseFragment {
         public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
             View view;
             switch (viewType) {
+                case VIEW_TYPE_LOCAL_CHECK:
+                    view = new TextCheckCell(mContext, resourceProvider);
+                    break;
                 case VIEW_TYPE_HEADER:
                     view = new HeaderCell(mContext, 22);
                     break;
@@ -1599,6 +1643,9 @@ public class FilterCreateActivity extends BaseFragment {
             }
             boolean divider = position + 1 < items.size() && !items.get(position + 1).isShadow();
             switch (holder.getItemViewType()) {
+                case VIEW_TYPE_LOCAL_CHECK:
+                    ((TextCheckCell) holder.itemView).setTextAndCheck(item.text.toString(), item.checked, divider);
+                    break;
                 case VIEW_TYPE_HEADER: {
                     HeaderCell headerCell = (HeaderCell) holder.itemView;
                     if (item.newSpan) {

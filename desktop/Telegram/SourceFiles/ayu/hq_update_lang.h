@@ -31,6 +31,48 @@ inline QString UpdateChangesText() {
 	return UseRussian() ? u"Что нового"_q : u"What’s new"_q;
 }
 
+inline QString UpdatePasswordText() {
+	return UseRussian()
+		? u"Система попросит пароль, чтобы поставить обновление."_q
+		: u"The system will ask for a password to install the update."_q;
+}
+
+inline QString UpdateNoAgentText() {
+	return UseRussian()
+		? u"Система не показала запрос пароля. Открыть страницу загрузки?"_q
+		: u"The system could not show the password prompt. Open the download page?"_q;
+}
+
+inline QString UpdatePackageBusyText() {
+	return UseRussian()
+		? u"Сейчас ставятся другие программы. Повторите через минуту."_q
+		: u"Other software is being installed. Try again in a minute."_q;
+}
+
+inline QString UpdateInstalledText() {
+	return UseRussian()
+		? u"Обновление установлено. Перезапустите HQGram, когда закончите."_q
+		: u"The update is installed. Restart HQGram when you’re finished."_q;
+}
+
+inline QString UpdateInstalledShortText() {
+	return UseRussian() ? u"Перезапустите HQGram"_q : u"Restart HQGram"_q;
+}
+
+inline QString UpdateRestartNowText() {
+	return UseRussian()
+		? u"Обновление установлено. Перезапустить HQGram?"_q
+		: u"The update is installed. Restart HQGram?"_q;
+}
+
+inline QString UpdateInstallingText() {
+	return UseRussian() ? u"Устанавливаем"_q : u"Installing"_q;
+}
+
+inline QString UpdateInstallButtonText() {
+	return UseRussian() ? u"Обновить"_q : u"Update"_q;
+}
+
 inline QString UpdateRestartText() {
 	return UseRussian()
 		? u"Обновление скачано. HQGram перезапустится и установит его."_q

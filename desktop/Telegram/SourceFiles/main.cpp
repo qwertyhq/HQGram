@@ -14,6 +14,7 @@ extern "C" {
 #ifdef HQGRAM_PORTABLE_LINUX
 // AyuGram includes
 #include "ayu/hq_build.h"
+#include "core/update_hq_deb.h"
 #include "core/update_hq_linux.h"
 #endif // HQGRAM_PORTABLE_LINUX
 
@@ -28,6 +29,9 @@ int main(int argc, char *argv[]) {
 
 #ifdef HQGRAM_PORTABLE_LINUX
 	using namespace Core::HQLinuxUpdate;
+	if (const auto result = RunPackageInstaller(argc, argv, Ayu::kHQBuild)) {
+		return *result;
+	}
 	if (const auto result = RunHelper(argc, argv, Ayu::kHQBuild)) {
 		return *result;
 	}
@@ -36,6 +40,12 @@ int main(int argc, char *argv[]) {
 	}
 #endif // HQGRAM_PORTABLE_LINUX
 
-	const auto launcher = Core::Launcher::Create(argc, argv);
-	return launcher ? launcher->exec() : 1;
+	const auto result = [&] {
+		const auto launcher = Core::Launcher::Create(argc, argv);
+		return launcher ? launcher->exec() : 1;
+	}();
+#ifdef HQGRAM_PORTABLE_LINUX
+	RestartPackageIfRequested();
+#endif // HQGRAM_PORTABLE_LINUX
+	return result;
 }

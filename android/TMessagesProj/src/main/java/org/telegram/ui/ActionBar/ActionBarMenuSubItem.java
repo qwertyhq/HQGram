@@ -138,12 +138,32 @@ public class ActionBarMenuSubItem extends FrameLayout implements Theme.Colorable
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         final int insets = edgeInsetTop + edgeInsetBottom;
+        if (subtextView != null && subtextView.getVisibility() == VISIBLE) {
+            // Measure both labels without the fixed menu height, then centre the stack as a unit.
+            super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+            int content = textView.getMeasuredHeight() + subtextView.getMeasuredHeight();
+            int height = Math.max(dp(itemHeight) + insets, content + getPaddingTop() + getPaddingBottom() + dp(8));
+            super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
+            return;
+        }
         super.onMeasure(widthMeasureSpec, View.MeasureSpec.makeMeasureSpec(dp(itemHeight) + insets, View.MeasureSpec.EXACTLY));
         if (expandIfMultiline && textView.getLayout().getLineCount() > 1) {
             super.onMeasure(widthMeasureSpec, View.MeasureSpec.makeMeasureSpec(dp(itemHeight + 8) + insets, View.MeasureSpec.EXACTLY));
         }
     }
 
+    @Override
+    protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+        super.onLayout(changed, left, top, right, bottom);
+        if (subtextView != null && subtextView.getVisibility() == VISIBLE) {
+            int y = getPaddingTop() + (getHeight() - getPaddingTop() - getPaddingBottom()
+                    - textView.getHeight() - subtextView.getHeight()) / 2;
+            textView.offsetTopAndBottom(y - textView.getTop());
+            subtextView.offsetTopAndBottom(textView.getBottom() - subtextView.getTop());
+        }
+    }
+
+    private boolean wrapForSubtitle;
     private int edgeInsetTop, edgeInsetBottom;
 
     /**
@@ -420,6 +440,13 @@ public class ActionBarMenuSubItem extends FrameLayout implements Theme.Colorable
         boolean oldVisible = subtextView.getVisibility() == VISIBLE;
         if (visible != oldVisible) {
             subtextView.setVisibility(visible ? VISIBLE : GONE);
+            if (visible && textView.getMaxLines() == 1) {
+                wrapForSubtitle = true;
+                textView.setSingleLine(false);
+            } else if (!visible && wrapForSubtitle) {
+                textView.setSingleLine(true);
+                wrapForSubtitle = false;
+            }
             FrameLayout.LayoutParams layoutParams = (FrameLayout.LayoutParams) textView.getLayoutParams();
             layoutParams.bottomMargin = visible ? dp(10) : 0;
             textView.setLayoutParams(layoutParams);

@@ -350,9 +350,16 @@ public class MarkdownParser {
     }
 
     public static String parse(String source, ArrayList<TL_iv.PageBlock> blocks) {
+        return parse(source, blocks, null);
+    }
+
+    /** Local messages can restrict the document before any blocks or spans are created. */
+    public static String parse(String source, ArrayList<TL_iv.PageBlock> blocks, java.util.function.Consumer<Node> filter) {
         final java.util.LinkedHashMap<String, String> footnotes = new java.util.LinkedHashMap<>();
-        source = extractFootnoteDefs(source, footnotes);
-        source = rewriteFootnoteRefs(source);
+        if (filter == null) {
+            source = extractFootnoteDefs(source, footnotes);
+            source = rewriteFootnoteRefs(source);
+        }
 
         final java.util.List<Extension> extensions = Arrays.asList(
             StrikethroughExtension.create(),
@@ -388,7 +395,10 @@ public class MarkdownParser {
         final Parser parser = parserBuilder.build();
         final java.util.ArrayDeque<String> orderedMarkers = scanOrderedListMarkers(source);
         final BlockVisitor blockVisitor = new BlockVisitor(blocks, orderedMarkers);
-        parser.parse(source).accept(blockVisitor);
+        blockVisitor.nested = filter != null;
+        final Node document = parser.parse(source);
+        if (filter != null) filter.accept(document);
+        document.accept(blockVisitor);
         blockVisitor.finish();
         appendFootnotes(parser, blocks, footnotes);
         if (blockVisitor.title != null) {
@@ -856,6 +866,19 @@ public class MarkdownParser {
             this.orderedMarkers = orderedMarkers;
         }
 
+        private boolean nested;
+
+        /** Everything inside a list item that is more than one paragraph. */
+        private ArrayList<TL_iv.PageBlock> itemBlocks(Node item) {
+            if (!nested || item.getFirstChild() == item.getLastChild()) return null;
+            final ArrayList<TL_iv.PageBlock> inner = new ArrayList<>();
+            final BlockVisitor visitor = new BlockVisitor(inner);
+            visitor.nested = true;
+            for (Node child = item.getFirstChild(); child != null; child = child.getNext()) child.accept(visitor);
+            visitor.finish();
+            return inner;
+        }
+
         private void emit(TL_iv.PageBlock b) {
             final int s = synth.length();
             synth.append((char) 1);
@@ -1133,6 +1156,15 @@ public class MarkdownParser {
             for (Node child = bulletList.getFirstChild(); child != null; child = child.getNext()) {
                 if (child instanceof ListItem) {
                     final int checkbox = stripCheckboxPrefix(child);
+                    final ArrayList<TL_iv.PageBlock> inner = itemBlocks(child);
+                    if (inner != null) {
+                        final TL_iv.TL_pageListItemBlocks many = new TL_iv.TL_pageListItemBlocks();
+                        many.checkbox = checkbox >= 0;
+                        many.checked = checkbox == 1;
+                        many.blocks = inner;
+                        block.items.add(many);
+                        continue;
+                    }
                     final TL_iv.TL_pageListItemText item = new TL_iv.TL_pageListItemText();
                     if (checkbox >= 0) {
                         item.checkbox = true;
@@ -1155,6 +1187,16 @@ public class MarkdownParser {
                     final String marker = useSource && !orderedMarkers.isEmpty()
                         ? orderedMarkers.poll() : String.valueOf(n++);
                     final int checkbox = stripCheckboxPrefix(child);
+                    final ArrayList<TL_iv.PageBlock> inner = itemBlocks(child);
+                    if (inner != null) {
+                        final TL_iv.TL_pageListOrderedItemBlocks many = new TL_iv.TL_pageListOrderedItemBlocks();
+                        many.checkbox = checkbox >= 0;
+                        many.checked = checkbox == 1;
+                        many.num = marker;
+                        many.blocks = inner;
+                        block.items.add(many);
+                        continue;
+                    }
                     final TL_iv.TL_pageListOrderedItemText item = new TL_iv.TL_pageListOrderedItemText();
                     if (checkbox >= 0) {
                         item.checkbox = true;

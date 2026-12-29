@@ -6,6 +6,11 @@
 // Copyright @Radolyn, 2026
 #include "ayu/ui/context_menu/context_menu.h"
 
+#include "ayu/ai/hq_ai_account.h"
+#include "ayu/ai/hq_ai_boxes.h"
+#include "ayu/ai/hq_ai_button.h"
+#include "ayu/ai/hq_ai_messages.h"
+#include "ayu/ai/hq_ai_text.h"
 #include "api/api_sending.h"
 #include "apiwrap.h"
 #include "ayu/data/messages_storage.h"
@@ -37,6 +42,7 @@
 #include "core/file_utilities.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
+#include "data/data_chat_participant_status.h"
 #include "data/data_forum_topic.h"
 #include "data/data_search_controller.h"
 #include "data/data_session.h"
@@ -281,6 +287,27 @@ bool needToShowItem(ContextMenuVisibility state) {
 			&& base::IsExtendedContextMenuModifierPressed());
 }
 
+void AddAiReplyAction(
+		not_null<Ui::PopupMenu*> menu,
+		not_null<Window::SessionController*> controller,
+		HistoryItem *item) {
+	if (!HqAi::Enabled() || !item || !HqAi::Allowed(item)) {
+		return;
+	}
+	const auto id = item->fullId();
+	const auto session = &controller->session();
+	if (HqAi::HasMessageActions(item)) {
+		menu->addAction(
+			HqAi::Text("AI assistant", "ИИ-помощник"),
+			crl::guard(controller, [=] {
+				if (const auto item = session->data().message(id)) {
+					HqAi::ShowMessageMenu(controller, item);
+				}
+			}),
+			&st::menuIconInfo);
+	}
+}
+
 void AddAyuGramActions(
 		PeerData *peerData,
 		Data::Thread *thread,
@@ -288,6 +315,18 @@ void AddAyuGramActions(
 		const Window::PeerMenuCallback &addCallback) {
 	if (!peerData) {
 		return;
+	}
+
+	const auto history = peerData->owner().history(peerData);
+	if (HqAi::Enabled() && HqAi::Allowed(history)) {
+		const auto rootId = thread ? thread->topicRootId().bare : 0;
+		addCallback(Window::PeerMenuCallback::Args{
+			.text = HqAi::Text("AI assistant", "ИИ-помощник"),
+			.handler = crl::guard(sessionController, [=] {
+				HqAi::ShowMenu(sessionController, history, rootId);
+			}),
+			.icon = &st::menuIconInfo,
+		});
 	}
 
 	const auto &settings = AyuSettings::getInstance();

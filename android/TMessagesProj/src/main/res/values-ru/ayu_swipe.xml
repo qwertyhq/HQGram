@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="AyuSwipeActions">Действия свайпом по сообщению</string>
+    <string name="AyuSwipeEnable">Добавить действие</string>
+    <string name="AyuSwipeDisable">Убрать действие</string>
+    <string name="AyuSwipeUp">Выше</string>
+    <string name="AyuSwipeDown">Ниже</string>
+    <string name="AyuSwipeAuthorless">Переслать без автора</string>
+    <string name="AyuSwipeAuthorlessUnavailable">Выбранные сообщения нельзя переслать без автора</string>
+</resources>

@@ -55,6 +55,22 @@ class LinuxPackageTest(unittest.TestCase):
         values = {'TELEGRAM_API_ID': '12345', 'TELEGRAM_API_HASH': 'a' * 32}
         self.assertEqual(linux.redact(b'12345 ' + b'a' * 32, values), b'[redacted] [redacted]')
 
+    def test_ccache_is_optional_and_keeps_no_secret(self):
+        plain = linux.docker_command(self.root, self.root, self.root, 6, 'image')
+        self.assertNotIn('ccache', ' '.join(plain))
+        cached = linux.docker_command(self.root, self.root, self.root, 6, 'image', self.root / 'cache')
+        self.assertIn(f'type=bind,src={self.root / "cache"},dst=/hqgram-ccache', cached)
+        self.assertEqual(cached[-2:], ['--ccache', '/hqgram-ccache'])
+        folder = self.root / 'cache/a'
+        folder.mkdir(parents=True)
+        secret = '0123456789abcdef' * 2
+        (folder / 'clean.o').write_bytes(b'object')
+        (folder / 'secret.o').write_bytes(b'x' + secret.encode() + b'y')
+        (folder / 'wide.o').write_bytes(b'x' + secret.encode('utf-16-le') + b'y')
+        (folder / 'pieces.o').write_bytes(secret[:8].encode() + b'code' + secret[8:16].encode())
+        self.assertEqual(linux.hqgram_ccache.clean(self.root / 'cache', secret), 3)
+        self.assertEqual([path.name for path in folder.iterdir()], ['clean.o'])
+
     def test_docker_has_private_build_and_only_environment_credentials(self):
         arguments = linux.docker_command(self.root, self.root / 'output', self.root / 'cargo', 6, 'tdesktop:centos_env')
         joined = ' '.join(map(str, arguments))

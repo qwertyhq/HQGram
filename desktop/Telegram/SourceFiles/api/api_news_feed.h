@@ -41,6 +41,7 @@ struct NewsFeedPage {
 	int interests = -1;
 	int units = 0;
 	bool advanced = false;
+	bool refresh = false;
 };
 
 [[nodiscard]] bool NewsAvailable(not_null<Main::Session*> session);
@@ -60,32 +61,38 @@ public:
 	NewsFeed(
 		not_null<Main::Session*> session,
 		NewsFeedType type,
-		const QString &query);
+		const QString &query,
+		bool updateReadMark = true);
 
-	void requestNext(int limit = kNewsFeedPerPage);
+	void requestNext(int limit = kNewsFeedPerPage, bool refresh = false);
+	void resumeAfterPrepend();
 	void requestAds(Fn<void(Data::SponsoredForNews&&)> done);
 
+	[[nodiscard]] bool newDue() const;
 	[[nodiscard]] bool loading() const;
 	[[nodiscard]] bool adsLoading() const;
 	[[nodiscard]] bool full() const;
 	[[nodiscard]] rpl::producer<NewsFeedPage> pages() const;
+	[[nodiscard]] rpl::producer<> errors() const;
 
 private:
-	void requestForYou(int limit);
+	void requestForYou(int limit, bool refresh);
 	void applyPage(const MTPDfeed_feedMessages &data);
-	void applyForYou(const MTPDfeed_forYouFeed &data);
+	void applyForYou(const MTPDfeed_forYouFeed &data, bool refresh);
 
 	const not_null<Main::Session*> _session;
 	const NewsFeedType _type;
 	const QString _query;
+	const bool _updateReadMark;
 	MTP::Sender _api;
 	Data::MessagePosition _offset;
 	base::flat_set<FullMsgId> _delivered;
+	int64 _requestedAt = 0;
 	mtpRequestId _requestId = 0;
 	mtpRequestId _adsRequestId = 0;
 	bool _full = false;
-	bool _adsFinished = false;
 	rpl::event_stream<NewsFeedPage> _pages;
+	rpl::event_stream<> _errors;
 	rpl::lifetime _lifetime;
 
 };

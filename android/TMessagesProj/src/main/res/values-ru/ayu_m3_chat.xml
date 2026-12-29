@@ -4,7 +4,7 @@
     <string name="AyuM3ChatFilters">Фильтры для этого чата</string>
     <string name="AyuM3ChatReadReceipts">Уведомления о прочтении</string>
     <string name="AyuM3ChatTyping">Статус набора текста</string>
-    <string name="AyuM3ChatSaving">Сохранение удалений и правок</string>
+    <string name="AyuM3ChatSaving">Сохранять удалённое</string>
     <string name="AyuM3ChatDefault">По умолчанию</string>
     <string name="AyuM3ChatNever">Никогда</string>
     <string name="AyuM3ChatAlways">Всегда</string>

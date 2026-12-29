@@ -149,6 +149,15 @@ int main(int argc, char **argv) {
 	Check(Read(manifestPath) == valid, "signed envelope persisted verbatim");
 	Check(!ReadHQCache(cache, current), "manifest without installer is not ready");
 	const auto path = QDir(cache).filePath(asset.name);
+	auto deb = LinuxAsset(build, package);
+	deb.name.replace(u"linux-x64.tar.xz"_s, u"linux-amd64.deb"_s);
+	const auto debPath = QDir(cache).filePath(deb.name);
+	Check(Write(debPath, package) && CheckHQCacheFile(cache, deb),
+		"Debian package verified");
+	HQCacheDetails::RetryCleanup(cache, current);
+	Check(QFileInfo::exists(debPath), "newer Debian package retained");
+	HQCacheDetails::RetryCleanup(cache, build);
+	Check(!QFileInfo::exists(debPath), "installed Debian package removed");
 	Check(Write(path, package), "write package");
 	Check(CheckHQCacheFile(cache, asset), "verified cached installer");
 	const auto stale = QDir(cache).filePath(PlatformAsset(current, package).name);

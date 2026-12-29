@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="HqPdfPage">Страница PDF</string>
+    <string name="HqPdfGoto">Перейти к странице</string>
+    <string name="HqPdfSearch">Найти текст</string>
+    <string name="HqPdfSelect">Выделить текст страницы</string>
+    <string name="HqPdfExternal">Открыть в другой программе</string>
+    <string name="HqPdfExternalError">Не нашлось программы, которая откроет этот файл</string>
+    <string name="HqPdfTextUnavailable">Для поиска и выделения текста нужен Android 15 или новее. Перейти к странице можно по её номеру.</string>
+    <string name="HqPdfError">Не удалось открыть PDF. Возможно, он повреждён или защищён паролем. Попробуйте другую программу.</string>
+    <string name="HqPdfPageError">Не удалось показать эту страницу. Попробуйте другую.</string>
+    <string name="HqPdfCounter">%1$d / %2$d</string>
+    <string name="HqPdfWrongPage">Введите существующий номер страницы</string>
+    <string name="HqPdfSearching">Поиск на странице %1$d из %2$d…</string>
+    <string name="HqPdfNoText">На этой странице нет текста, который можно выделить</string>
+    <string name="HqPdfPageNumber">Страница %1$d</string>
+    <string name="HqPdfProtected">В этом чате запрещено копирование</string>
+    <string name="HqPdfTooLarge">Этот PDF слишком большой для просмотра здесь. Предел — 256 МБ.</string>
+</resources>

@@ -196,6 +196,25 @@ void MarkdownDocumentWidget::setClickHandlerContext(
 	_clickHandlerContextRef = std::move(contextRef);
 }
 
+void MarkdownDocumentWidget::setMenuCallback(
+		Fn<void(not_null<Ui::PopupMenu*>)> callback) {
+	_menuCallback = std::move(callback);
+}
+
+void MarkdownDocumentWidget::setRevealLine(int line) {
+	_revealLine = line;
+	update();
+}
+
+void MarkdownDocumentWidget::selectAll() {
+	if (_article) {
+		_selection = _article->fullSelection();
+		_selectionEndpoints = {};
+		setFocus();
+		update();
+	}
+}
+
 void MarkdownDocumentWidget::setArticle(
 		std::shared_ptr<MarkdownArticle> article) {
 	ClickHandler::clearActive(this);
@@ -579,6 +598,9 @@ void MarkdownDocumentWidget::contextMenuEvent(QContextMenuEvent *e) {
 			&st::menuIconCopy);
 	}
 
+	if (_menuCallback) {
+		_menuCallback(_contextMenu.get());
+	}
 	if (_contextMenu->empty()) {
 		_contextMenu = nullptr;
 		return;
@@ -1369,6 +1391,11 @@ MarkdownArticlePaintContext MarkdownDocumentWidget::textPaintContext(
 			});
 		},
 	};
+	if (_revealLine >= 0) {
+		_reveal.activeLine = _revealLine;
+		_reveal.nextLine = 0;
+		context.reveal = &_reveal;
+	}
 	const auto band = articleVisibleBand();
 	context.buttonLoadingCoverage = {
 		.top = band.top,

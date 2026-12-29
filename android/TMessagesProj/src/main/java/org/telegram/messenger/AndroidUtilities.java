@@ -320,7 +320,8 @@ public class AndroidUtilities {
     private static AccessibilityManager accessibilityManager;
     private static Vibrator vibrator;
 
-    private static Boolean isTablet = null, wasTablet = null, isSmallScreen = null;
+    private static Boolean isTablet = null, isSmallScreen = null;
+    private static final com.radolyn.ayugram.ui.AyuTabletMode tabletMode = new com.radolyn.ayugram.ui.AyuTabletMode(); // AyuGram: before the static block, it asks isTablet()
     private static int adjustOwnerClassGuid = 0;
     private static int altFocusableClassGuid = 0;
 
@@ -3083,8 +3084,20 @@ public class AndroidUtilities {
         return ch == '-' || ch == '~';
     }
 
+    /** AyuGram: the configuration of the visible main window wins over the application's, null when the window is hidden. */
+    public static void setWindowTablet(Boolean tablet) {
+        if (tablet == null) {
+            tabletMode.hidden();
+            return;
+        }
+        tabletMode.shown(tablet);
+        if (!tablet.equals(isTablet)) {
+            resetTabletFlag();
+        }
+    }
+
     public static boolean isTabletForce() {
-        return ApplicationLoader.applicationContext != null && ApplicationLoader.applicationContext.getResources().getBoolean(R.bool.isTablet);
+        return tabletMode.resolve(ApplicationLoader.applicationContext != null && ApplicationLoader.applicationContext.getResources().getBoolean(R.bool.isTablet));
     }
 
     public static boolean isTabletInternal() {
@@ -3095,19 +3108,8 @@ public class AndroidUtilities {
     }
 
     public static void resetTabletFlag() {
-        if (wasTablet == null) {
-            wasTablet = isTabletInternal();
-        }
         isTablet = null;
         SharedConfig.updateTabletConfig();
-    }
-
-    public static void resetWasTabletFlag() {
-        wasTablet = null;
-    }
-
-    public static Boolean getWasTablet() {
-        return wasTablet;
     }
 
     public static boolean isTablet() {

@@ -108,9 +108,6 @@
 [submodule "desktop/Telegram/lib_lottie"]
 	path = desktop/Telegram/lib_lottie
 	url = https://github.com/desktop-app/lib_lottie.git
-[submodule "desktop/Telegram/lib_tl"]
-	path = desktop/Telegram/lib_tl
-	url = https://github.com/AyuGram/lib_tl.git
 [submodule "desktop/Telegram/lib_spellcheck"]
 	path = desktop/Telegram/lib_spellcheck
 	url = https://github.com/desktop-app/lib_spellcheck

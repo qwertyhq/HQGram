@@ -6006,7 +6006,13 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     }
 
     public static void saveFile(String fullPath, Context context, final int type, final String name, final String mime, final Utilities.Callback<Uri> onSaved, boolean showProgress) {
+        saveFile(fullPath, context, type, name, mime, onSaved, showProgress, null);
+    }
+
+    // AyuGram: onFailed runs on the UI thread when the file was not saved
+    public static void saveFile(String fullPath, Context context, final int type, final String name, final String mime, final Utilities.Callback<Uri> onSaved, boolean showProgress, final Runnable onFailed) {
         if (fullPath == null || context == null) {
+            if (onFailed != null) AndroidUtilities.runOnUIThread(onFailed);
             return;
         }
 
@@ -6019,6 +6025,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         }
 
         if (file == null) {
+            if (onFailed != null) AndroidUtilities.runOnUIThread(onFailed);
             return;
         }
 
@@ -6110,6 +6117,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                                             }
                                         });
                                     }
+                                    if (onFailed != null) AndroidUtilities.runOnUIThread(onFailed);
                                     return;
                                 }
                             } catch (Throwable e) {
@@ -6154,9 +6162,12 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                     }
                     if (result && onSaved != null) {
                         AndroidUtilities.runOnUIThread(() -> onSaved.run(uri));
+                    } else if (!result && onFailed != null) {
+                        AndroidUtilities.runOnUIThread(onFailed);
                     }
                 } catch (Exception e) {
                     FileLog.e(e);
+                    if (onFailed != null) AndroidUtilities.runOnUIThread(onFailed);
                 }
                 if (finalProgress != null) {
                     AndroidUtilities.runOnUIThread(() -> {

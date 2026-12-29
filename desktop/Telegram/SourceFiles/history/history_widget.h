@@ -257,7 +257,6 @@ public:
 	[[nodiscard]] SuggestOptions suggestOptions(
 		bool skipNoAdminCheck = false) const;
 	bool lastForceReplyReplied(const FullMsgId &replyTo) const;
-	bool lastForceReplyReplied() const;
 	bool cancelReplyOrSuggest(bool lastKeyboardUsed = false);
 	bool cancelReply(bool lastKeyboardUsed = false);
 	bool cancelSuggestPost();
@@ -589,6 +588,8 @@ private:
 	void moveFieldControls();
 	void updateFieldSize();
 	void initAiButton();
+	void initHqAiButton();
+	void updateHqAiButtonVisibility();
 	void updateAiButtonVisibility();
 	void updateAiButtonGeometry();
 	void showAiComposeBox();
@@ -841,7 +842,7 @@ private:
 	bool kbWasHidden() const;
 	[[nodiscard]] bool forceReplyPending() const;
 
-	void switchToSearch(QString query);
+	void switchToSearch(QString query, PeerData *from);
 
 	void validateSubsectionTabs();
 
@@ -971,6 +972,7 @@ private:
 	rpl::event_stream<bool> _sendLockBadge;
 	base::Timer _slowmodeLabelTimer;
 	HistoryView::Controls::ComposeAiButton * const _aiButton = nullptr;
+	HistoryView::Controls::ComposeAiButton * const _hqAiButton = nullptr;
 	Ui::IconButton * const _sendAsFile = nullptr;
 	Ui::IconButton * const _expand = nullptr;
 	Ui::IconButton * const _discardRichDraft = nullptr;

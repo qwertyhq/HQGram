@@ -63,6 +63,7 @@ struct VoiceRecordBarDescriptor {
 	const style::RecordBar *stOverride = nullptr;
 	int recorderHeight = 0;
 	bool lockFromBottom = false;
+	bool textOnly = false; // The host takes only text, without a peer.
 };
 
 class VoiceRecordBar final : public Ui::RpWidget {
@@ -110,6 +111,7 @@ public:
 	[[nodiscard]] rpl::producer<Error> errors() const;
 
 	void requestToSendWithOptions(Api::SendOptions options);
+	void submitText();
 
 	void setRecordingCallbacks(
 		Fn<PeerData*()> peer,
@@ -128,6 +130,7 @@ public:
 	[[nodiscard]] bool isRecordingByAnotherBar() const;
 	[[nodiscard]] bool isTTLButtonShown() const;
 	[[nodiscard]] Speech::Recognizer *recognizer() const;
+	[[nodiscard]] QString liveText() const;
 
 protected:
 	void paintEvent(QPaintEvent *e) override;
@@ -174,7 +177,9 @@ private:
 	void installListenStateFilter();
 
 	void startRecording(std::optional<Ui::RoundVideoResult> prefix = {});
+	[[nodiscard]] bool recognizerAllowed() const;
 	void lockRecognizer();
+	void submitRecognized();
 	void prepareOnSendPress();
 	[[nodiscard]] bool applyListenTrimForResume();
 	void clearResumePrefix();
@@ -205,6 +210,7 @@ private:
 	const not_null<Ui::RpWidget*> _outerContainer;
 	const std::shared_ptr<ChatHelpers::Show> _show;
 	const std::shared_ptr<Ui::SendButton> _send;
+	const bool _textOnly = false;
 	const std::unique_ptr<RecordLock> _lock;
 	const std::unique_ptr<VoiceRecordButton> _level;
 	const std::unique_ptr<CancelButton> _cancel;
@@ -220,6 +226,7 @@ private:
 	crl::time _pausedRawDuration = 0;
 	crl::time _resumeRawDuration = 0;
 	bool _resumeFromTrimmedListen = false;
+	bool _resumeTailLost = false;
 	rpl::variable<bool> _paused;
 	std::shared_ptr<bool> _deleted;
 	base::has_weak_ptr _resultGuard;
@@ -272,9 +279,12 @@ private:
 	bool _fullRecord = false;
 	bool _roundPauseRequested = false;
 
-	std::unique_ptr<Speech::Recognizer> _recognizer;
+	std::shared_ptr<Speech::Recognizer> _recognizer;
 	std::unique_ptr<VoiceLiveText> _liveText;
 	base::unique_qptr<Ui::RpWidget> _liveTextGhost;
+	Fn<rpl::producer<HistoryTranscription>()> _sendingTranscription;
+	rpl::lifetime _submitLifetime;
+	bool _submitting = false;
 
 	const style::font &_cancelFont;
 

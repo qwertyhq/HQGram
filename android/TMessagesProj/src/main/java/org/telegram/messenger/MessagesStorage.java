@@ -4,6 +4,7 @@
  * You should have received a copy of the license in this archive (see LICENSE).
  *
  * Copyright Nikolai Kudashov, 2013-2018.
+ * Изменено для HQGram.
  */
 
 package org.telegram.messenger;
@@ -2356,14 +2357,22 @@ public class MessagesStorage extends BaseController {
                 while (cursor.next()) {
                     final int messageId = cursor.intValue(0);
                     final NativeByteBuffer data = cursor.byteBufferValue(1);
-                    final TLRPC.Message message = TLRPC.Message.TLdeserialize(data, data.readInt32(false), false);
-                    if (message != null) {
-                        message.readAttachPath(data, UserConfig.getInstance(currentAccount).clientUserId);
+                    if (data == null) {
+                        continue;
                     }
-                    if (DialogObject.getPeerDialogId(message.from_id) == userId) {
-                        message.flags2 |= TLObject.FLAG_12;
-                        message.from_rank = rank;
-                        messagesToUpdate.add(new Pair<>(messageId, message));
+                    try {
+                        final TLRPC.Message message = TLRPC.Message.TLdeserialize(data, data.readInt32(false), false);
+                        if (message == null) {
+                            continue;
+                        }
+                        message.readAttachPath(data, UserConfig.getInstance(currentAccount).clientUserId);
+                        if (DialogObject.getPeerDialogId(message.from_id) == userId) {
+                            message.flags2 |= TLObject.FLAG_12;
+                            message.from_rank = rank;
+                            messagesToUpdate.add(new Pair<>(messageId, message));
+                        }
+                    } finally {
+                        data.reuse();
                     }
                 }
                 if (cursor != null) {
@@ -2485,10 +2494,16 @@ public class MessagesStorage extends BaseController {
                     database.executeFast(String.format(Locale.ENGLISH, "DELETE FROM media_topics WHERE uid = %d AND topic_id = %d", dialogId, topicId)).stepThis().dispose();
 
                     SQLitePreparedStatement state_holes = database.executeFast("REPLACE INTO messages_holes_topics VALUES(?, ?, ?, ?)");
-                    SQLitePreparedStatement state_media_holes = database.executeFast("REPLACE INTO media_holes_topics VALUES(?, ?, ?, ?, ?)");
-                    createFirstHoles(dialogId, state_holes, state_media_holes, topic.top_message, topicId);
-                    state_holes.dispose();
-                    state_holes.dispose();
+                    SQLitePreparedStatement state_media_holes = null;
+                    try {
+                        state_media_holes = database.executeFast("REPLACE INTO media_holes_topics VALUES(?, ?, ?, ?, ?)");
+                        createFirstHoles(dialogId, state_holes, state_media_holes, topic.top_message, topicId);
+                    } finally {
+                        state_holes.dispose();
+                        if (state_media_holes != null) {
+                            state_media_holes.dispose();
+                        }
+                    }
                 }
             }
             resetAllUnreadCounters(false);
@@ -2726,6 +2741,8 @@ public class MessagesStorage extends BaseController {
                             }
                         } catch (Exception e) {
                             checkSQLException(e);
+                        } finally {
+                            cursor2.dispose();
                         }
                     }
                     for (TLRPC.TL_forumTopic topic : topics) {
@@ -2805,18 +2822,28 @@ public class MessagesStorage extends BaseController {
                 SQLiteCursor cursor = database.queryFinalized(String.format(Locale.US, "SELECT data FROM messages_v2 WHERE uid = %s AND group_id = %s ORDER BY +date DESC, +mid DESC", topicsToUpdate.get(0).dialogId, groupId));
 
                 ArrayList<MessageObject> messageObjects = null;
-                while (cursor.next()) {
-                    NativeByteBuffer data = cursor.byteBufferValue(0);
-                    TLRPC.Message message = TLRPC.Message.TLdeserialize(data, data.readInt32(false), false);
-                    if (message != null) {
-                        message.readAttachPath(data, UserConfig.getInstance(currentAccount).clientUserId);
+                try {
+                    while (cursor.next()) {
+                        NativeByteBuffer data = cursor.byteBufferValue(0);
+                        if (data == null) {
+                            continue;
+                        }
+                        try {
+                            TLRPC.Message message = TLRPC.Message.TLdeserialize(data, data.readInt32(false), false);
+                            if (message != null) {
+                                message.readAttachPath(data, UserConfig.getInstance(currentAccount).clientUserId);
+                                if (messageObjects == null) {
+                                    messageObjects = new ArrayList<>();
+                                }
+                                messageObjects.add(new MessageObject(currentAccount, message, false, false));
+                            }
+                        } finally {
+                            data.reuse();
+                        }
                     }
-                    if (messageObjects == null) {
-                        messageObjects = new ArrayList<>();
-                    }
-                    messageObjects.add(new MessageObject(currentAccount, message, false, false));
+                } finally {
+                    cursor.dispose();
                 }
-                cursor.dispose();
                 for (int k = 0; k < topicsToUpdate.size(); k++) {
                     topicsToUpdate.get(k).groupedMessages = messageObjects;
                 }
@@ -2855,18 +2882,28 @@ public class MessagesStorage extends BaseController {
                 SQLiteCursor cursor = database.queryFinalized(String.format(Locale.US, "SELECT data FROM messages_v2 WHERE uid = %s AND group_id = %s ORDER BY +date DESC, +mid DESC", dialogId, groupId));
 
                 ArrayList<MessageObject> messageObjects = null;
-                while (cursor.next()) {
-                    NativeByteBuffer data = cursor.byteBufferValue(0);
-                    TLRPC.Message message = TLRPC.Message.TLdeserialize(data, data.readInt32(false), false);
-                    if (message != null) {
-                        message.readAttachPath(data, UserConfig.getInstance(currentAccount).clientUserId);
+                try {
+                    while (cursor.next()) {
+                        NativeByteBuffer data = cursor.byteBufferValue(0);
+                        if (data == null) {
+                            continue;
+                        }
+                        try {
+                            TLRPC.Message message = TLRPC.Message.TLdeserialize(data, data.readInt32(false), false);
+                            if (message != null) {
+                                message.readAttachPath(data, UserConfig.getInstance(currentAccount).clientUserId);
+                                if (messageObjects == null) {
+                                    messageObjects = new ArrayList<>();
+                                }
+                                messageObjects.add(new MessageObject(currentAccount, message, false, false));
+                            }
+                        } finally {
+                            data.reuse();
+                        }
                     }
-                    if (messageObjects == null) {
-                        messageObjects = new ArrayList<>();
-                    }
-                    messageObjects.add(new MessageObject(currentAccount, message, false, false));
+                } finally {
+                    cursor.dispose();
                 }
-                cursor.dispose();
                 for (int k = 0; k < topicsToUpdate.size(); k++) {
                     topicsToUpdate.get(k).groupedMessages = messageObjects;
                 }
@@ -3721,6 +3758,8 @@ public class MessagesStorage extends BaseController {
                     FileLog.d("bots = " + bots[b][0] + ", " + bots[b][1]);
                 }
             }*/
+            com.radolyn.ayugram.folders.FolderCounters.update(currentAccount, dialogFilters, usersDict, encUsersDict,
+                encryptedChatsByUsersCount, chatsDict, mutedDialogs, archivedDialogs, dialogsWithMentions);
             for (int a = 0, N = dialogFilters.size(); a < N + 2; a++) {
                 final boolean isFilter = a < N;
                 final boolean isMain = a == N;
@@ -4590,6 +4629,7 @@ public class MessagesStorage extends BaseController {
     }
 
     public void loadUnreadMessages() {
+        int unreadSnapshot = getNotificationsController().queueUnreadSnapshot();
         storageQueue.postRunnable(() -> {
             SQLiteCursor cursor = null;
             int magic = 0;
@@ -4821,7 +4861,7 @@ public class MessagesStorage extends BaseController {
                     getChatsInternal(TextUtils.join(",", chatsToLoad), chats);
                 }
 
-                AndroidUtilities.runOnUIThread(() -> getNotificationsController().processLoadedUnreadMessages(pushDialogs, messages, pushMessages, users, chats, encryptedChats, storyPushes.values()));
+                AndroidUtilities.runOnUIThread(() -> getNotificationsController().processLoadedUnreadMessages(pushDialogs, messages, pushMessages, users, chats, encryptedChats, storyPushes.values(), unreadSnapshot));
             } catch (Exception e) {
                 checkSQLException(e);
             } finally {
@@ -5297,7 +5337,7 @@ public class MessagesStorage extends BaseController {
                         database.executeFast("DELETE FROM bot_keyboard WHERE uid = " + did).stepThis().dispose();
                         database.executeFast("DELETE FROM bot_keyboard_topics WHERE uid = " + did).stepThis().dispose();
                         database.executeFast("DELETE FROM media_counts_v2 WHERE uid = " + did).stepThis().dispose();
-                        database.executeFast("DELETE FROM media_v4 WHERE uid = " + did).stepThis().dispose();
+                        deleteDialogRowsChunked("media_v4", did);
                         database.executeFast("DELETE FROM media_holes_v2 WHERE uid = " + did).stepThis().dispose();
                         getMediaDataController().clearBotKeyboard(did);
 
@@ -5318,14 +5358,14 @@ public class MessagesStorage extends BaseController {
                 }
 
                 database.executeFast("UPDATE dialogs SET unread_count = 0, unread_count_i = 0 WHERE did = " + did).stepThis().dispose();
-                database.executeFast("DELETE FROM messages_v2 WHERE uid = " + did).stepThis().dispose();
+                deleteDialogRowsChunked("messages_v2", did);
                 database.executeFast("DELETE FROM widget_state WHERE uid = " + did).stepThis().dispose();
                 database.executeFast("DELETE FROM widget_heights WHERE uid = " + did).stepThis().dispose();
-                database.executeFast("DELETE FROM messages_topics WHERE uid = " + did).stepThis().dispose();
+                deleteDialogRowsChunked("messages_topics", did);
                 database.executeFast("DELETE FROM bot_keyboard WHERE uid = " + did).stepThis().dispose();
                 database.executeFast("DELETE FROM bot_keyboard_topics WHERE uid = " + did).stepThis().dispose();
                 database.executeFast("DELETE FROM media_counts_v2 WHERE uid = " + did).stepThis().dispose();
-                database.executeFast("DELETE FROM media_v4 WHERE uid = " + did).stepThis().dispose();
+                deleteDialogRowsChunked("media_v4", did);
                 database.executeFast("DELETE FROM messages_holes WHERE uid = " + did).stepThis().dispose();
                 database.executeFast("DELETE FROM media_holes_v2 WHERE uid = " + did).stepThis().dispose();
                 getMediaDataController().clearBotKeyboard(did);
@@ -6606,7 +6646,12 @@ public class MessagesStorage extends BaseController {
             cursor = database.queryFinalized("SELECT custom_params FROM messages_v2 WHERE mid = ? AND uid = ?", messageId, dialogId);
             boolean read = false;
             if (cursor.next()) {
-                MessageCustomParamsHelper.readLocalParams(message, cursor.byteBufferValue(0));
+                NativeByteBuffer buffer = cursor.byteBufferValue(0);
+                try {
+                    MessageCustomParamsHelper.readLocalParams(message, buffer);
+                } finally {
+                    if (buffer != null) buffer.reuse();
+                }
                 read = true;
             }
             cursor.dispose();
@@ -6614,7 +6659,12 @@ public class MessagesStorage extends BaseController {
             if (!read) {
                 cursor = database.queryFinalized("SELECT custom_params FROM messages_topics WHERE mid = ? AND uid = ?", messageId, dialogId);
                 if (cursor.next()) {
-                    MessageCustomParamsHelper.readLocalParams(message, cursor.byteBufferValue(0));
+                    NativeByteBuffer buffer = cursor.byteBufferValue(0);
+                    try {
+                        MessageCustomParamsHelper.readLocalParams(message, buffer);
+                    } finally {
+                        if (buffer != null) buffer.reuse();
+                    }
                     read = true;
                 }
                 cursor.dispose();
@@ -7639,6 +7689,7 @@ public class MessagesStorage extends BaseController {
             mainUnreadCount = pendingMainUnreadCount;
             archiveUnreadCount = pendingArchiveUnreadCount;
         });
+        com.radolyn.ayugram.folders.FolderCounters.scheduleRecount(currentAccount);
     }
 
     private boolean isUserCollapsedInCommunity(LongSparseArray<TLRPC.Chat> chatsDict, TLRPC.User user) {
@@ -12364,6 +12415,25 @@ public class MessagesStorage extends BaseController {
         });
     }
 
+    /** Archive hooks stay at the deletion call site, before the first cache row is removed. */
+    private void deleteDialogRowsChunked(String table, long did) throws Exception {
+        SQLitePreparedStatement state = database.executeFast(com.radolyn.ayugram.storage.StorageDeletionChunks.sql(table));
+        try {
+            com.radolyn.ayugram.storage.StorageDeletionChunks.drain(() -> {
+                state.requery();
+                state.bindLong(1, did);
+                state.step();
+                Integer changed = database.executeInt("SELECT changes()");
+                if (changed == null) {
+                    throw new SQLiteException("Missing history deletion row count");
+                }
+                return changed;
+            });
+        } finally {
+            state.dispose();
+        }
+    }
+
     public void overwriteChannel(long channelId, TLRPC.TL_updates_channelDifferenceTooLong difference, int newDialogType, Runnable onDone) {
         storageQueue.postRunnable(() -> {
             SQLiteCursor cursor = null;
@@ -12385,19 +12455,19 @@ public class MessagesStorage extends BaseController {
 
                 database.executeFast("DELETE FROM chat_pinned_count WHERE uid = " + did).stepThis().dispose();
                 database.executeFast("DELETE FROM chat_pinned_v2 WHERE uid = " + did).stepThis().dispose();
-                database.executeFast("DELETE FROM messages_v2 WHERE uid = " + did).stepThis().dispose();
+                deleteDialogRowsChunked("messages_v2", did);
                 database.executeFast("DELETE FROM bot_keyboard WHERE uid = " + did).stepThis().dispose();
                 database.executeFast("DELETE FROM bot_keyboard_topics WHERE uid = " + did).stepThis().dispose();
                 database.executeFast("UPDATE media_counts_v2 SET old = 1 WHERE uid = " + did).stepThis().dispose();
-                database.executeFast("DELETE FROM media_v4 WHERE uid = " + did).stepThis().dispose();
+                deleteDialogRowsChunked("media_v4", did);
                 database.executeFast("DELETE FROM messages_holes WHERE uid = " + did).stepThis().dispose();
                 database.executeFast("DELETE FROM media_holes_v2 WHERE uid = " + did).stepThis().dispose();
 
                 database.executeFast("DELETE FROM topics WHERE did = " + did).stepThis().dispose();
-                database.executeFast("DELETE FROM media_topics WHERE uid = " + did).stepThis().dispose();
+                deleteDialogRowsChunked("media_topics", did);
                 database.executeFast("DELETE FROM media_holes_topics WHERE uid = " + did).stepThis().dispose();
                 database.executeFast("UPDATE media_counts_topics SET old = 1 WHERE uid = " + did).stepThis().dispose();
-                database.executeFast("DELETE FROM messages_topics WHERE uid = " + did).stepThis().dispose();
+                deleteDialogRowsChunked("messages_topics", did);
                 database.executeFast("DELETE FROM messages_holes_topics WHERE uid = " + did).stepThis().dispose();
 
                 getMediaDataController().clearBotKeyboard(did);
@@ -13729,7 +13799,6 @@ public class MessagesStorage extends BaseController {
                         state_media.bindInteger(4, MediaDataController.getMediaType(message));
                         state_media.bindByteBuffer(5, data);
                         state_media.step();
-                        state_media = null;
 
                         if (topicId != 0) {
                             if (state_media_topics == null) {
@@ -15243,7 +15312,7 @@ public class MessagesStorage extends BaseController {
                 for (int b = 0; b < outbox.size(); b++) {
                     long key = outbox.keyAt(b);
                     int messageId = outbox.get(key);
-                    database.executeFast(String.format(Locale.US, "UPDATE messages_v2 SET read_state = read_state | 1 WHERE uid = %d AND mid > 0 AND mid <= %d AND read_state IN(0,2) AND out = 1", key, messageId)).stepThis().dispose();
+                    database.executeFast(String.format(Locale.US, "UPDATE messages_v2 INDEXED BY task_idx_messages_v2 SET read_state = read_state | 1 WHERE uid = %d AND mid > 0 AND mid <= %d AND read_state IN(0,2) AND out = 1", key, messageId)).stepThis().dispose();
                 }
             }
             if (encryptedMessages != null && !isEmpty(encryptedMessages)) {
@@ -17653,6 +17722,9 @@ public class MessagesStorage extends BaseController {
                 }
                 if (state_media != null) {
                     state_media.dispose();
+                }
+                if (state_media_topics != null) {
+                    state_media_topics.dispose();
                 }
                 if (state_polls != null) {
                     state_polls.dispose();

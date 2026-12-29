@@ -4,6 +4,8 @@
  * You should have received a copy of the license in this archive (see LICENSE).
  *
  * Copyright Nikolai Kudashov, 2013-2018.
+ * Proxy pinning and naming adapted from exteraGram, Copyright 2022-2026.
+ * Изменено для HQGram.
  */
 
 package org.telegram.ui;
@@ -31,6 +33,10 @@ import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
+import android.widget.EditText;
+import android.text.InputFilter;
+import com.radolyn.ayugram.proxy.ProxyController;
+import com.radolyn.ayugram.ui.AyuPaneDialogs;
 
 import androidx.annotation.Keep;
 import androidx.annotation.NonNull;
@@ -80,6 +86,8 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
     private final static boolean IS_PROXY_ROTATION_AVAILABLE = true;
     private static final int MENU_DELETE = 0;
     private static final int MENU_SHARE = 1;
+    private static final int MENU_PIN = 2;
+    private static final int MENU_RENAME = 3;
 
     private ListAdapter listAdapter;
     private RecyclerListView listView;
@@ -105,9 +113,18 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
     private int rotationTimeoutInfoRow;
     private int deleteAllRow;
 
+    private final java.util.Map<Dialog,Runnable> paneBindings=new java.util.IdentityHashMap<>();
+
+    @Override public Dialog showDialog(Dialog dialog,boolean allow,Dialog.OnDismissListener listener) {
+        Dialog shown=super.showDialog(dialog,allow,listener);
+        if (shown!=null) paneBindings.put(shown,AyuPaneDialogs.attach(this,shown));
+        return shown;
+    }
+
     private ItemTouchHelper itemTouchHelper;
     private ActionBarMenuItem shareMenuItem;
     private ActionBarMenuItem deleteMenuItem;
+    private ActionBarMenuItem pinMenuItem, renameMenuItem;
 
     private List<SharedConfig.ProxyInfo> selectedItems = new ArrayList<>();
     private List<SharedConfig.ProxyInfo> proxyList = new ArrayList<>();
@@ -193,15 +210,19 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
         }
 
         public void setProxy(SharedConfig.ProxyInfo proxyInfo) {
-            textView.setText(proxyInfo.settings.getType() == ProxySettings.Type.WEB
-                    ? proxyInfo.settings.getAddress() + " (WEB)"
-                    : proxyInfo.settings.getAddress() + ":" + proxyInfo.settings.getPort());
+            String name=ProxyController.name(proxyInfo);
+            textView.setText((ProxyController.pinned(proxyInfo)?"📌 ":"")+(name.isEmpty()?
+                proxyInfo.settings.getType()==ProxySettings.Type.WEB?proxyInfo.settings.getAddress()+" (WEB)":
+                proxyInfo.settings.getAddress()+":"+proxyInfo.settings.getPort():name));
             currentInfo = proxyInfo;
         }
 
         public void updateStatus() {
             int colorKey;
-            if (SharedConfig.currentProxy == currentInfo && useProxySettings) {
+            if (SharedConfig.currentProxy == currentInfo && useProxySettings && ProxyController.paused()) {
+                colorKey=Theme.key_windowBackgroundWhiteGrayText2;
+                valueTextView.setText(getString(R.string.HqProxyVpnPaused));
+            } else if (SharedConfig.currentProxy == currentInfo && useProxySettings) {
                 if (currentConnectionState == ConnectionsManager.ConnectionStateConnected || currentConnectionState == ConnectionsManager.ConnectionStateUpdating) {
                     colorKey = Theme.key_windowBackgroundWhiteBlueText6;
                     if (currentInfo.ping != 0) {
@@ -354,6 +375,7 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
         super.onFragmentCreate();
 
         SharedConfig.loadProxyList();
+        ProxyController.init();
         currentConnectionState = ConnectionsManager.getInstance(currentAccount).getConnectionState();
 
         NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.proxyChangedByRotation);
@@ -371,6 +393,8 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
 
     @Override
     public void onFragmentDestroy() {
+        for (Runnable cleanup:paneBindings.values()) cleanup.run();
+        paneBindings.clear();
         super.onFragmentDestroy();
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.proxyChangedByRotation);
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.proxySettingsChanged);
@@ -527,6 +551,10 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
 
         SimpleActionBarMenu actionMode = simpleActionBar.createActionMode();
 
+        pinMenuItem=actionMode.addItemWithWidth(MENU_PIN,R.drawable.msg_pin,AndroidUtilities.dp(48));
+        pinMenuItem.setContentDescription(getString(R.string.HqProxyPin));
+        renameMenuItem=actionMode.addItemWithWidth(MENU_RENAME,R.drawable.msg_edit,AndroidUtilities.dp(48));
+        renameMenuItem.setContentDescription(getString(R.string.HqProxyRename));
         shareMenuItem = actionMode.addItemWithWidth(MENU_SHARE, R.drawable.msg_share, AndroidUtilities.dp(54));
         shareMenuItem.setContentDescription(getString(R.string.StickersShare));
         deleteMenuItem = actionMode.addItemWithWidth(MENU_DELETE, R.drawable.msg_delete, AndroidUtilities.dp(54));
@@ -542,6 +570,19 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
                         } else {
                             listAdapter.clearSelected();
                         }
+                        break;
+                    case MENU_PIN:
+                        boolean pin=selectedItems.stream().anyMatch(info->!ProxyController.pinned(info));
+                        if (!ProxyController.pin(new ArrayList<>(selectedItems),pin)) {
+                            showDialog(new AlertDialog.Builder(getParentActivity(),getResourceProvider())
+                                .setMessage(getString(R.string.HqProxyPinLimit)).setPositiveButton(getString(R.string.OK),null).create());
+                        } else {
+                            listAdapter.clearSelected();
+                            updateRows(true);
+                        }
+                        break;
+                    case MENU_RENAME:
+                        renameSelected();
                         break;
                     case MENU_DELETE:
                         AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
@@ -609,6 +650,30 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
         return super.onBackPressed(invoked);
     }
 
+    private void renameSelected() {
+        if (selectedItems.size()!=1 || getParentActivity()==null) return;
+        SharedConfig.ProxyInfo info=selectedItems.get(0);
+        EditText field=new EditText(getParentActivity());
+        field.setTextColor(Theme.getColor(Theme.key_dialogTextBlack,getResourceProvider()));
+        field.setSaveEnabled(false);
+        field.setSingleLine(true);
+        field.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(80)});
+        field.setText(ProxyController.name(info));
+        field.setSelection(field.length());
+        field.setPadding(AndroidUtilities.dp(20),AndroidUtilities.dp(12),AndroidUtilities.dp(20),AndroidUtilities.dp(12));
+        AlertDialog dialog=new AlertDialog.Builder(getParentActivity(),getResourceProvider())
+            .setTitle(getString(R.string.HqProxyRename)).setMessage(getString(R.string.HqProxyNameLocal))
+            .setView(field).setPositiveButton(getString(R.string.Save),(d,i)->{
+                if (!SharedConfig.proxyList.contains(info)) return;
+                ProxyController.rename(info,field.getText().toString());
+                listAdapter.clearSelected();
+                updateRows(true);
+            }).setNegativeButton(getString(R.string.Cancel),null).create();
+        showDialog(dialog);
+        field.post(()->{field.requestFocus();AndroidUtilities.showKeyboard(field);});
+    }
+
     private void updateRows(boolean notify) {
         rowCount = 0;
         useProxyRow = rowCount++;
@@ -663,6 +728,7 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
                 return Long.compare(isChecking && o1 != SharedConfig.currentProxy ? SharedConfig.proxyList.indexOf(o1) * 10000L : o1.ping + bias1,
                         isChecking && o2 != SharedConfig.currentProxy ? SharedConfig.proxyList.indexOf(o2) * 10000L : o2.ping + bias2);
             });
+            ProxyController.sort(proxyList);
         }
 
         if (!proxyList.isEmpty()) {
@@ -687,6 +753,7 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
     }
 
     private void checkProxyList() {
+        if (ProxyController.paused()) return;
         for (int a = 0, count = proxyList.size(); a < count; a++) {
             final SharedConfig.ProxyInfo proxyInfo = proxyList.get(a);
             if (proxyInfo.checking || SystemClock.elapsedRealtime() - proxyInfo.availableCheckTime < 2 * 60 * 1000) {
@@ -710,7 +777,10 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
 
     @Override
     protected void onDialogDismiss(Dialog dialog) {
+        Runnable cleanup=paneBindings.remove(dialog);
+        if (cleanup!=null) cleanup.run();
         DownloadController.getInstance(currentAccount).checkAutodownloadSettings();
+        super.onDialogDismiss(dialog);
     }
 
     @Override
@@ -829,6 +899,12 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
 
         private void checkActionMode() {
             int selectedCount = selectedItems.size();
+            if (renameMenuItem!=null) renameMenuItem.setVisibility(selectedCount==1?View.VISIBLE:View.GONE);
+            if (pinMenuItem!=null) {
+                boolean pin=selectedItems.stream().anyMatch(info->!ProxyController.pinned(info));
+                pinMenuItem.setIcon(pin?R.drawable.msg_pin:R.drawable.msg_unpin);
+                pinMenuItem.setContentDescription(getString(pin?R.string.HqProxyPin:R.string.HqProxyUnpin));
+            }
             boolean actionModeShowed = simpleActionBar.isActionModeShowed();
             if (selectedCount > 0) {
                 simpleActionBar.setActionModeCount(selectedCount, actionModeShowed);

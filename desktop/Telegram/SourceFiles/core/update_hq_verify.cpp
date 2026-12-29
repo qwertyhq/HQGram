@@ -183,13 +183,21 @@ std::optional<HQManifest> VerifyHQManifest(
 		int(*build),
 		QString::fromLatin1("linux-x64.tar.xz"),
 		version);
-	if (!macos || !windows || !linuxAsset
+	const auto linuxDeb = ReadAsset(
+		fields.value(QLatin1StringView("linux_deb")),
+		int(*build),
+		QString::fromLatin1("linux-amd64.deb"),
+		version);
+	if (!macos || !windows || !linuxAsset || !linuxDeb
 		|| (macos->name.isEmpty()
 			&& windows->name.isEmpty()
-			&& linuxAsset->name.isEmpty())) {
+			&& linuxAsset->name.isEmpty()
+			&& linuxDeb->name.isEmpty())) {
 		return std::nullopt;
 	}
-	return HQManifest{ int(*build), tag, *macos, *windows, *linuxAsset };
+	return HQManifest{
+		int(*build), tag, *macos, *windows, *linuxAsset, *linuxDeb,
+	};
 }
 
 bool VerifyHQFile(

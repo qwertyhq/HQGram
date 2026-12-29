@@ -12,6 +12,8 @@ using "ui/colors.palette";
 using "ui/widgets/widgets.style";
 using "info/info.style";
 using "settings/settings.style";
+using "chat_helpers/chat_helpers.style";
+using "iv/iv.style";
 
 iconPickerSelectedPadding: 2px;
 iconPickerSelectedRounding: 12px;
@@ -137,4 +139,116 @@ ayuWidgetRunButton: RoundButton(defaultLightButton) {
 	icon: icon{{ "player/player_play", lightButtonFg }};
 	iconOver: icon{{ "player/player_play", lightButtonFgOver }};
 	iconPosition: point(-2px, 8px);
+}
+
+hqAiSideIcon: icon {{ "menu/ai_prompt-30x30", sideBarIconFg }};
+hqAiSideIconActive: icon {{ "menu/ai_prompt-30x30", sideBarIconFgActive }};
+hqAiHeaderMinWidth: 340px;
+hqAiHeaderButton: IconButton(topBarAdmins) {
+	icon: icon {{ "menu/ai_prompt", menuIconFg }};
+	iconOver: icon {{ "menu/ai_prompt", menuIconFgOver }};
+	iconPosition: point(8px, 15px);
+}
+hqAiBlockWidth: 360px;
+// The answers are wider than the messages, tables and lists need the place.
+hqAiMarkdown: Markdown(messageMarkdown) {
+	pageMaxWidth: 680px;
+}
+hqAiButtonSkip: 6px;
+hqAiButton: RoundButton(defaultActiveButton) {
+	height: 36px;
+	radius: 10px;
+	textTop: 9px;
+}
+hqAiLightButton: RoundButton(hqAiButton) {
+	textFg: windowActiveTextFg;
+	textFgOver: windowActiveTextFg;
+	textBg: lightButtonBgOver;
+	textBgOver: lightButtonBgRipple;
+	ripple: RippleAnimation(defaultRippleAnimation) {
+		color: lightButtonBgRipple;
+	}
+}
+// A label without minWidth counts its height as if the text never wraps.
+hqAiText: FlatLabel(defaultFlatLabel) {
+	minWidth: 100px;
+}
+hqAiSubText: FlatLabel(defaultSubTextLabel) {
+	minWidth: 100px;
+}
+hqAiTitle: FlatLabel(hqAiText) {
+	align: align(top);
+	style: TextStyle(defaultTextStyle) {
+		font: font(18px semibold);
+	}
+}
+hqAiCaption: FlatLabel(hqAiSubText) {
+	align: align(top);
+}
+hqAiLineTitle: FlatLabel(hqAiText) {
+	textFg: windowBoldFg;
+	style: boxTextStyle;
+}
+hqAiLineIconWidth: 24px;
+hqAiLineDetailSkip: 2px;
+hqAiLineActionSkip: 8px;
+hqAiLineAction: IconButton(defaultIconButton) {
+	width: 40px;
+	height: 40px;
+	rippleAreaPosition: point(0px, 0px);
+	rippleAreaSize: 40px;
+	ripple: defaultRippleAnimationBgOver;
+}
+hqAiLineMenu: icon {{ "title_menu_dots", menuIconFg }};
+hqAiParagraphPadding: margins(22px, 8px, 22px, 8px);
+// The answer has the paddings of a message inside.
+hqAiAnswerPadding: margins(10px, 0px, 10px, 0px);
+hqAiDetailPadding: margins(60px, 0px, 22px, 10px);
+hqAiMainButtonPadding: margins(22px, 10px, 22px, 10px);
+hqAiChoicePadding: margins(22px, 4px, 22px, 4px);
+hqAiFieldPadding: margins(22px, 0px, 22px, 6px);
+hqAiCardField: InputField(historyComposeField) {
+	textMargins: margins(10px, 8px, 10px, 8px);
+	placeholderMargins: margins(2px, 0px, 2px, 0px);
+}
+hqAiDaySize: 36px;
+hqAiDaysPadding: margins(22px, 6px, 22px, 6px);
+
+// The prepared replies.
+hqAiReplyCard: RippleAnimation(defaultRippleAnimation) {
+	color: windowBgRipple;
+}
+hqAiReplyRadius: 12px;
+hqAiReplyPadding: margins(14px, 11px, 14px, 11px);
+hqAiReplyMargin: margins(22px, 0px, 22px, 8px);
+hqAiReplyToneTop: 10px;
+hqAiReplyToneSkip: 6px;
+hqAiReplyTone: RoundButton(hqAiLightButton) {
+	width: -20px;
+	height: 26px;
+	radius: 13px;
+	textTop: 5px;
+	style: TextStyle(defaultTextStyle) {
+		font: font(12px semibold);
+	}
+}
+
+// Under a message that waits for the next step.
+hqAiQueuedSkip: 4px;
+hqAiQueuedNote: FlatLabel(hqAiText) {
+	textFg: msgServiceFg;
+	style: TextStyle(defaultTextStyle) {
+		font: font(12px);
+	}
+}
+hqAiQueuedRemove: IconButton(defaultIconButton) {
+	width: 28px;
+	height: 24px;
+	icon: icon {{ "simple_close", msgServiceFg }};
+	iconOver: icon {{ "simple_close", msgServiceFg }};
+	rippleAreaPosition: point(2px, 0px);
+	rippleAreaSize: 24px;
+	ripple: RippleAnimation(defaultRippleAnimation) {
+		color: msgServiceBg;
+	}
 }

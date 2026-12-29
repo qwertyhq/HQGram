@@ -460,6 +460,7 @@ public class UserConfig extends BaseController {
     }
 
     public void clearConfig() {
+        AndroidUtilities.runOnUIThread(() -> com.radolyn.ayugram.ai.ChatSession.close(currentAccount));
         com.radolyn.ayugram.typing.Typing.logout(clientUserId);
         com.radolyn.ayugram.rotation.Rotation.logout(currentAccount,clientUserId);
         getPreferences().edit().clear().apply();

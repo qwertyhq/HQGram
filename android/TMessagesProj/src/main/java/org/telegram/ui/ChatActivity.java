@@ -4,10 +4,14 @@
  * You should have received a copy of the license in this archive (see LICENSE).
  *
  * Copyright Nikolai Kudashov, 2013-2018.
+ * Изменено для HQGram — выбор действий свайпом и пересылка без автора.
  */
 
 package org.telegram.ui;
 
+import com.radolyn.ayugram.swipe.SwipePolicy;
+import com.radolyn.ayugram.swipe.SwipeSettings;
+import com.radolyn.ayugram.swipe.SwipeChoices;
 import com.radolyn.ayugram.filters.HiddenPeers;
 
 import org.telegram.utils.wallpaper.drawable.MotionBackgroundDrawable;
@@ -138,6 +142,7 @@ import com.radolyn.ayugram.ui.AyuMessageActions;
 import com.radolyn.ayugram.ghost.AyuGhost;
 import com.radolyn.ayugram.ghost.AyuExclusions;
 import com.radolyn.ayugram.ui.AyuChatActions;
+import com.radolyn.ayugram.ai.Assistant;
 import com.radolyn.ayugram.ui.AyuArchiveActions;
 import com.radolyn.ayugram.messages.AyuDeletion;
 import com.radolyn.ayugram.ui.AyuMessageHistory;
@@ -659,6 +664,8 @@ public class ChatActivity extends BaseFragment implements
     private FrameLayout searchContainer;
     private ImageView searchCalendarButton;
     private ImageView searchUserButton;
+    private ImageView searchFilterButton;
+    private final com.radolyn.ayugram.search.ChatSearchFilterUiHelper searchFilterUiHelper=new com.radolyn.ayugram.search.ChatSearchFilterUiHelper(this);
     private AnimatedTextView searchCountText;
     private AnimatedTextView searchExpandList;
     private AnimatedTextView searchOtherButton;
@@ -1188,6 +1195,200 @@ public class ChatActivity extends BaseFragment implements
     private ChatMessageCell dummyMessageCell;
     protected FireworksOverlay fireworksOverlay;
 
+    private final SwipePolicy ayuSwipe = new SwipePolicy();
+    private boolean ayuSwipeActive;
+    private boolean ayuForwardGesture, ayuGuardedForward;
+    private boolean ayuSwipeExportable(MessageObject message) {
+        return message != null && message.getDialogId() == dialog_id
+            && com.radolyn.ayugram.swipe.SwipeMessages.exportable(currentAccount, message);
+    }
+
+    /** The message or its whole album in chat order, null when any part of it may not be sent on. */
+    private ArrayList<MessageObject> ayuSwipeBatch(MessageObject message) {
+        MessageObject.GroupedMessages group = getGroup(message.getGroupId());
+        ArrayList<MessageObject> batch = new ArrayList<>();
+        if (group == null || group.messages.isEmpty()) batch.add(message); else batch.addAll(group.messages);
+        for (MessageObject item : batch) if (!ayuSwipeExportable(item)) return null;
+        batch.sort(Comparator.comparingInt(MessageObject::getId));
+        return batch;
+    }
+
+    private java.util.List<SwipePolicy.Action> ayuSwipeActions(MessageObject message) {
+        java.util.EnumSet<SwipePolicy.Action> available = java.util.EnumSet.of(SwipePolicy.Action.REPLY);
+        if (message == null || !ayuSwipeExportable(message))
+            return SwipePolicy.available(SwipeSettings.enabled(currentAccount), available, false);
+        MessageObject old = selectedObject;
+        MessageObject.GroupedMessages oldGroup = selectedObjectGroup;
+        MessageObject oldCaption = selectedObjectToEditCaption;
+        ArrayList<Integer> options = new ArrayList<>();
+        try {
+            selectedObject = message;
+            selectedObjectGroup = getGroup(message.getGroupId());
+            fillMessageMenu(message, new ArrayList<>(), new ArrayList<>(), options);
+        } finally {
+            selectedObject = old;
+            selectedObjectGroup = oldGroup;
+            selectedObjectToEditCaption = oldCaption;
+        }
+        MessageObject.GroupedMessages group = getGroup(message.getGroupId());
+        if (group != null) for (MessageObject item : group.messages) if (!ayuSwipeExportable(item))
+            return SwipePolicy.available(SwipeSettings.enabled(currentAccount), available, false);
+        if (options.contains(OPTION_FORWARD)) {
+            available.add(SwipePolicy.Action.FORWARD);
+            available.add(SwipePolicy.Action.SAVE);
+            available.add(SwipePolicy.Action.REMIND);
+        }
+        if (options.contains(OPTION_COPY)) available.add(SwipePolicy.Action.COPY);
+        if (options.contains(OPTION_TRANSLATE)) available.add(SwipePolicy.Action.TRANSLATE);
+        if (options.contains(OPTION_DELETE)) available.add(SwipePolicy.Action.DELETE);
+        if (options.contains(Assistant.MESSAGE)) available.add(SwipePolicy.Action.ASSISTANT);
+        return SwipePolicy.available(SwipeSettings.enabled(currentAccount), available, true);
+    }
+
+    private void ayuPerformSwipe(SwipePolicy.Action action, MessageObject message) {
+        if (getParentActivity() == null || actionBar.isActionModeShowed() || !com.radolyn.ayugram.ExtraOptions.enabled(currentAccount, "swipe")
+                || !ayuSwipeActions(message).contains(action)) return;
+        if (action == SwipePolicy.Action.REPLY) { ayuSwipeReply(message); return; }
+        if ((action == SwipePolicy.Action.SAVE || action == SwipePolicy.Action.REMIND) && getMessagesController().isFrozen()) {
+            AccountFrozenAlert.show(currentAccount);
+            return;
+        }
+        switch (action) {
+            case ASSISTANT: Assistant.open(this, message); return;
+            case SAVE: {
+                ArrayList<MessageObject> batch = ayuSwipeBatch(message);
+                long owner = getUserConfig().getClientUserId();
+                if (batch == null || owner == 0 || getMessagesController().getSendPaidMessagesStars(owner) > 0) return;
+                int result = getSendMessagesHelper().sendMessage(batch, owner, false, false, true, 0, 0);
+                AlertsCreator.showSendMediaAlert(result, this, themeDelegate);
+                if (result == 0 && !BulletinFactory.of(this).showForwardedBulletinWithTag(owner, batch.size())) {
+                    createUndoView();
+                    if (undoView != null) undoView.showWithAction(owner, UndoView.ACTION_FWD_MESSAGES, batch.size());
+                }
+                return;
+            }
+            case REMIND: {
+                final int account = currentAccount;
+                final long owner = getUserConfig().getClientUserId();
+                final ArrayList<MessageObject> batch = ayuSwipeBatch(message);
+                if (batch == null) return;
+                BottomSheet.Builder picker = AlertsCreator.createScheduleDatePickerDialog(getParentActivity(), owner, 0, 0, true, (notify, date, repeat) -> {
+                    if (currentAccount != account || getUserConfig().getClientUserId() != owner || getParentActivity() == null
+                            || date <= getConnectionsManager().getCurrentTime() || repeat != 0 || getMessagesController().isFrozen()) return;
+                    for (MessageObject item : batch) if (!ayuSwipeExportable(item)) return;
+                    int result = getSendMessagesHelper().sendMessage(batch, owner, false, false, notify, date, 0);
+                    AlertsCreator.showSendMediaAlert(result, this, themeDelegate);
+                    if (result == 0) BulletinFactory.of(this).createSimpleBulletin(R.raw.saved_messages,
+                        LocaleController.formatString(R.string.MessageScheduledOn, LocaleController.formatDateTime(date, true))).hideAfterBottomSheet(false).show();
+                }, () -> {}, new AlertsCreator.ScheduleDatePickerColors(themeDelegate), themeDelegate);
+                if (picker != null) {
+                    BottomSheet sheet = picker.setUseFullWidth(true);
+                    sheet.show();
+                    Runnable clear = com.radolyn.ayugram.ui.AyuPaneDialogs.attachSheet(this, sheet);
+                    sheet.setOnDismissListener(d -> clear.run());
+                }
+                return;
+            }
+            case TRANSLATE: {
+                MessageObject.GroupedMessages group = getGroup(message.getGroupId());
+                int[] id = {message.getId()};
+                CharSequence content = message.getMessageTextToTranslate(group, id);
+                String target = TranslateAlert2.getToLanguage();
+                String from = message.messageOwner.originalLanguage;
+                if (from != null && from.equals(target)) target = LocaleController.getInstance().getCurrentLocale().getLanguage();
+                if (message.messageOwner.rich_message != null) {
+                    TranslateAlert2.showAlert(getParentActivity(), this, currentAccount, getTranslateInputPeer(message), id[0],
+                        from == null ? "und" : from, target, message.messageOwner.rich_message, false, null, null);
+                } else {
+                    TranslateAlert2.showAlert(getParentActivity(), this, currentAccount, getTranslateInputPeer(message), id[0], message.summarized,
+                        from == null ? "und" : from, target, content, message.messageOwner.entities, false, null, null);
+                }
+                return;
+            }
+            default: break;
+        }
+        selectedObject = message;
+        selectedObjectGroup = getGroup(message.getGroupId());
+        int option = switch (action) {
+            case FORWARD -> OPTION_FORWARD;
+            case COPY -> OPTION_COPY;
+            case DELETE -> OPTION_DELETE;
+            default -> -1;
+        };
+        if (option >= 0) {
+            ayuForwardGesture = action == SwipePolicy.Action.FORWARD;
+            try { processSelectedOption(option); } finally { ayuForwardGesture = false; }
+        }
+    }
+
+    private TLRPC.InputPeer getTranslateInputPeer(MessageObject message) {
+        return message != null && (message.isPoll() || message.isVoiceTranscriptionOpen() || message.isSponsored() || message.scheduled || chatMode == MODE_QUICK_REPLIES) ? null : getMessagesController().getInputPeer(dialog_id);
+    }
+
+    /** With the option on the hold is always consumed: a release after it would forward with the author. */
+    private boolean ayuAuthorlessForward(boolean fromActionBar) {
+        if (!com.radolyn.ayugram.ExtraOptions.enabled(currentAccount, "forward")) return false;
+        if (getParentActivity() == null) return true;
+        if (isPeerNoForwards() || hasSelectedNoforwardsMessage()) {
+            // never a forward with the author: own copies or the hint about the restriction
+            openForward(fromActionBar, false);
+            return true;
+        }
+        boolean allowed = currentEncryptedChat == null, found = false;
+        for (int a = 0; a < 2; a++) for (int b = 0; b < selectedMessagesIds[a].size(); b++) {
+            MessageObject message = selectedMessagesIds[a].valueAt(b);
+            allowed &= ayuSwipeExportable(message) && message.canForwardMessage();
+            found = true;
+        }
+        final boolean frozen = getMessagesController().isFrozen();
+        if (SwipePolicy.authorless(true, allowed && found, frozen)) openForward(fromActionBar, true);
+        else if (frozen) AccountFrozenAlert.show(currentAccount);
+        else BulletinFactory.of(this).createErrorBulletin(LocaleController.getString(R.string.AyuSwipeAuthorlessUnavailable), themeDelegate).show();
+        return true;
+    }
+
+    private void ayuForwardPreview(ArrayList<MessageObject> messages, boolean withoutAuthor, boolean guarded) {
+        if (withoutAuthor) {
+            if (messagePreviewParams == null) messagePreviewParams = new MessagePreviewParams(currentEncryptedChat != null, isPeerNoForwards(), ChatObject.isMonoForum(currentChat));
+            messagePreviewParams.hideForwardSendersName = true;
+        }
+        showFieldPanelForForward(true, messages);
+        ayuGuardedForward = guarded;
+    }
+
+    private void ayuSwipeReply(MessageObject message) {
+        final boolean allowReplyOnOpenTopic = canSendMessageToTopic(message);
+        if (
+            bottomChannelButtonsLayout != null && bottomChannelButtonsLayout.getVisibility() == View.VISIBLE && !(bottomOverlayChatWaitsReply && allowReplyOnOpenTopic || message.wasJustSent) ||
+            currentChat != null && (
+                ChatObject.isNotInChat(currentChat) && !isThreadChat() ||
+                ChatObject.isChannel(currentChat) && !ChatObject.canPost(currentChat) && !currentChat.megagroup ||
+                !ChatObject.canSendMessages(currentChat)
+            )
+        ) {
+            if (message.getGroupId() != 0) {
+                MessageObject.GroupedMessages group = getGroup(message.getGroupId());
+                if (group != null && group.captionMessage != null) {
+                    message = group.captionMessage;
+                }
+            }
+            replyingMessageObject = message;
+            Bundle args = new Bundle();
+            args.putBoolean("onlySelect", true);
+            args.putInt("dialogsType", DialogsActivity.DIALOGS_TYPE_FORWARD);
+            args.putBoolean("quote", true);
+            args.putBoolean("reply_to", true);
+            putReplyToArgs(args, message);
+            args.putInt("messagesCount", 1);
+            args.putBoolean("canSelectTopics", true);
+            final DialogsActivity fragment = new DialogsActivity(args);
+            fragment.setDelegate(ChatActivity.this);
+            presentFragment(fragment);
+        } else {
+            showFieldPanelForReply(message);
+        }
+    }
+
     private boolean swipeBackEnabled = true;
 
     public static Pattern publicMsgUrlPattern;
@@ -1329,6 +1530,14 @@ public class ChatActivity extends BaseFragment implements
         updatePinnedMessageView(false);
     }
     private AyuChatActions ayuChatActions;
+    private ActionBarMenuItem assistantComments;
+
+    public MessageObject assistantMessage(int id) { return messagesDict[0].get(id); }
+
+    public int assistantUnreadAfter() {
+        if (forumTopic != null) return forumTopic.unread_count > 0 ? forumTopic.read_inbox_max_id : -1;
+        return threadUnreadMessagesCount > 0 ? threadMaxInboxReadId : -1;
+    }
 
     private final static int[] allowedNotificationsDuringChatListAnimations = new int[]{
             NotificationCenter.messagesRead,
@@ -2072,6 +2281,18 @@ public class ChatActivity extends BaseFragment implements
     };
 
     private class ChatActivityEnterViewDelegate implements ChatActivityEnterView.ChatActivityEnterViewDelegate {
+        @Override
+        public void didSelectQuickPhoto(MediaController.PhotoEntry photo, boolean notify, int scheduleDate, int scheduleRepeatPeriod, boolean forceDocument) {
+            if (getParentActivity() == null || isPaused() || editingMessageObject != null || !allowSendPhotos()
+                    || chatActivityEnterView == null || getCurrentEncryptedChat() != null
+                    || com.radolyn.ayugram.lock.ChatLocks.configured(currentAccount, dialog_id)
+                    || currentChat != null && currentChat.noforwards
+                    || getMessagesController().getSendPaidMessagesStars(dialog_id) > 0) return;
+            ArrayList<MediaController.PhotoEntry> entries = new ArrayList<>();
+            entries.add(photo);
+            sendPhotosGroup(entries, notify, scheduleDate, scheduleRepeatPeriod, forceDocument);
+        }
+
 
         int lastSize;
 
@@ -3437,6 +3658,7 @@ public class ChatActivity extends BaseFragment implements
 
     @Override
     public void onFragmentDestroy() {
+        getMediaDataController().cancelFilteredSearch(classGuid);
         AndroidUtilities.cancelRunOnUIThread(addToChatsOfferEnd); // [NEWS-ADD-CHATS]
         if (channelMembershipMenu != null) channelMembershipMenu.dismissImmediately();
         TranscribeButton.stopLocal(dialog_id); // [DICTATION] on-device transcriptions of this chat's voice messages
@@ -3870,6 +4092,8 @@ public class ChatActivity extends BaseFragment implements
                         getMessagesController().getTopicsController().toggleViewForumAsMessages(-dialog_id, false);
                         TopicsFragment.prepareToSwitchAnimation(ChatActivity.this);
                     }
+                } else if (id == com.radolyn.ayugram.messageexport.MessageExport.ACTION) {
+                    com.radolyn.ayugram.messageexport.MessageExport.open(ChatActivity.this, selectedMessagesIds);
                 } else if (id == copy) {
                     SpannableStringBuilder str = new SpannableStringBuilder();
                     long previousUid = 0;
@@ -4352,6 +4576,14 @@ public class ChatActivity extends BaseFragment implements
             searchIconItem = menu.addItem(search, isSupportedTags() ? R.drawable.navbar_search_tag : R.drawable.outline_header_search);
             searchIconItem.setContentDescription(LocaleController.getString(R.string.Search));
             searchItem = menu.addItem(chat_menu_search, R.drawable.outline_header_search, themeDelegate);
+            // A pane change rebuilds the bar with search closed. Reset its old filter and animation together.
+            if (searchFilterUiHelper.getFilter() != null) {
+                searching = searchingForUser = false;
+                searchingUserMessages = null;
+                searchingChatMessages = null;
+                animatorSearchFieldVisibility.setValue(false, false);
+            }
+            searchFilterUiHelper.attach(searchItem);
             searchItem.setSearchPaddingStart(7);
             searchItem.setIsSearchField(true);
             searchItem.setActionBarMenuItemSearchListener(getSearchItemListener());
@@ -4600,6 +4832,10 @@ public class ChatActivity extends BaseFragment implements
                 feeItemGap.setVisibility(View.GONE);
                 feeItemText.setVisibility(View.GONE);
             }
+        } else if (chatMode == MODE_DEFAULT && isThreadChat() && !isReport()) {
+            assistantComments = menu.addItem(Assistant.COMMENTS, R.drawable.ic_ab_other);
+            assistantComments.setContentDescription(getString(R.string.AccDescrMoreOptions));
+            Assistant.menu(this, assistantComments).run();
         } else if (chatMode == MODE_EDIT_BUSINESS_LINK) {
             headerItem = menu.addItem(chat_menu_options, otherIcon);
             updateTopicsPanelItem();
@@ -5122,11 +5358,15 @@ public class ChatActivity extends BaseFragment implements
                 }
 
                 int alpha = (int) (iconProgress * 0xFF);
-                Drawable replyIconDrawable = getThemedDrawable(Theme.key_drawable_replyIcon);
+                Drawable replyIconDrawable = ayuSwipeActive && ayuSwipe.selected() != null
+                    ? getContext().getDrawable(SwipeSettings.icon(ayuSwipe.selected())).mutate()
+                    : getThemedDrawable(Theme.key_drawable_replyIcon);
+                if (ayuSwipeActive) replyIconDrawable.setColorFilter(new android.graphics.PorterDuffColorFilter(getThemedColor(Theme.key_chat_serviceIcon), android.graphics.PorterDuff.Mode.SRC_IN));
                 replyIconDrawable.setAlpha(alpha);
                 replyIconDrawable.setBounds((int) (x - replyIconDrawable.getIntrinsicWidth() / 2 * scale), (int) (y - replyIconDrawable.getIntrinsicHeight() / 2 * scale), (int) (x + replyIconDrawable.getIntrinsicWidth() / 2 * scale), (int) (y + replyIconDrawable.getIntrinsicHeight() / 2 * scale));
                 replyIconDrawable.draw(canvas);
                 replyIconDrawable.setAlpha(255);
+                if (ayuSwipeActive) SwipeChoices.draw(this, canvas, ayuSwipe, x, y, themeDelegate, iconProgress);
 
                 outlineActionBackgroundDarkenPaint.setColor(wasDarkenColor);
                 chatActionBackgroundDarkenPaint.setColor(wasDarkenColor);
@@ -5236,6 +5476,12 @@ public class ChatActivity extends BaseFragment implements
                             slidingView = null;
                             return;
                         }
+                        ayuSwipeActive = view instanceof ChatMessageCell && com.radolyn.ayugram.ExtraOptions.enabled(currentAccount, "swipe");
+                        if (ayuSwipeActive) {
+                            java.util.List<SwipePolicy.Action> actions = ayuSwipeActions(message);
+                            if (actions.isEmpty()) { slidingView = null; ayuSwipeActive = false; return; }
+                            ayuSwipe.start(actions, e.getY() > getHeight() / 2f);
+                        }
                         startedTrackingPointerId = e.getPointerId(0);
                         maybeStartTrackingSlidingView = true;
                         startedTrackingX = (int) e.getX();
@@ -5267,6 +5513,13 @@ public class ChatActivity extends BaseFragment implements
                         } else {
                             wasTrackingVibrate = false;
                         }
+                        if (ayuSwipeActive) {
+                            SwipePolicy.Action before = ayuSwipe.selected();
+                            ayuSwipe.update(dx / AndroidUtilities.density, e.getY() / AndroidUtilities.density);
+                            if (before != ayuSwipe.selected()) {
+                                try { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); } catch (Exception ignored) {}
+                            }
+                        }
                         slidingViewSetOffset(dx);
                         MessageObject messageObject = getSlidingMessageObject();
                         if (messageObject != null && (messageObject.isRoundVideo() || messageObject.isVideo())) {
@@ -5278,7 +5531,13 @@ public class ChatActivity extends BaseFragment implements
                         invalidate();
                     }
                 } else if (slidingView != null && (e == null || e.getPointerId(0) == startedTrackingPointerId && (e.getAction() == MotionEvent.ACTION_CANCEL || e.getAction() == MotionEvent.ACTION_UP || e.getAction() == MotionEvent.ACTION_POINTER_UP))) {
-                    if (e != null && e.getAction() != MotionEvent.ACTION_CANCEL && Math.abs(getSlidingNonAnimationTranslationX(false)) >= AndroidUtilities.dp(50)) {
+                    if (ayuSwipeActive) {
+                        boolean cancelled = e == null || e.getAction() != MotionEvent.ACTION_UP
+                            || Math.abs(getSlidingNonAnimationTranslationX(false)) < AndroidUtilities.dp(50);
+                        SwipePolicy.Action action = ayuSwipe.release(cancelled);
+                        if (action != null) ayuPerformSwipe(action, getSlidingMessageObject());
+                    }
+                    else if (e != null && e.getAction() != MotionEvent.ACTION_CANCEL && Math.abs(getSlidingNonAnimationTranslationX(false)) >= AndroidUtilities.dp(50)) {
                         MessageObject message = getSlidingMessageObject();
                         final boolean allowReplyOnOpenTopic = canSendMessageToTopic(message);
                         if (
@@ -8313,6 +8572,7 @@ public class ChatActivity extends BaseFragment implements
 
         actionsButtonsLayout = new ChatActivityActionsButtonsLayout(context, resourceProvider, blurredBackgroundButtonsColorProvider, glassBackgroundDrawableFactory);
         actionsButtonsLayout.setForwardButtonOnClickListener(v -> openForward(false));
+        actionsButtonsLayout.getForwardButton().setOnLongClickListener(v -> ayuAuthorlessForward(false));
         actionsButtonsLayout.setReplyButtonOnClickListener(v -> {
             MessageObject messageObject = null;
             for (int a = 1; a >= 0; a--) {
@@ -9175,7 +9435,7 @@ public class ChatActivity extends BaseFragment implements
                     updateSearchUpDownButtonVisibility(true);
                     updatePagedownButtonVisibility(true);
                     searchingQuery = searchItem.getSearchField().getText().toString();
-                    getMediaDataController().searchMessagesInChat(searchingQuery, dialog_id, mergeDialogId, classGuid, 0, threadMessageId, false, searchingUserMessages, searchingChatMessages, !TextUtils.isEmpty(searchingQuery) || searchingReaction != null, searchingReaction);
+                    getMediaDataController().searchMessagesInChat(searchingQuery, dialog_id, mergeDialogId, classGuid, 0, threadMessageId, false, searchingUserMessages, searchingChatMessages, !TextUtils.isEmpty(searchingQuery) || searchingReaction != null, searchingReaction, searchFilterUiHelper.getFilter());
                     AndroidUtilities.hideKeyboard(searchItem.getSearchField());
                     return true;
                 }
@@ -9437,7 +9697,7 @@ public class ChatActivity extends BaseFragment implements
         if (actionBarSearchTags != null) {
             actionBarSearchTags.setChosen(reaction, true);
         }
-        searchItemVisible = searching = !TextUtils.isEmpty(searchingQuery) || searchingReaction != null;
+        searchItemVisible = searching = !TextUtils.isEmpty(searchingQuery) || searchingReaction != null || searchFilterUiHelper.getFilter()!=null;
         updateBottomOverlay();
         updateSearchUpDownButtonVisibility(true);
     }
@@ -9451,8 +9711,8 @@ public class ChatActivity extends BaseFragment implements
     public void hitSearch() {
         searchWas = true;
         updateSearchButtons(0, 0, -1);
-        getMediaDataController().searchMessagesInChat(searchingQuery, dialog_id, mergeDialogId, classGuid, 0, threadMessageId, searchingUserMessages, searchingChatMessages, searchingReaction);
-        searchItemVisible = searching = !TextUtils.isEmpty(searchingQuery) || searchingReaction != null;
+        getMediaDataController().searchMessagesInChat(searchingQuery, dialog_id, mergeDialogId, classGuid, 0, threadMessageId, searchingUserMessages, searchingChatMessages, searchingReaction, searchFilterUiHelper.getFilter());
+        searchItemVisible = searching = !TextUtils.isEmpty(searchingQuery) || searchingReaction != null || searchFilterUiHelper.getFilter()!=null;
         updateBottomOverlay();
         updateSearchUpDownButtonVisibility(true);
     }
@@ -10139,7 +10399,7 @@ public class ChatActivity extends BaseFragment implements
         translateButton = new TranslateButton(getContext(), this, themeDelegate) {
             @Override
             protected void onButtonClick() {
-                if (getUserConfig().isPremium() || currentChat != null && currentChat.autotranslation) {
+                if (com.radolyn.ayugram.translator.ChatTranslation.selected(currentAccount) || getUserConfig().isPremium() || currentChat != null && currentChat.autotranslation) {
                     getMessagesController().getTranslateController().toggleTranslatingDialog(getDialogId());
                 } else {
                     MessagesController.getNotificationsSettings(currentAccount).edit().putInt("dialog_show_translate_count" + getDialogId(), 14).commit();
@@ -11051,7 +11311,9 @@ public class ChatActivity extends BaseFragment implements
             actionModeViews.add(actionMode.addItemWithWidth(star, R.drawable.msg_fave, dp(48), LocaleController.getString(R.string.AddToFavorites)));
             actionModeViews.add(actionMode.addItemWithWidth(copy, R.drawable.msg_copy, dp(48), LocaleController.getString(R.string.Copy)));
             if (!isSavedMessages && getDialogId() != UserObject.VERIFY) {
-                actionModeViews.add(actionMode.addItemWithWidth(forward, R.drawable.msg_forward, dp(48), LocaleController.getString(R.string.Forward)));
+                ActionBarMenuItem forwardAction = actionMode.addItemWithWidth(forward, R.drawable.msg_forward, dp(48), LocaleController.getString(R.string.Forward));
+                forwardAction.setOnLongClickListener(v -> ayuAuthorlessForward(true));
+                actionModeViews.add(forwardAction);
             }
             actionModeViews.add(actionMode.addItemWithWidth(share, R.drawable.msg_shareout, dp(48), LocaleController.getString(R.string.ShareFile)));
             actionModeViews.add(actionMode.addItemWithWidth(delete, R.drawable.msg_delete, dp(48), LocaleController.getString(R.string.Delete)));
@@ -11062,6 +11324,9 @@ public class ChatActivity extends BaseFragment implements
             actionModeViews.add(actionMode.addItemWithWidth(delete, R.drawable.msg_delete, dp(48), LocaleController.getString(R.string.Delete)));
         }
         // AyuGram
+        actionModeViews.add(actionMode.addItemWithWidth(com.radolyn.ayugram.messageexport.MessageExport.ACTION, R.drawable.msg_gallery, dp(48), getString(R.string.AyuImageExport)));
+        actionMode.setItemVisibility(com.radolyn.ayugram.messageexport.MessageExport.ACTION,
+                com.radolyn.ayugram.ExtraOptions.enabled(currentAccount, "message_image") && com.radolyn.ayugram.messageexport.MessageExport.canExport(this, selectedMessagesIds) ? View.VISIBLE : View.GONE);
         actionModeViews.add(actionMode.addItemWithWidth(AyuChatActions.OPTION_PURGE, R.drawable.msg_delete, dp(48), getString(R.string.AyuDeletePermanently)));
         actionMode.setItemVisibility(AyuChatActions.OPTION_PURGE, ayuHasSelectedDeleted() ? View.VISIBLE : View.GONE);
         actionMode.setItemVisibility(edit, canEditMessagesCount == 1 && selectedMessagesIds[0].size() + selectedMessagesIds[1].size() == 1 ? View.VISIBLE : View.GONE);
@@ -11254,7 +11519,10 @@ public class ChatActivity extends BaseFragment implements
                     if (searchUserButton != null && searchUserButton.getVisibility() != GONE) {
                         leftMargin += 48;
                     }
+                    if (searchFilterButton != null && searchFilterButton.getVisibility() != GONE) leftMargin += 44;
                     ((MarginLayoutParams) child.getLayoutParams()).leftMargin = AndroidUtilities.dp(leftMargin);
+                } else if (child == searchFilterButton) {
+                    ((MarginLayoutParams) child.getLayoutParams()).leftMargin = com.radolyn.ayugram.search.ChatSearchFilterUiHelper.getButtonLeftMargin(searchCalendarButton, searchUserButton);
                 }
                 super.measureChildWithMargins(child, parentWidthMeasureSpec, widthUsed, parentHeightMeasureSpec, heightUsed);
             }
@@ -11271,6 +11539,9 @@ public class ChatActivity extends BaseFragment implements
         searchCountText.setTypeface(AndroidUtilities.bold());
         ThemeBind.textColor(searchCountText, Theme.key_chat_searchPanelText, getResourceProvider());
         searchCountText.setGravity(Gravity.LEFT);
+        searchCountText.setOnClickListener(v -> {
+            if (getMediaDataController().isSearchCountApproximate()) getMediaDataController().loadMoreSearchMessages(true);
+        });
         searchContainer.addView(searchCountText, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 30, Gravity.CENTER_VERTICAL, 0, -1, 97.33f, 0));
         chatInputBubbleContainer.addView(searchContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, searchContainerHeight, Gravity.BOTTOM, 7, 0, 7, 0));
 
@@ -11320,6 +11591,7 @@ public class ChatActivity extends BaseFragment implements
                 }
                 searchCalendarButton.setVisibility(View.GONE);
                 searchUserButton.setVisibility(View.GONE);
+                if (searchFilterButton!=null) searchFilterButton.setVisibility(View.GONE);
                 searchingForUser = true;
                 searchingUserMessages = null;
                 searchingChatMessages = null;
@@ -11353,6 +11625,19 @@ public class ChatActivity extends BaseFragment implements
                 }, themeDelegate).create());
             });
             searchCalendarButton.setContentDescription(LocaleController.getString(R.string.JumpToDate));
+            searchFilterButton = null;
+            if (com.radolyn.ayugram.ExtraOptions.enabled(currentAccount,"search") && currentEncryptedChat == null
+                    && !com.radolyn.ayugram.lock.ChatLocks.closed(currentAccount, dialog_id)) {
+                searchFilterButton=searchFilterUiHelper.createButton(getContext(),getResourceProvider(),this::onSearchMessagesFilterChanged);
+                searchContainer.addView(searchFilterButton,LayoutHelper.createFrame(44,44,Gravity.LEFT|Gravity.TOP));
+            }
+        }
+    }
+
+    private void onSearchMessagesFilterChanged() {
+        if (!searchingForUser && searchItem!=null) {
+            getSearchItemListener().onSearchPressed(searchItem.getSearchField());
+            updateSearchUpDownButtonVisibility(true);
         }
     }
 
@@ -11991,6 +12276,7 @@ public class ChatActivity extends BaseFragment implements
             name = name.substring(0, 10);
         }
         searchingForUser = false;
+        if (searchFilterButton != null) searchFilterButton.setVisibility(View.VISIBLE);
         String from = LocaleController.getString(R.string.SearchFrom);
         Spannable spannable = new SpannableString(from + " " + name);
         spannable.setSpan(new ForegroundColorSpanThemable(Theme.key_actionBarDefaultSubtitle, getResourceProvider()), from.length() + 1, spannable.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
@@ -11998,7 +12284,7 @@ public class ChatActivity extends BaseFragment implements
         mentionContainer.getAdapter().searchUsernameOrHashtag(null, 0, null, false, true);
         searchItem.setSearchFieldHint(null);
         searchItem.clearSearchText();
-        getMediaDataController().searchMessagesInChat(searchingQuery = "", dialog_id, mergeDialogId, classGuid, 0, threadMessageId, searchingUserMessages, searchingChatMessages, searchingReaction);
+        getMediaDataController().searchMessagesInChat(searchingQuery = "", dialog_id, mergeDialogId, classGuid, 0, threadMessageId, searchingUserMessages, searchingChatMessages, searchingReaction, searchFilterUiHelper.getFilter());
     }
 
     private void updateTranslateItemVisibility() {
@@ -12989,7 +13275,9 @@ public class ChatActivity extends BaseFragment implements
         updateSelectedMessageReactions();
     }
 
-    private void openForward(boolean fromActionBar) {
+    private void openForward(boolean fromActionBar) { openForward(fromActionBar, false); }
+
+    private void openForward(boolean fromActionBar, boolean withoutAuthor) {
         if (isPeerNoForwards() || hasSelectedNoforwardsMessage()) {
             // AyuGram
             if (AyuMessageActions.forwardSelection(this, selectedMessagesIds)) return;
@@ -13060,6 +13348,8 @@ public class ChatActivity extends BaseFragment implements
         args.putBoolean("onlySelect", true);
         args.putInt("dialogsType", DialogsActivity.DIALOGS_TYPE_FORWARD);
         args.putInt("messagesCount", canForwardMessagesCount);
+        args.putBoolean("ayuForwardWithoutAuthor", withoutAuthor);
+        args.putBoolean("ayuGestureForward", withoutAuthor);
         args.putInt("hasPoll", hasPoll);
         args.putBoolean("hasInvoice", hasInvoice);
         args.putBoolean("canSelectTopics", true);
@@ -15224,6 +15514,8 @@ public class ChatActivity extends BaseFragment implements
         if (arrayList == null || arrayList.isEmpty()) {
             return;
         }
+        if (ayuGuardedForward) for (MessageObject message : arrayList)
+            if (!com.radolyn.ayugram.swipe.SwipeMessages.exportable(currentAccount, message)) return;
         if (!checkSlowModeAlert()) {
             return;
         }
@@ -15633,6 +15925,7 @@ public class ChatActivity extends BaseFragment implements
     }
 
     public void showFieldPanelForForward(boolean show, ArrayList<MessageObject> messageObjectsToForward) {
+        ayuGuardedForward = false;
         showFieldPanel(show, null, null, messageObjectsToForward, null, true, 0, null, false, 0, true);
     }
 
@@ -20576,6 +20869,8 @@ public class ChatActivity extends BaseFragment implements
 
                 if (deleteItem != null) {
                     deleteItem.setVisibility(ayuCanDeleteSelected() ? View.VISIBLE : View.GONE); // AyuGram
+                    actionBar.createActionMode().setItemVisibility(com.radolyn.ayugram.messageexport.MessageExport.ACTION,
+                            com.radolyn.ayugram.ExtraOptions.enabled(currentAccount, "message_image") && com.radolyn.ayugram.messageexport.MessageExport.canExport(ChatActivity.this, selectedMessagesIds) ? View.VISIBLE : View.GONE);
                     actionBar.createActionMode().setItemVisibility(AyuChatActions.OPTION_PURGE, ayuHasSelectedDeleted() ? View.VISIBLE : View.GONE);
                 }
                 hasUnfavedSelected = false;
@@ -21137,7 +21432,7 @@ public class ChatActivity extends BaseFragment implements
                             entries.remove(i);
                         }
                     }
-                    sendPhotosGroup(entries, notify, scheduleDate, forceDocument);
+                    sendPhotosGroup(entries, notify, scheduleDate, 0, forceDocument);
                 }
 
                 @Override
@@ -21157,12 +21452,12 @@ public class ChatActivity extends BaseFragment implements
             }, this);
         } else {
             fillEditingMediaWithCaption(caption, null);
-            sendPhotosGroup(entries, false, 0, false);
+            sendPhotosGroup(entries, false, 0, 0, false);
             afterMessageSend();
         }
         return true;
     }
-    private void sendPhotosGroup(ArrayList<MediaController.PhotoEntry> entries, boolean notify, int scheduleDate, boolean forceDocument) {
+    private void sendPhotosGroup(ArrayList<MediaController.PhotoEntry> entries, boolean notify, int scheduleDate, int scheduleRepeatPeriod, boolean forceDocument) {
         if (!entries.isEmpty()) {
             ArrayList<SendMessagesHelper.SendingMediaInfo> photos = new ArrayList<>();
             for (MediaController.PhotoEntry entry : entries) {
@@ -21190,7 +21485,7 @@ public class ChatActivity extends BaseFragment implements
                 entry.reset();
             }
             fillEditingMediaWithCaption(photos.get(0).caption, photos.get(0).entities);
-            SendMessagesHelper.prepareSendingMedia(getAccountInstance(), photos, dialog_id, replyingMessageObject, getThreadMessage(), null, replyingQuote, forceDocument, true, null, notify, scheduleDate, 0, chatMode, photos.get(0).updateStickersOrder, null, getMessageChatSendParams(), 0, false, 0, getSendMonoForumPeerId(), messageSuggestionParams);
+            SendMessagesHelper.prepareSendingMedia(getAccountInstance(), photos, dialog_id, replyingMessageObject, getThreadMessage(), null, replyingQuote, forceDocument, true, null, notify, scheduleDate, scheduleRepeatPeriod, chatMode, photos.get(0).updateStickersOrder, null, getMessageChatSendParams(), 0, false, 0, getSendMonoForumPeerId(), messageSuggestionParams);
             afterMessageSend();
             if (chatActivityEnterView != null) {
                 chatActivityEnterView.setFieldText("");
@@ -25191,7 +25486,7 @@ public class ChatActivity extends BaseFragment implements
         } else if (id == NotificationCenter.chatSearchResultsLoading) {
             if (classGuid == (Integer) args[0]) {
                 if (searchItem != null) {
-                    searchItem.setShowSearchProgress(!TextUtils.isEmpty(searchingQuery) || searchingReaction != null);
+                    searchItem.setShowSearchProgress(!TextUtils.isEmpty(searchingQuery) || searchingReaction != null || searchFilterUiHelper.getFilter()!=null);
                 }
                 onSearchLoadingUpdate(true);
                 if (messagesSearchAdapter != null) {
@@ -28660,6 +28955,9 @@ public class ChatActivity extends BaseFragment implements
             boolean animated = !LocaleController.isRTL;
             if (searchLastCount < 0) {
                 searchCountText.setText("", animated);
+            } else if (getMediaDataController().isSearchCountApproximate()) {
+                searchCountText.setText(searchLastCount == 0 ? LocaleController.getString(R.string.HqSearchContinue) :
+                    LocaleController.formatString(R.string.HqSearchFoundMore, searchLastCount), animated);
             } else if (searchLastCount == 0) {
                 searchCountText.setText(LocaleController.getString(R.string.NoResult), animated);
             } else if (searchingFiltered) {
@@ -30824,7 +31122,7 @@ public class ChatActivity extends BaseFragment implements
 
         boolean showRestartTopic = !isInPreviewMode() && forumTopic != null && forumTopic.closed && !forumTopic.hidden && ChatObject.canManageTopic(currentAccount, currentChat, forumTopic);
         boolean showTranslate = (
-            getUserConfig().isPremium() || currentChat != null && currentChat.autotranslation ?
+            com.radolyn.ayugram.translator.ChatTranslation.selected(currentAccount) || getUserConfig().isPremium() || currentChat != null && currentChat.autotranslation ?
                 getMessagesController().getTranslateController().isDialogTranslatable(getDialogId()) && !getMessagesController().getTranslateController().isTranslateDialogHidden(getDialogId()) :
                 !getMessagesController().premiumFeaturesBlocked() && preferences.getInt("dialog_show_translate_count" + did, 5) <= 0
         ) || DEBUG_TOP_PANELS;
@@ -31488,6 +31786,7 @@ public class ChatActivity extends BaseFragment implements
         super.onResume();
         // AyuGram
         if (ayuChatActions != null) ayuChatActions.refresh();
+        if (assistantComments != null) assistantComments.setVisibility(Assistant.available(this) ? View.VISIBLE : View.GONE);
         updateTitleIcons();
         ayuRefreshSponsored();
         if (chatAdapter != null && (hiddenGeneration != HiddenPeers.generation || ayuFilterState != AyuMessageActions.filterState(currentAccount))) {
@@ -33736,7 +34035,7 @@ public class ChatActivity extends BaseFragment implements
                             didPressMessageUrl(link, false, selectedObject, v instanceof ChatMessageCell ? (ChatMessageCell) v : null);
                             return true;
                         };
-                        TLRPC.InputPeer inputPeer = selectedObject != null && (selectedObject.isPoll() || selectedObject.isVoiceTranscriptionOpen() || selectedObject.isSponsored() || selectedObject.scheduled || chatMode == MODE_QUICK_REPLIES) ? null : getMessagesController().getInputPeer(dialog_id);
+                        TLRPC.InputPeer inputPeer = getTranslateInputPeer(selectedObject);
 //                        final boolean shouldTranslateByText = selectedObject != null && (selectedObject.isPoll() || selectedObject.isVoiceTranscriptionOpen() || selectedObject.isSponsored() || selectedObject.scheduled || chatMode == MODE_QUICK_REPLIES);
                         final TL_iv.RichMessage richMessageToTranslate = selectedObject != null && selectedObject.type == MessageObject.TYPE_ARTICLE && selectedObject.messageOwner != null ? selectedObject.messageOwner.rich_message : null;
                         if (richMessageToTranslate != null) {
@@ -35226,6 +35525,10 @@ public class ChatActivity extends BaseFragment implements
                 updatePinnedMessageView(false);
                 break;
             }
+            case com.radolyn.ayugram.messageexport.MessageExport.ACTION: {
+                com.radolyn.ayugram.messageexport.MessageExport.open(this, selectedObjectGroup == null ? java.util.Collections.singletonList(selectedObject) : selectedObjectGroup.messages);
+                break;
+            }
             case VoiceFile.ACTION:
                 VoiceFile.received(this, selectedObject);
                 break;
@@ -35250,6 +35553,10 @@ public class ChatActivity extends BaseFragment implements
             }
             case AyuForward.OPTION_SEND_COPY: { // AyuGram
                 AyuForward.showPicker(this, selectedObjectGroup == null ? java.util.Collections.singletonList(selectedObject) : selectedObjectGroup.messages);
+                break;
+            }
+            case Assistant.MESSAGE: {
+                Assistant.open(this, selectedObject);
                 break;
             }
             case AyuChatActions.OPTION_HISTORY: {
@@ -35306,6 +35613,7 @@ public class ChatActivity extends BaseFragment implements
                 args.putBoolean("onlySelect", true);
                 args.putInt("dialogsType", DialogsActivity.DIALOGS_TYPE_FORWARD);
                 args.putInt("messagesCount", 1);
+                args.putBoolean("ayuGestureForward", ayuForwardGesture);
                 args.putInt("hasPoll", forwardingMessage.isTodo() ? 3 : forwardingMessage.isPoll() ? (forwardingMessage.isPublicPoll() ? 2 : 1) : 0);
                 if (ChatObject.isMonoForum(currentChat) && ChatObject.canManageMonoForum(currentAccount, currentChat) && currentChat.linked_monoforum_id != 0) {
                     args.putLong("forward_into_channel", -currentChat.linked_monoforum_id);
@@ -36381,6 +36689,10 @@ public class ChatActivity extends BaseFragment implements
                 }
             }
         }
+        final boolean withoutAuthor = fragment.getArguments() != null && fragment.getArguments().getBoolean("ayuForwardWithoutAuthor", false);
+        final boolean guardedForward = withoutAuthor || fragment.getArguments() != null && fragment.getArguments().getBoolean("ayuGestureForward", false);
+        if (guardedForward) for (MessageObject candidate : fmessages)
+            if (!com.radolyn.ayugram.swipe.SwipeMessages.exportable(currentAccount, candidate)) return false;
         for (int j = 0; j < dids.size(); j++) {
             TLRPC.Chat chat = getMessagesController().getChat(-dids.get(j).dialogId);
             if (chat != null) {
@@ -36396,6 +36708,8 @@ public class ChatActivity extends BaseFragment implements
 
         if (!fragment.isQuote && (dids.size() > 1 || dids.get(0).dialogId == getUserConfig().getClientUserId() || message != null || scheduleDate != 0 || !notify)) {
             return !AlertsCreator.ensurePaidMessagesMultiConfirmationTopicKeys(currentAccount, dids, fmessages.size() + (TextUtils.isEmpty(message) ? 0 : 1), prices -> {
+                if (guardedForward) for (MessageObject candidate : fmessages)
+                    if (!com.radolyn.ayugram.swipe.SwipeMessages.exportable(currentAccount, candidate)) return;
                 if (fragment.resetDelegate) {
                     fragment.setDelegate(null);
                 }
@@ -36427,7 +36741,7 @@ public class ChatActivity extends BaseFragment implements
                         params.suggestionParams = messageSuggestionParams;
                         getSendMessagesHelper().sendMessage(params);
                     }
-                    getSendMessagesHelper().sendMessage(fmessages, did, false, false, notify, scheduleDate, scheduleRepeatPeriod, null, -1, price == null ? 0 : price, getSendMonoForumPeerId(), getSendMessageSuggestionParams());
+                    getSendMessagesHelper().sendMessage(fmessages, did, withoutAuthor, false, notify, scheduleDate, scheduleRepeatPeriod, null, -1, price == null ? 0 : price, getSendMonoForumPeerId(), getSendMessageSuggestionParams());
                 }
                 fragment.finishFragment();
                 createUndoView();
@@ -36514,7 +36828,7 @@ public class ChatActivity extends BaseFragment implements
                         };
                         chatActivity.showFieldPanelForReplyQuote(replyingMessageObject, replyingQuote);
                     } else {
-                        chatActivity.showFieldPanelForForward(true, fmessages);
+                        chatActivity.ayuForwardPreview(fmessages, withoutAuthor, guardedForward);
                     }
                     if (chatActivity.getDialogId() == getDialogId() && !AndroidUtilities.isTablet()) {
                         removeSelfFromStack();
@@ -36542,7 +36856,7 @@ public class ChatActivity extends BaseFragment implements
                 if (fragment.isQuote && replyingMessageObject != null) {
                     showFieldPanelForReplyQuote(replyingMessageObject, replyingQuote);
                 } else {
-                    showFieldPanelForForward(true, fmessages);
+                    ayuForwardPreview(fmessages, withoutAuthor, guardedForward);
                 }
                 if (AndroidUtilities.isTablet()) {
                     hideActionMode();
@@ -37054,6 +37368,7 @@ public class ChatActivity extends BaseFragment implements
                     createArticleViewer(false).open(message, finalParsed);
                 } else {
                     try {
+                        if (com.radolyn.ayugram.pdf.HqPdf.open(ChatActivity.this, message)) return;
                         AndroidUtilities.openForView(message, getParentActivity(), themeDelegate, false);
                     } catch (Exception e) {
                         FileLog.e(e);
@@ -37117,7 +37432,7 @@ public class ChatActivity extends BaseFragment implements
         if (searchItem != null) {
             searchItem.setSearchFieldText(text, false);
         }
-        getMediaDataController().searchMessagesInChat(searchingQuery = (text == null ? "" : text), dialog_id, mergeDialogId, classGuid, 0, threadMessageId, false, searchingUserMessages, searchingChatMessages, !TextUtils.isEmpty(text), searchingReaction);
+        getMediaDataController().searchMessagesInChat(searchingQuery = (text == null ? "" : text), dialog_id, mergeDialogId, classGuid, 0, threadMessageId, false, searchingUserMessages, searchingChatMessages, !TextUtils.isEmpty(text), searchingReaction, searchFilterUiHelper.getFilter());
         updatePinnedMessageView(true);
     }
 
@@ -37184,6 +37499,8 @@ public class ChatActivity extends BaseFragment implements
         if (searchUserButton != null) {
             searchUserButton.setVisibility(View.GONE);
         }
+        if (searchFilterButton != null) searchFilterButton.setVisibility(View.GONE);
+        searchFilterUiHelper.clear();
         if (channelHashtags || forcePublic || ChatObject.isChannelAndNotMegaGroup(currentChat) && ChatObject.isPublic(currentChat) && searchingHashtag != null) {
             defaultSearchPage = 2;
         } else {
@@ -37208,7 +37525,7 @@ public class ChatActivity extends BaseFragment implements
             searchItem.setSearchFieldText(hashtag, false);
             searchItem.setSearchFieldHint(LocaleController.getString(R.string.SearchHashtagsHint));
         }
-        getMediaDataController().searchMessagesInChat(searchingQuery, dialog_id, mergeDialogId, classGuid, 0, threadMessageId, false, searchingUserMessages, searchingChatMessages, false, searchingReaction);
+        getMediaDataController().searchMessagesInChat(searchingQuery, dialog_id, mergeDialogId, classGuid, 0, threadMessageId, false, searchingUserMessages, searchingChatMessages, false, searchingReaction, searchFilterUiHelper.getFilter());
         updatePinnedMessageView(true);
         hashtagSearchEmptyView.showProgress(true);
         showMessagesSearchListView(true);
@@ -40556,6 +40873,11 @@ public class ChatActivity extends BaseFragment implements
         @Override
         public void onSearchFilterCleared(FiltersView.MediaFilterData filterData) {
             super.onSearchFilterCleared(filterData);
+            if (searchFilterUiHelper.onFilterCleared(filterData)) {
+                if (searchFilterUiHelper.replacing()) return;
+                if (searchItem.isSearchFieldVisible2()) onSearchMessagesFilterChanged();
+                return;
+            }
             if (actionBarSearchTags != null) {
                 actionBarSearchTags.clear();
             }
@@ -40567,6 +40889,7 @@ public class ChatActivity extends BaseFragment implements
 
         @Override
         public void onSearchCollapse() {
+            searchFilterUiHelper.clear();
             searching = false;
             updatePagedownButtonVisibility(true);
             updateSearchUpDownButtonVisibility(true);
@@ -40576,6 +40899,7 @@ public class ChatActivity extends BaseFragment implements
             if (searchUserButton != null) {
                 searchUserButton.setVisibility(View.VISIBLE);
             }
+            if (searchFilterButton!=null) searchFilterButton.setVisibility(View.VISIBLE);
             if (searchingForUser) {
                 mentionContainer.getAdapter().searchUsernameOrHashtag(null, 0, null, false, true);
                 searchingForUser = false;
@@ -40786,7 +41110,7 @@ public class ChatActivity extends BaseFragment implements
                 hashtagSearchTabs.tabs.scrollToTab(defaultSearchPage, defaultSearchPage);
             }
 
-            getMediaDataController().searchMessagesInChat(searchingQuery, dialog_id, mergeDialogId, classGuid, 0, threadMessageId, searchingUserMessages, searchingChatMessages, searchingReaction);
+            getMediaDataController().searchMessagesInChat(searchingQuery, dialog_id, mergeDialogId, classGuid, 0, threadMessageId, searchingUserMessages, searchingChatMessages, searchingReaction, searchFilterUiHelper.getFilter());
         }
 
         @Override
@@ -40841,8 +41165,10 @@ public class ChatActivity extends BaseFragment implements
                 if (searchUserButton != null) {
                     searchUserButton.setVisibility(View.VISIBLE);
                 }
+                if (searchFilterButton!=null) searchFilterButton.setVisibility(View.VISIBLE);
                 searchingUserMessages = null;
                 searchingChatMessages = null;
+                if (searchFilterUiHelper.getFilter()!=null) onSearchMessagesFilterChanged();
             }
         }
 
@@ -43380,6 +43706,7 @@ public class ChatActivity extends BaseFragment implements
                     }
                     if (!handled) {
                         try {
+                            if (com.radolyn.ayugram.pdf.HqPdf.open(ChatActivity.this, message)) return;
                             AndroidUtilities.openForView(message, getParentActivity(), themeDelegate, false);
                         } catch (Exception e) {
                             FileLog.e(e);
@@ -43685,6 +44012,7 @@ public class ChatActivity extends BaseFragment implements
                 }
                 if (!handled) {
                     try {
+                        if (com.radolyn.ayugram.pdf.HqPdf.open(ChatActivity.this, message)) return;
                         AndroidUtilities.openForView(message, getParentActivity(), themeDelegate, false);
                     } catch (Exception e) {
                         FileLog.e(e);
@@ -47492,6 +47820,8 @@ public class ChatActivity extends BaseFragment implements
         fillMessageMenuOfficial(primaryMessage, icons, items, options);
         AyuChatActions.fillRestrictedMenu(selectedObject, icons, items, options);
         AyuMessageActions.addForward(this, selectedObject, icons, items, options);
+        Assistant.messageMenu(this, selectedObject, icons, items, options);
+        com.radolyn.ayugram.messageexport.MessageExport.menu(this, selectedObject, icons, items, options);
         if (selectedObject != null && dialog_id < 0 && !selectedObject.isOutOwner()
                 && selectedObject.getSenderId() != 0 && selectedObject.getSenderId() != dialog_id) {
             items.add(getString(HiddenPeers.label(currentAccount, selectedObject.getSenderId())));
@@ -48723,7 +49053,7 @@ public class ChatActivity extends BaseFragment implements
         if (chatMode == MODE_SEARCH) {
             HashtagSearchController.getInstance(currentAccount).jumpToMessage(classGuid, hashtagSearchSelectedIndex + (searchUp ? 1 : -1), searchType);
         } else {
-            getMediaDataController().searchMessagesInChat(null, dialog_id, mergeDialogId, classGuid, searchUp ? (reversed ? 2 : 1) : (reversed ? 1 : 2), threadMessageId, searchingUserMessages, searchingChatMessages, searchingReaction);
+            getMediaDataController().searchMessagesInChat(null, dialog_id, mergeDialogId, classGuid, searchUp ? (reversed ? 2 : 1) : (reversed ? 1 : 2), threadMessageId, searchingUserMessages, searchingChatMessages, searchingReaction, searchFilterUiHelper.getFilter());
             showMessagesSearchListView(false);
         }
     }

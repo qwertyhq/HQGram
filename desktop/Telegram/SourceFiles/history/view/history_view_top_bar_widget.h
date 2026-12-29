@@ -137,6 +137,7 @@ public:
 		int narrowWidth,
 		float64 narrowRatio);
 	void showPeerMenu();
+	bool startCall();
 
 protected:
 	void paintEvent(QPaintEvent *e) override;
@@ -264,6 +265,8 @@ private:
 	object_ptr<Ui::IconButton> _menuToggle;
 	object_ptr<Ui::IconButton> _recentActions;
 	object_ptr<Ui::IconButton> _admins;
+	object_ptr<Ui::IconButton> _assistant;
+	bool _assistantAllowed = false;
 	base::unique_qptr<Ui::PopupMenu> _menu;
 	base::weak_qptr<Ui::IconButton> _menuButton;
 

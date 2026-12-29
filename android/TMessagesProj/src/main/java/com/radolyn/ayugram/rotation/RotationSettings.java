@@ -108,6 +108,20 @@ public final class RotationSettings extends AyuSettingsPage {
         });
     }
 
+    static TextDetailSettingsCell detailCell(android.content.Context context) {
+        TextDetailSettingsCell cell = new TextDetailSettingsCell(context) {
+            @Override protected void onMeasure(int widthSpec,int heightSpec) {
+                android.graphics.Paint.FontMetrics metrics=getTextView().getPaint().getFontMetrics();
+                android.widget.FrameLayout.LayoutParams value=(android.widget.FrameLayout.LayoutParams)getValueTextView().getLayoutParams();
+                value.topMargin=dp(10)+(int)Math.ceil(metrics.bottom-metrics.top)+dp(4);
+                super.onMeasure(widthSpec,heightSpec);
+            }
+        };
+        cell.setMultilineDetail(true);
+        cell.setMinimumHeight(dp(64));
+        return cell;
+    }
+
     private void section(ArrayList<UItem> items,boolean emoji) {
         items.add(UItem.asHeader(getString(emoji ? R.string.HqEmojiStatus : R.string.HqBio)));
         if (emoji && !getUserConfig().isPremium()) {
@@ -124,7 +138,7 @@ public final class RotationSettings extends AyuSettingsPage {
         for (int i=0; i<s.entries.size(); i++) {
             Entry entry = s.entries.get(i);
             String detail = s.scheduled ? slot(entry) : duration(entry.duration);
-            TextDetailSettingsCell cell = new TextDetailSettingsCell(getContext());
+            TextDetailSettingsCell cell = detailCell(getContext());
             if (s.scheduled) {
                 for (int j=0; j<s.entries.size(); j++) {
                     Entry other = s.entries.get(j);

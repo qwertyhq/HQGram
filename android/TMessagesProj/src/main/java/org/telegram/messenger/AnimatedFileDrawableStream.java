@@ -64,7 +64,8 @@ public class AnimatedFileDrawableStream implements FileLoadOperationStream {
                 while (availableLength == 0) {
                     long[] result = loadOperation.getDownloadedLengthFromOffset(offset, readLength);
                     availableLength = result[0];
-                    if (!finishedLoadingFile && result[1] != 0) {
+                    final boolean operationCancelled = result[1] < 0;
+                    if (!finishedLoadingFile && result[1] > 0) {
                         finishedLoadingFile = true;
                         finishedFilePath = loadOperation.getCacheFileFinal().getAbsolutePath();
                     }
@@ -76,7 +77,7 @@ public class AnimatedFileDrawableStream implements FileLoadOperationStream {
                             }
                         }
                         countDownLatch = new CountDownLatch(1);
-                        if (loadOperation.isPaused() || lastOffset != offset || preview) {
+                        if (loadOperation.isPaused() || operationCancelled || lastOffset != offset || preview) {
                             FileLoadOperation loadOperation = FileLoader.getInstance(currentAccount).loadStreamFile(this, document, location, parentObject, offset, preview, loadingPriority);
                             if (this.loadOperation != loadOperation) {
                                 this.loadOperation.removeStreamListener(this);

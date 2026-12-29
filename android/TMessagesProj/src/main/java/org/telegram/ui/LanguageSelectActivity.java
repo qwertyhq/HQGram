@@ -570,7 +570,7 @@ public class LanguageSelectActivity extends BaseFragment implements Notification
     }
 
     private boolean getChatValue() {
-        return getMessagesController().getTranslateController().isFeatureAvailable();
+        return getMessagesController().getTranslateController().isChatTranslateEnabled();
     }
 
     public static final int VIEW_TYPE_LANGUAGE = 0;

@@ -5,19 +5,23 @@ import hashlib
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 
 sys.dont_write_bytecode = True
 
 from hqgram_deb import make_deb
 from hqgram_paths import has_paths, scrub
+import hqgram_ccache
 from hqgram_release import check_linux_archive, check_linux_binary, release_version
 
 
 DESKTOP = Path(__file__).resolve().parents[2]
+WORK = Path('/tmp/hqgram-build')  # Always the same, otherwise ccache finds nothing.
 
 
 def credentials():
@@ -94,7 +98,15 @@ def fetch_command(root, cargo, image):
     ]
 
 
-def docker_command(root, output, cargo, jobs, image):
+def use_ccache(folder):
+    """The Telegram image runs every compiler through ccache, but keeps it switched off."""
+    for name in ('CCACHE_DISABLE', 'CCACHE_COMPRESS'):
+        os.environ.pop(name, None)
+    os.environ.update(hqgram_ccache.environment(folder))
+    subprocess.run(['ccache', '--zero-stats'], check=True, stdout=subprocess.DEVNULL)
+
+
+def docker_command(root, output, cargo, jobs, image, ccache=None):
     return [
         'docker', 'run', '--rm', '--pull=never', '--network=none', f'--cpus={jobs}',
         '--user', f'{os.getuid()}:{os.getgid()}',
@@ -105,56 +117,69 @@ def docker_command(root, output, cargo, jobs, image):
         '--env', 'HOME=/tmp', '--env', 'CARGO_HOME=/hqgram-cargo',
         '--env', 'CARGO_NET_OFFLINE=true',
         '--env', 'XDG_CACHE_HOME=/tmp/cache', '--env', 'TZ',
+        *(['--mount', f'type=bind,src={ccache},dst=/hqgram-ccache'] if ccache else []),
         '--workdir', '/usr/src/tdesktop', image,
         'nice', '-n', '10', 'python3', 'Telegram/build/hqgram_linux.py',
         '--inside', '--jobs', str(jobs), '--output', '/hqgram-output',
+        *(['--ccache', '/hqgram-ccache'] if ccache else []),
     ]
 
 
-def build_inside(output, jobs, values):
-    with tempfile.TemporaryDirectory(prefix='hqgram-build-', dir='/tmp') as temporary:
-        work = Path(temporary)
-        cache = work / 'credentials.cmake'
-        cache.write_text('foreach(key API_ID API_HASH)\n'
-                         '  set(TDESKTOP_${key} "$ENV{TELEGRAM_${key}}" CACHE STRING "" FORCE)\n'
-                         'endforeach()\n', encoding='ascii')
-        maps = ' '.join(f'-ffile-prefix-map={path}={label}'
-                        for path, label in ((DESKTOP, '/hqgram-source'),
-                                            (work, '/hqgram-build')))
-        build_environment = dict(os.environ)
-        for name in ('CFLAGS', 'CXXFLAGS'):
-            build_environment[name] = os.environ.get(name, '') + ' ' + maps
-        run(['cmake', '-S', str(DESKTOP), '-B', str(work / 'build'), '-G', 'Ninja',
-             '-C', str(cache), '-DCMAKE_BUILD_TYPE=Release',
-             '-DTDESKTOP_API_TEST=OFF',
-             '-DHQGRAM_PORTABLE_LINUX=ON', '-DDESKTOP_APP_USE_PACKAGED=ON',
-             '-DDESKTOP_APP_DISABLE_CRASH_REPORTS=ON',
-             '-DDESKTOP_APP_DISABLE_AUTOUPDATE=ON',
-             '-DDESKTOP_APP_ENABLE_LTO=OFF'], values, env=build_environment)
-        run(['cmake', '--build', str(work / 'build'), '--target', 'Telegram',
-             '--parallel', str(jobs)], values)
-        candidates = [work / 'build/bin/HQGram', work / 'build/HQGram']
-        binaries = [path for path in candidates if path.is_file()]
-        if len(binaries) != 1:
-            raise ValueError('Cannot find the single HQGram executable.')
-        binary = binaries[0]
-        run(['strip', '--strip-unneeded', str(binary)], values)
-        roots = {str(DESKTOP) + '/', str(work) + '/'}
-        scrub(binary, roots)
-        with binary.open('rb') as stream:
-            check_linux_binary(stream, binary.stat().st_size)
-        if has_paths(binary, roots):
-            raise ValueError('Build-machine paths remain in the executable.')
-        linked = subprocess.run(['ldd', str(binary)], capture_output=True)
-        dependencies = linked.stdout + linked.stderr
-        if b'not found' in dependencies or (linked.returncode and b'not a dynamic executable' not in dependencies):
-            raise ValueError('Linux executable has unresolved dependencies.')
-        library_paths = re.findall(rb'(?:=>\s+|\s)(/[^\s()]+)', dependencies)
-        if any(not path.startswith((b'/lib/', b'/lib64/', b'/usr/lib/', b'/usr/lib64/'))
-               for path in library_paths):
-            raise ValueError('Linux executable depends on build-machine libraries.')
-        version, build = release_version()
-        package_binary(binary, output, version, build)
+def build_inside(output, jobs, values, ccache=None):
+    started = time.time()
+    if ccache:
+        use_ccache(ccache)
+    WORK.mkdir(mode=0o700)
+    try:
+        compile_and_package(WORK, output, jobs, values)
+    finally:
+        shutil.rmtree(WORK)
+    if ccache:
+        hqgram_ccache.finish(ccache, values['TELEGRAM_API_HASH'], started)
+
+
+def compile_and_package(work, output, jobs, values):
+    cache = work / 'credentials.cmake'
+    cache.write_text('foreach(key API_ID API_HASH)\n'
+                     '  set(TDESKTOP_${key} "$ENV{TELEGRAM_${key}}" CACHE STRING "" FORCE)\n'
+                     'endforeach()\n', encoding='ascii')
+    maps = ' '.join(f'-ffile-prefix-map={path}={label}'
+                    for path, label in ((DESKTOP, '/hqgram-source'),
+                                        (work, '/hqgram-build')))
+    build_environment = dict(os.environ)
+    for name in ('CFLAGS', 'CXXFLAGS'):
+        build_environment[name] = os.environ.get(name, '') + ' ' + maps
+    run(['cmake', '-S', str(DESKTOP), '-B', str(work / 'build'), '-G', 'Ninja',
+         '-C', str(cache), '-DCMAKE_BUILD_TYPE=Release',
+         '-DTDESKTOP_API_TEST=OFF',
+         '-DHQGRAM_PORTABLE_LINUX=ON', '-DDESKTOP_APP_USE_PACKAGED=ON',
+         '-DDESKTOP_APP_DISABLE_CRASH_REPORTS=ON',
+         '-DDESKTOP_APP_DISABLE_AUTOUPDATE=ON',
+         '-DDESKTOP_APP_ENABLE_LTO=OFF'], values, env=build_environment)
+    run(['cmake', '--build', str(work / 'build'), '--target', 'Telegram',
+         '--parallel', str(jobs)], values)
+    candidates = [work / 'build/bin/HQGram', work / 'build/HQGram']
+    binaries = [path for path in candidates if path.is_file()]
+    if len(binaries) != 1:
+        raise ValueError('Cannot find the single HQGram executable.')
+    binary = binaries[0]
+    run(['strip', '--strip-unneeded', str(binary)], values)
+    roots = {str(DESKTOP) + '/', str(work) + '/'}
+    scrub(binary, roots)
+    with binary.open('rb') as stream:
+        check_linux_binary(stream, binary.stat().st_size)
+    if has_paths(binary, roots):
+        raise ValueError('Build-machine paths remain in the executable.')
+    linked = subprocess.run(['ldd', str(binary)], capture_output=True)
+    dependencies = linked.stdout + linked.stderr
+    if b'not found' in dependencies or (linked.returncode and b'not a dynamic executable' not in dependencies):
+        raise ValueError('Linux executable has unresolved dependencies.')
+    library_paths = re.findall(rb'(?:=>\s+|\s)(/[^\s()]+)', dependencies)
+    if any(not path.startswith((b'/lib/', b'/lib64/', b'/usr/lib/', b'/usr/lib64/'))
+           for path in library_paths):
+        raise ValueError('Linux executable depends on build-machine libraries.')
+    version, build = release_version()
+    package_binary(binary, output, version, build)
 
 
 def main():
@@ -163,6 +188,7 @@ def main():
     parser.add_argument('--image', default='tdesktop:centos_env',
                         help='already prepared Telegram centos_env image')
     parser.add_argument('--output', type=Path, default=DESKTOP / 'out/hqgram-linux')
+    parser.add_argument('--ccache', type=Path, help='folder that keeps compiled files between builds')
     parser.add_argument('--inside', action='store_true', help=argparse.SUPPRESS)
     arguments = parser.parse_args()
     if not sys.platform.startswith('linux') or os.uname().machine != 'x86_64':
@@ -175,15 +201,18 @@ def main():
         values = credentials()
         output = arguments.output.resolve()
         if arguments.inside:
-            build_inside(output, arguments.jobs, values)
+            build_inside(output, arguments.jobs, values, arguments.ccache)
         else:
             output.mkdir(parents=True, exist_ok=True)
+            ccache = arguments.ccache and arguments.ccache.resolve()
+            if ccache:
+                ccache.mkdir(parents=True, exist_ok=True)
             with tempfile.TemporaryDirectory(prefix='.hqgram-build-', dir=output) as temporary:
                 stage = Path(temporary)
                 cargo = stage / 'cargo'
                 cargo.mkdir()
                 run(fetch_command(DESKTOP, cargo, arguments.image), values)
-                run(docker_command(DESKTOP, stage, cargo, arguments.jobs, arguments.image), values)
+                run(docker_command(DESKTOP, stage, cargo, arguments.jobs, arguments.image, ccache), values)
                 version, build = release_version()
                 name = f'HQGram-{version}-{build}-linux-x64.tar.xz'
                 archive = stage / name

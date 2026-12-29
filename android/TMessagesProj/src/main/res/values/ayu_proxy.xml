@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="HqProxyPin">Pin</string>
+    <string name="HqProxyUnpin">Unpin</string>
+    <string name="HqProxyRename">Rename proxy</string>
+    <string name="HqProxyNameLocal">The name stays on this device. Leave it empty to show the address.</string>
+    <string name="HqProxyPinLimit">You can pin up to 10 proxies.</string>
+    <string name="HqProxyVpnPaused">Paused while VPN is on</string>
+</resources>

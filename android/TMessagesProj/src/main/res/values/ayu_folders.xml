@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="HqFolderAdmin">I am admin</string>
+    <string name="HqFolderAdminInfo">Only groups and channels where you are an admin. This rule stays on this device. Chats you add yourself are still included.</string>
+    <string name="HqFolderCountUnmuted">Count only chats with sound</string>
+    <string name="HqFolderCountUnmutedInfo">Folder badges count unread chats with notifications enabled. Mentions in a muted chat do not increase the count. The setting is stored on this device for this account.</string>
+</resources>

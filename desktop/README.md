@@ -1,8 +1,8 @@
 # HQGram Desktop
 
-Неофициальный клиент Telegram для macOS и Windows: Telegram Desktop 7.5.4 вместе с функциями AyuGram Desktop, собственной иконкой и отдельной папкой данных. Ставится рядом с Telegram и AyuGram и не заменяет их.
+Неофициальный клиент Telegram для macOS, Windows и Linux: Telegram Desktop 7.6.0 вместе с функциями AyuGram Desktop, собственной иконкой и отдельной папкой данных. Ставится рядом с Telegram и AyuGram и не заменяет их.
 
-**[Скачать сборки](https://github.com/qwertyhq/HQGram/releases/latest)** для Android, macOS и Windows.
+**[Скачать сборки](https://github.com/qwertyhq/HQGram/releases/latest)** для Android, macOS, Windows и Linux.
 
 ## Сборка
 
@@ -10,6 +10,7 @@
 
 - Windows x64: [docs/hqgram-windows.md](docs/hqgram-windows.md)
 - macOS: [docs/building-mac.md](docs/building-mac.md)
+- Linux: [docs/hqgram-linux.md](docs/hqgram-linux.md)
 
 ## Авторы и лицензия
 
@@ -20,4 +21,4 @@ HQGram не связан с Telegram и командой AyuGram. Код рас�
 
 ---
 
-**HQGram Desktop** is an unofficial Telegram client for macOS and Windows: Telegram Desktop 7.5.4 merged with AyuGram Desktop, with its own icon, identity and data directory. Builds are on the [releases page](https://github.com/qwertyhq/HQGram/releases/latest).
+**HQGram Desktop** is an unofficial Telegram client for macOS, Windows and Linux: Telegram Desktop 7.6.0 merged with AyuGram Desktop, with its own icon, identity and data directory. Builds are on the [releases page](https://github.com/qwertyhq/HQGram/releases/latest).

@@ -489,7 +489,7 @@ public class RichMessageLayout {
 
     public void reposition() {
         height = 0;
-        minWidth = 0;
+        minWidth = messageObject != null && messageObject.localFullWidthArticle ? maxWidth : 0;
         textBlocks.clear();
         textBlockCharOffsets.clear();
         textBlockBlockIndex.clear();
