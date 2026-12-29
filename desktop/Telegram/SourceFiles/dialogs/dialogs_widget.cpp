@@ -575,7 +575,7 @@ Widget::Widget(
 		[=] { searchCursorMoved(); },
 		Qt::QueuedConnection); // So getLastText() works already.
 
-#if defined Q_OS_WIN || defined Q_OS_MAC
+#if defined Q_OS_WIN || defined Q_OS_MACOS || defined HQGRAM_PORTABLE_LINUX
 	Core::HQUpdateButtonText(
 	) | rpl::on_next([=](const QString &text) {
 		updateHQUpdateButton(text);
@@ -592,7 +592,7 @@ Widget::Widget(
 			checkUpdateStatus();
 		}, lifetime());
 	}
-#endif // Q_OS_WIN || Q_OS_MAC
+#endif // Q_OS_WIN || Q_OS_MACOS || HQGRAM_PORTABLE_LINUX
 
 	_cancelSearch->setClickedCallback([=] {
 		cancelSearch({ .jumpBackToSearchedChat = true });
@@ -2804,7 +2804,7 @@ void Widget::checkUpdateStatus() {
 	updateControlsGeometry();
 }
 
-#if defined Q_OS_WIN || defined Q_OS_MAC
+#if defined Q_OS_WIN || defined Q_OS_MACOS || defined HQGRAM_PORTABLE_LINUX
 void Widget::updateHQUpdateButton(const QString &text) {
 	if (_layout == Layout::Child) {
 		return;
@@ -2835,7 +2835,7 @@ void Widget::updateHQUpdateButton(const QString &text) {
 	}
 	updateControlsGeometry();
 }
-#endif // Q_OS_WIN || Q_OS_MAC
+#endif // Q_OS_WIN || Q_OS_MACOS || HQGRAM_PORTABLE_LINUX
 
 void Widget::setInnerFocus(bool unfocusSearch) {
 	if (_childList) {

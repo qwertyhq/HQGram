@@ -1,0 +1,310 @@
+# Manual builds of HQGram. The signing keys are never here: the results are unsigned,
+# the owner checks and signs them on his own computer before a release.
+name: Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      android:
+        description: Android
+        type: boolean
+        default: true
+      linux:
+        description: Linux
+        type: boolean
+        default: true
+      windows:
+        description: Windows
+        type: boolean
+        default: false
+      macos:
+        description: macOS
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    if: inputs.android
+    name: Android
+    runs-on: ubuntu-24.04
+    environment: builds
+    timeout-minutes: 350
+    env:
+      SDK_PACKAGES: ndk;27.2.12479018 cmake;3.22.1 platforms;android-36 build-tools;36.0.0
+    steps:
+      - &checkout
+        name: Get the sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Get the libraries
+        run: git submodule update --init --recursive --depth 1 --jobs 8 android
+      - name: Install the Android SDK parts
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" $SDK_PACKAGES > /dev/null
+      - name: Test and build
+        working-directory: android
+        env:
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          umask 077
+          trap 'rm -f local.properties ../keys/google-services.json' EXIT
+          mkdir -p ../keys
+          printf '%s' "$GOOGLE_SERVICES_JSON" > ../keys/google-services.json
+          printf 'sdk.dir=%s\nTELEGRAM_APP_ID=%s\nTELEGRAM_APP_HASH=%s\n' \
+            "$ANDROID_HOME" "$TELEGRAM_API_ID" "$TELEGRAM_API_HASH" > local.properties
+          unset TELEGRAM_API_ID TELEGRAM_API_HASH GOOGLE_SERVICES_JSON
+          export JAVA_HOME="$JAVA_HOME_17_X64" CMAKE_BUILD_PARALLEL_LEVEL=4
+          ./gradlew -I gradle/hqgram.init.gradle --no-daemon --no-parallel --max-workers=4 --console=plain \
+            -Dorg.gradle.jvmargs='-Xmx6g -XX:MaxMetaspaceSize=1g' -Pandroid.builder.sdkDownload=false \
+            :TMessagesProj:testDebugUnitTest :TMessagesProj_App:assembleAfatRelease
+          mkdir -p ../result
+          cp TMessagesProj_App/build/outputs/apk/afat/release/HQGram.apk ../result/HQGram-unsigned.apk
+      - &describe
+        name: Describe the result
+        shell: bash
+        run: |
+          cd result
+          (sha256sum * || shasum -a 256 *) > ../SHA256SUMS 2> /dev/null && mv ../SHA256SUMS .
+          printf 'commit %s\nrun %s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > BUILD
+          cat SHA256SUMS BUILD | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Keep the result
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android
+          path: result
+          retention-days: 7
+          if-no-files-found: error
+
+  linux:
+    if: inputs.linux
+    name: Linux
+    runs-on: ubuntu-24.04
+    environment: builds
+    timeout-minutes: 350
+    env:
+      IMAGE: ghcr.io/telegramdesktop/tdesktop/centos_env@sha256:7580a4cdcc8196a6a1477298581a98e142ef88a9f4223e9fc8c8826864a9ae6e
+    steps:
+      - name: Free the disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+          df -h /
+      - *checkout
+      - name: Get the libraries
+        run: git submodule update --init --recursive --depth 1 --jobs 8 desktop
+      - name: Get the official Telegram build image
+        run: docker pull -q "$IMAGE" && docker tag "$IMAGE" tdesktop:centos_env && df -h /
+      - name: Build
+        env:
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+        run: |
+          bash desktop/Telegram/build/hqgram_linux.sh --jobs 4
+          mkdir -p result && cp desktop/out/hqgram-linux/*.tar.xz result/
+      - *describe
+      - name: Keep the result
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux
+          path: result
+          retention-days: 7
+          if-no-files-found: error
+
+  # The libraries take hours, so they are built once and cached. An unfinished run
+  # saves what it has, the next one continues from there. No secrets are needed here.
+  windows-libraries:
+    if: inputs.windows
+    name: Windows libraries
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 355
+    # Drive C: is too small for the libraries, D: has about 150 GB free.
+    env: &windows-env
+      TBUILD: D:\TBuild
+      GIT_CEILING_DIRECTORIES: D:\TBuild\HQGram
+      GIT_TERMINAL_PROMPT: 0
+      SKIP_DUMPSYMS: 1
+      CARGO_INCREMENTAL: 0
+      VCVARS: C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Auxiliary\Build\vcvarsall.bat
+    steps:
+      - &windows-disk
+        name: Free the disk
+        shell: pwsh
+        run: |
+          Get-Service docker -ErrorAction SilentlyContinue | Stop-Service -ErrorAction SilentlyContinue
+          Remove-Item C:\Android, "C:\Program Files\dotnet", C:\Miniconda, C:\msys64, C:\ghcup, C:\vcpkg, C:\selenium, "C:\Program Files\PostgreSQL", "C:\Program Files\MongoDB", "C:\Program Files\LLVM" -Recurse -Force -ErrorAction SilentlyContinue
+          Get-PSDrive -PSProvider FileSystem | Format-Table Name, Used, Free
+          exit 0
+      - &windows-sources
+        name: Get the sources
+        shell: bash
+        run: |
+          git config --global core.longpaths true
+          git config --global user.email build@localhost && git config --global user.name build
+          git init -q /d/TBuild/HQGram && cd /d/TBuild/HQGram
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git fetch -q --depth 1 origin "$GITHUB_SHA" && git checkout -q FETCH_HEAD
+          git submodule update --init --recursive --depth 1 --jobs 8 desktop
+          echo "LIBS_KEY=windows-libs-$(sha256sum desktop/Telegram/build/prepare/prepare.py | cut -c1-20)" >> "$GITHUB_ENV"
+      - &windows-restore
+        name: Restore the libraries
+        id: libs
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            D:\TBuild\HQGram\Libraries
+            D:\TBuild\HQGram\ThirdParty
+          key: ${{ env.LIBS_KEY }}-done
+          restore-keys: ${{ env.LIBS_KEY }}-
+      - name: Build the libraries
+        id: prepare
+        if: steps.libs.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 290
+        shell: cmd
+        run: |
+          call "%VCVARS%" amd64 10.0.26100.0 || exit /b 1
+          cd /d D:\TBuild\HQGram\desktop
+          python Telegram\build\prepare\prepare.py silent
+      - name: Keep only what the program needs
+        if: steps.libs.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          bash /d/TBuild/HQGram/desktop/Telegram/build/libraries_prune.sh /d/TBuild/HQGram/Libraries/win64 tdesktop_rust/out -name '*.lib' -o -name '*.a' -o -name '*.exe' -o -name '*.dll' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' -o -path '*/nv-codec-headers/*' -o -path '*/src/wallet_engine/*'
+          du -sh /d/TBuild/HQGram/Libraries /d/TBuild/HQGram/ThirdParty
+      - name: Save the libraries
+        if: steps.libs.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            D:\TBuild\HQGram\Libraries
+            D:\TBuild\HQGram\ThirdParty
+          key: ${{ env.LIBS_KEY }}-${{ steps.prepare.outcome == 'success' && 'done' || github.run_id }}
+      - name: Finished?
+        if: steps.libs.outputs.cache-hit != 'true' && steps.prepare.outcome != 'success'
+        shell: bash
+        run: echo "::error::The libraries are not finished. Start the build again, it continues from here." && exit 1
+
+  windows:
+    needs: windows-libraries
+    name: Windows
+    runs-on: windows-2025-vs2026
+    environment: builds
+    timeout-minutes: 355
+    env: *windows-env
+    steps:
+      - *windows-disk
+      - *windows-sources
+      - *windows-restore
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          $file = "$env:RUNNER_TEMP\inno.exe"
+          Invoke-WebRequest https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe -OutFile $file
+          if ((Get-FileHash $file).Hash -ne '8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0') { throw 'Wrong Inno Setup file' }
+          Start-Process $file -Wait -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER /DIR=D:\TBuild\tools\Inno'
+          if (!(Test-Path D:\TBuild\tools\Inno\ISCC.exe)) { throw 'Inno Setup is not installed' }
+      - name: Build
+        shell: cmd
+        env:
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+        run: |
+          call "%VCVARS%" amd64 10.0.26100.0 || exit /b 1
+          cd /d D:\TBuild\HQGram\desktop
+          python Telegram\build\hqgram_windows.py --skip-prepare --jobs 4 || exit /b 1
+          mkdir "%GITHUB_WORKSPACE%\result"
+          copy out\HQGram-*-setup.exe "%GITHUB_WORKSPACE%\result\"
+      - *describe
+      - name: Keep the result
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: result
+          retention-days: 7
+          if-no-files-found: error
+
+  macos-libraries:
+    if: inputs.macos
+    name: macOS libraries
+    runs-on: macos-26
+    timeout-minutes: 355
+    steps:
+      - *checkout
+      - &macos-tools
+        name: Get the libraries and tools
+        run: |
+          brew install --quiet automake libtool meson nasm ninja pkg-config
+          git config --global user.email build@localhost && git config --global user.name build
+          git submodule update --init --recursive --depth 1 --jobs 8 desktop
+          echo "LIBS_KEY=macos-libs-$(shasum -a 256 desktop/Telegram/build/prepare/prepare.py | cut -c1-20)" >> "$GITHUB_ENV"
+          xcodebuild -version; df -h .
+      - &macos-restore
+        name: Restore the libraries
+        id: libs
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            Libraries
+            ThirdParty
+          key: ${{ env.LIBS_KEY }}-done
+          restore-keys: ${{ env.LIBS_KEY }}-
+      - name: Build the libraries
+        id: prepare
+        if: steps.libs.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 290
+        run: bash desktop/Telegram/build/prepare/mac.sh silent
+      - name: Keep only what the program needs
+        if: steps.libs.outputs.cache-hit != 'true'
+        run: |
+          bash "$PWD/desktop/Telegram/build/libraries_prune.sh" Libraries local -name '*.a' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' -o -perm +111
+          du -sh Libraries ThirdParty
+      - name: Save the libraries
+        if: steps.libs.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            Libraries
+            ThirdParty
+          key: ${{ env.LIBS_KEY }}-${{ steps.prepare.outcome == 'success' && 'done' || github.run_id }}
+      - name: Finished?
+        if: steps.libs.outputs.cache-hit != 'true' && steps.prepare.outcome != 'success'
+        run: echo "::error::The libraries are not finished. Start the build again, it continues from here." && exit 1
+
+  macos:
+    needs: macos-libraries
+    name: macOS
+    runs-on: macos-26
+    environment: builds
+    timeout-minutes: 355
+    steps:
+      - *checkout
+      - *macos-tools
+      - *macos-restore
+      - name: Build
+        working-directory: desktop
+        env:
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+        run: |
+          python3 Telegram/configure.py -G Ninja -C "$PWD/Telegram/build/hqgram_windows.cmake" \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DDESKTOP_APP_MAC_ARCH=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 -DTDESKTOP_API_TEST=OFF \
+            -DDESKTOP_APP_DISABLE_AUTOUPDATE=ON -DDESKTOP_APP_DISABLE_CRASH_REPORTS=ON > configure.log 2>&1 \
+            || { sed "s/$TELEGRAM_API_HASH/[redacted]/g" configure.log | tail -60; exit 1; }
+          cmake --build out --target Telegram --parallel 3
+          mkdir -p ../result && tar -C out -cJf ../result/HQGram-macos-arm64-unsigned.tar.xz HQGram.app
+      - *describe
+      - name: Keep the result
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos
+          path: result
+          retention-days: 7
+          if-no-files-found: error

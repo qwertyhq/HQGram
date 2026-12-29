@@ -25,6 +25,9 @@ def localProps = new Properties()
 def localFile = rootProject.file('local.properties')
 if (localFile.exists()) localFile.withInputStream { localProps.load(it) }
 
+// Without the owner's key, as in the GitHub build, the release APK stays unsigned.
+def releaseKey = file('../../keys/hqgram.p12')
+
 android {
     compileSdk 36
     buildToolsVersion '36.0.0'
@@ -86,7 +89,7 @@ android {
         standalone {
             debuggable false
             jniDebuggable false
-            signingConfig signingConfigs.release
+            signingConfig releaseKey.exists() ? signingConfigs.release : null
             applicationIdSuffix ".web"
             minifyEnabled false
             shrinkResources false
@@ -98,7 +101,7 @@ android {
         release {
             debuggable false
             jniDebuggable false
-            signingConfig signingConfigs.release
+            signingConfig releaseKey.exists() ? signingConfigs.release : null
             minifyEnabled false
             shrinkResources false
             multiDexEnabled true

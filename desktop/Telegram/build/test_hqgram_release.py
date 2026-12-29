@@ -1,11 +1,14 @@
 import base64
 import hashlib
+import io
 import importlib.util
 import json
+import lzma
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import tarfile
 import unittest
 from unittest import mock
 
@@ -49,6 +52,73 @@ class ReleaseTest(unittest.TestCase):
         arguments.update(overrides)
         with mock.patch.object(release, 'check_assets'):
             return release.package_release(**arguments)
+
+    def linux_archive(self, name='HQGram/HQGram', kind=None, content=None):
+        path = self.root / 'input.tar.xz'
+        binary = content or (b'\x7fELF\x02\x01\x01' + bytes(9)
+                             + b'\x03\x00\x3e\x00' + bytes(100))
+        with tarfile.open(path, 'w:xz', format=tarfile.USTAR_FORMAT) as archive:
+            entry = tarfile.TarInfo(name)
+            entry.mode = 0o755
+            if kind:
+                entry.type = kind
+                entry.linkname = 'HQGram'
+            else:
+                entry.size = len(binary)
+            archive.addfile(entry, io.BytesIO(binary) if not kind else None)
+        return path
+
+    def test_linux_archive_has_only_the_x64_program(self):
+        release.check_linux_archive(self.linux_archive())
+        for name in ('/HQGram/HQGram', '../HQGram/HQGram', 'HQGram/../HQGram',
+                     'HQGram/other', 'HQGram/HQGram/extra'):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                release.check_linux_archive(self.linux_archive(name=name))
+        for kind in (tarfile.SYMTYPE, tarfile.LNKTYPE, tarfile.FIFOTYPE):
+            with self.subTest(kind=kind), self.assertRaises(ValueError):
+                release.check_linux_archive(self.linux_archive(kind=kind))
+        with self.assertRaises(ValueError):
+            release.check_linux_archive(self.linux_archive(content=b'not an ELF'))
+
+    def test_linux_archive_rejects_truncation_extra_files_and_pax(self):
+        path = self.linux_archive()
+        original = path.read_bytes()
+        path.write_bytes(original[:len(original) // 2])
+        with self.assertRaises(ValueError):
+            release.check_linux_archive(path)
+        path = self.linux_archive()
+        raw = lzma.decompress(path.read_bytes())
+        path.write_bytes(lzma.compress(raw[:512 + 512]))
+        with self.assertRaises(ValueError):
+            release.check_linux_archive(path)
+        path.write_bytes(lzma.compress(raw + b'hidden extra data'))
+        with self.assertRaises(ValueError):
+            release.check_linux_archive(path)
+        for extra in ('HQGram/HQGram', 'HQGram/readme', 'HQGram/.hidden'):
+            with tarfile.open(path, 'w:xz', format=tarfile.USTAR_FORMAT) as archive:
+                for name in ('HQGram/HQGram', extra):
+                    entry = tarfile.TarInfo(name)
+                    entry.mode = 0o755
+                    content = b'\x7fELF\x02\x01\x01' + bytes(9) + b'\x03\x00\x3e\x00' + bytes(100)
+                    entry.size = len(content)
+                    archive.addfile(entry, io.BytesIO(content))
+            with self.subTest(extra=extra), self.assertRaises(ValueError):
+                release.check_linux_archive(path)
+        with tarfile.open(path, 'w:xz', format=tarfile.PAX_FORMAT) as archive:
+            entry = tarfile.TarInfo('HQGram/HQGram')
+            entry.mode = 0o755
+            entry.pax_headers = {'comment': 'metadata'}
+            archive.addfile(entry)
+        with self.assertRaises(ValueError):
+            release.check_linux_archive(path)
+
+    def test_release_includes_linux_without_changing_other_assets(self):
+        archive = self.linux_archive()
+        payload = self.package(linux=archive)
+        self.assertEqual(payload['linux']['name'],
+                         'HQGram-7.5.4-7540200-linux-x64.tar.xz')
+        self.assertEqual((self.output / payload['linux']['name']).read_bytes(),
+                         archive.read_bytes())
 
     def test_refuses_previous_bundle(self):
         (self.root / 'Contents').mkdir()

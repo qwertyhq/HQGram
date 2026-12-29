@@ -73,9 +73,9 @@ void init() {
 	InitIcon();
 	InitWorker();
 	InitTranslator();
-#if defined Q_OS_WIN || defined Q_OS_MAC
+#if defined Q_OS_WIN || defined Q_OS_MACOS || defined HQGRAM_PORTABLE_LINUX
 	Core::StartHQUpdates();
-#endif // Q_OS_WIN || Q_OS_MAC
+#endif // Q_OS_WIN || Q_OS_MACOS || HQGRAM_PORTABLE_LINUX
 }
 
 } // namespace AyuInfra

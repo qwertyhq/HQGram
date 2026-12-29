@@ -335,6 +335,9 @@ void Application::run() {
 	_notifications = std::make_unique<Window::Notifications::System>();
 
 	startLocalStorage();
+#if !defined Q_OS_WIN && !defined Q_OS_MACOS
+	Platform::SetHQLinkHandling(HQLinkHandling(), false);
+#endif // !Q_OS_WIN && !Q_OS_MACOS
 
 	style::SetCustomFont(settings().customFontFamily());
 	style::internal::StartFonts();
@@ -349,7 +352,6 @@ void Application::run() {
 	refreshGlobalProxy(); // Depends on app settings being read.
 
 	if (const auto old = Local::oldSettingsVersion(); old < AppVersion) {
-		autoRegisterUrlScheme();
 		Platform::NewVersionLaunched(old);
 	}
 
@@ -519,14 +521,6 @@ void Application::run() {
 
 	Test::Fire(u"launch_finished"_q);
 	Test::Start();
-}
-
-void Application::autoRegisterUrlScheme() {
-	if (Platform::IsLinux()
-		&& !OptionSkipUrlSchemeRegister.value()
-		&& Test::AllowAutomaticUrlRegistration()) {
-		InvokeQueued(this, [] { RegisterUrlScheme(); });
-	}
 }
 
 void Application::showAccount(not_null<Main::Account*> account) {
@@ -2292,7 +2286,21 @@ void Application::startShortcuts() {
 	}, _lifetime);
 }
 
+#if !defined Q_OS_WIN && !defined Q_OS_MACOS
+bool Application::HQLinkHandling() {
+	return App().settings().readPref<bool>("hq.links.enabled");
+}
+
+void Application::SetHQLinkHandling(bool enabled) {
+	App().settings().writePref<bool>("hq.links.enabled", enabled);
+	Platform::SetHQLinkHandling(enabled, true);
+}
+#endif // !Q_OS_WIN && !Q_OS_MACOS
+
 void Application::RegisterUrlScheme() {
+#if !defined Q_OS_WIN && !defined Q_OS_MACOS
+	SetHQLinkHandling(true);
+#else
 	const auto arguments = Launcher::Instance().customWorkingDir()
 		? u"-workdir \"%1\""_q.arg(cWorkingDir())
 		: QString();
@@ -2333,6 +2341,7 @@ void Application::RegisterUrlScheme() {
 		.displayAppDescription = AppName.utf16(),
 	});
 #endif // Q_OS_WIN
+#endif // !Q_OS_WIN && !Q_OS_MACOS
 }
 
 bool IsAppLaunched() {

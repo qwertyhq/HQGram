@@ -1,14 +1,14 @@
 [Desktop Entry]
-Name=AyuGram Desktop
-Comment=Desktop version of AyuGram - ToS breaking Telegram client
-TryExec=AyuGram
-Exec=env DESKTOPINTEGRATION=1 AyuGram -- %U
-Icon=com.ayugram.desktop
+Name=HQGram
+Comment=HQGram messenger
+Comment[ru]=Мессенджер HQGram
+TryExec=HQGram
+Exec=HQGram -- %U
+Icon=com.hqgram.desktop
 Terminal=false
-StartupWMClass=AyuGram
+StartupWMClass=com.hqgram.desktop
 Type=Application
 Categories=Chat;Network;InstantMessaging;Qt;
-MimeType=x-scheme-handler/tg;x-scheme-handler/tonsite;x-scheme-handler/ton;
 Keywords=tg;chat;im;messaging;messenger;sms;telegram;tdesktop;
 Actions=quit;
 DBusActivatable=true
@@ -17,6 +17,7 @@ X-GNOME-UsesNotifications=true
 X-GNOME-SingleWindow=true
 
 [Desktop Action quit]
-Exec=AyuGram -quit
-Name=Quit AyuGram
+Exec=HQGram -quit
+Name=Quit HQGram
+Name[ru]=Закрыть HQGram
 Icon=application-exit

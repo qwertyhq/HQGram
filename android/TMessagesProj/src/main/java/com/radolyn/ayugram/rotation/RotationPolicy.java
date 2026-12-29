@@ -1,6 +1,11 @@
 package com.radolyn.ayugram.rotation;
 
 final class RotationPolicy {
+    static final int RECEIVER_TIMEOUT_MS = 7500;
+    static boolean valid(boolean active, boolean sameState, long owner, long currentOwner) {
+        return active && sameState && owner != 0 && owner == currentOwner;
+    }
+
     static final int[] intervals = {1800,3600,10800,21600,86400};
     static int interval(int index) { return intervals[Math.max(0,Math.min(index,intervals.length-1))]; }
     static long backoff(long interval,long wait) { return Math.max(wait,Math.min(2147483647L,2*interval)); }

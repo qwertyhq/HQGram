@@ -19,6 +19,7 @@ struct HQManifest {
 	QString tag;
 	HQAsset macos;
 	HQAsset windows;
+	HQAsset linuxAsset;
 };
 
 [[nodiscard]] std::optional<HQManifest> VerifyHQManifest(

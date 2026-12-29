@@ -147,7 +147,7 @@ void FillDonateInfoBox(
 		object_ptr<Ui::FlatLabel>(
 			box->verticalLayout(),
 			tr::ayu_SupportBoxHeader() | rpl::map([](const QString &title) {
-				return tr::bold(title + u" · AyuGram"_q);
+				return tr::bold(title);
 			}),
 			st::boxTitle),
 		st::boxRowPadding,

@@ -9841,11 +9841,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "ayu_LinksTranslate" = "Translate";
 "ayu_LinksDocumentation" = "Documentation";
 "ayu_CategoriesHeader" = "Categories";
-"ayu_SupportHeader" = "Support";
+"ayu_SupportHeader" = "Support the original developers";
 "ayu_SupportDescription1" = "Support Development";
 "ayu_SupportDescription2" = "{item} and get an unique badge!";
-"ayu_SupportBoxHeader" = "Support Development";
-"ayu_SupportBoxInfo" = "By supporting the project, you not only contribute to its development but also get a unique badge.";
+"ayu_SupportBoxHeader" = "Support the original developers";
+"ayu_SupportBoxInfo" = "Your donation goes to the developers of the client HQGram is based on. You will receive a special badge.";
 "ayu_SupportBoxMakeDonationHeader" = "Make a Donation";
 "ayu_SupportBoxMakeDonationInfo" = "Transfer an amount of {amount1} ({amount2}) to any of the project's payment details. These can be found in the **Other** section of the app settings.";
 "ayu_SupportBoxSendProofHeader" = "Send Proof of Payment";
@@ -10152,7 +10152,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "ayu_SearchByIDResults" = "Found by ID";
 "ayu_ContextCopyCallbackData" = "Copy Callback Data";
 "ayu_RepeatMessage" = "Repeat Message";
-"ayu_RegisterURLScheme" = "Register URL Scheme";
+"ayu_RegisterURLScheme" = "Open tg:// links in HQGram";
 "ayu_PluginVersion" = "Version";
 "ayu_PluginNoDescription" = "No description provided.";
 "ayu_PluginNoAuthor" = "Unknown Author";
@@ -10161,8 +10161,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "ayu_InvalidConnectionLayerNote" = "You should re-login due to an error during the update.";
 "ayu_LocalPremiumNotice" = "You're using **local** Telegram Premium.\nIt **won't** give you any benefits.\n**Enjoy the star near your nickname!**";
 "ayu_DeveloperPopup" = "**{item}** is a member of the **exteraGram** development team.";
-"ayu_SupporterPopup" = "**{item}** supported the development of **exteraGram** or **AyuGram** and received an unique badge.";
-"ayu_OfficialResourcePopup" = "**{item}** is the official resource of **exteraGram** or **AyuGram**.";
+"ayu_SupporterPopup" = "**{item}** supported one of the original projects and received a special badge.";
+"ayu_OfficialResourcePopup" = "**{item}** is an official resource of one of the original projects.";
 "ayu_MutualContactInfo" = "This contact is mutual.";
 "ayu_SessionInfoOfficialApp" = "Official app";
 "ayu_SettingsWatermark" = "HQGram is an unofficial Telegram client based on {link} and {github_link} by Radolyn Labs.";

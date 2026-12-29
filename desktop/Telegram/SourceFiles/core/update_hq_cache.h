@@ -14,8 +14,8 @@ namespace HQCacheDetails {
 
 inline const QRegularExpression &InstallerPattern() {
 	static const auto result = QRegularExpression(QString::fromLatin1(
-		"\\AHQGram-[0-9]+[.][0-9]+[.][0-9]+-[0-9]+-"
-		"(macos-arm64[.]dmg|windows-x64-setup[.]exe)\\z"));
+		"\\AHQGram-[0-9]+[.][0-9]+[.][0-9]+-([0-9]+)-"
+		"(macos-arm64[.]dmg|windows-x64-setup[.]exe|linux-x64[.]tar[.]xz)\\z"));
 	return result;
 }
 
@@ -47,8 +47,10 @@ inline bool PlainFile(const QString &path) {
 inline HQAsset PlatformAsset(const HQManifest &manifest) {
 #ifdef Q_OS_MACOS
 	return manifest.macos;
-#else
+#elif defined Q_OS_WIN
 	return manifest.windows;
+#else
+	return manifest.linuxAsset;
 #endif // Q_OS_MACOS
 }
 
@@ -56,6 +58,22 @@ inline void ClearInstallers(const QString &dir, const QString &keep) {
 	const auto directory = QDir(dir);
 	for (const auto &name : directory.entryList(QDir::Files | QDir::NoSymLinks)) {
 		if (name != keep && InstallerPattern().match(name).hasMatch()) {
+			QFile::remove(directory.filePath(name));
+		}
+	}
+}
+
+inline void RetryCleanup(const QString &dir, int current) {
+	const auto path = Directory(dir, false);
+	if (!path) {
+		return;
+	}
+	const auto directory = QDir(*path);
+	for (const auto &name : directory.entryList(QDir::Files | QDir::NoSymLinks)) {
+		const auto match = InstallerPattern().match(name);
+		auto ok = false;
+		const auto build = match.captured(1).toInt(&ok);
+		if (ok && build <= current) {
 			QFile::remove(directory.filePath(name));
 		}
 	}

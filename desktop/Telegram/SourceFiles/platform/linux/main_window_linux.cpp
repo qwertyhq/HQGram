@@ -45,6 +45,25 @@ namespace {
 
 using WorkMode = Core::Settings::WorkMode;
 
+void XCBSetWindowClass(QWindow *window) {
+	using namespace base::Platform::XCB::Library;
+	const base::Platform::XCB::Connection connection;
+	if (!connection || xcb_connection_has_error(connection)) {
+		return;
+	}
+
+	constexpr auto name = "com.hqgram.desktop\0com.hqgram.desktop";
+	free(xcb_request_check(connection, xcb_change_property_checked(
+		connection,
+		XCB_PROP_MODE_REPLACE,
+		window->winId(),
+		XCB_ATOM_WM_CLASS,
+		XCB_ATOM_STRING,
+		8,
+		sizeof("com.hqgram.desktop\0com.hqgram.desktop"),
+		name)));
+}
+
 void XCBSkipTaskbar(QWindow *window, bool skip) {
 	using namespace base::Platform::XCB::Library;
 	const base::Platform::XCB::Connection connection;
@@ -221,7 +240,7 @@ void MainWindow::createGlobalMenu() {
 		});
 
 	auto quit = file->addAction(
-		tr::lng_mac_menu_quit_telegram(tr::now, lt_telegram, u"AyuGram"_q),
+		tr::lng_mac_menu_quit_telegram(tr::now, lt_telegram, u"HQGram"_q),
 		this,
 		[=] { quitFromTray(); },
 		QKeySequence::Quit);
@@ -420,7 +439,7 @@ void MainWindow::createGlobalMenu() {
 		tr::lng_mac_menu_about_telegram(
 			tr::now,
 			lt_telegram,
-			u"AyuGram"_q),
+			u"HQGram"_q),
 		[=] {
 			ensureWindowShown();
 			controller().show(Box(AboutBox, sessionController()));
@@ -515,6 +534,9 @@ bool MainWindow::eventFilter(QObject *obj, QEvent *evt) {
 	} else if (obj == this && t == QEvent::Paint) {
 		if (!_exposed) {
 			_exposed = true;
+			if (IsX11()) {
+				XCBSetWindowClass(windowHandle());
+			}
 			SkipTaskbar(
 				windowHandle(),
 				(Core::App().settings().workMode() == WorkMode::TrayOnly)

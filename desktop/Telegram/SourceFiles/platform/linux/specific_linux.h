@@ -37,6 +37,7 @@ inline bool PreventsQuit(Core::QuitReason reason) {
 }
 
 void ActivateThisProcess();
+void SetHQLinkHandling(bool enabled, bool userAction);
 
 inline uint64 ActivationWindowId(not_null<QWidget*> window) {
 	return 1;

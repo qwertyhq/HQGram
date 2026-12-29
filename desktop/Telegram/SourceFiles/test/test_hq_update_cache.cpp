@@ -87,6 +87,12 @@ HQAsset Asset(int build, bool macos, const QByteArray &data) {
 	};
 }
 
+HQAsset LinuxAsset(int build, const QByteArray &data) {
+	auto result = Asset(build, false, data);
+	result.name.replace(u"windows-x64-setup.exe"_s, u"linux-x64.tar.xz"_s);
+	return result;
+}
+
 QJsonObject JsonAsset(const HQAsset &asset) {
 	return QJsonObject{
 		{ "name", asset.name },
@@ -101,6 +107,7 @@ QByteArray Envelope(int build, const QByteArray &data, const QByteArray &key) {
 		{ "tag", u"desktop-"_s + QString::number(build) },
 		{ "macos", JsonAsset(Asset(build, true, data)) },
 		{ "windows", JsonAsset(Asset(build, false, data)) },
+		{ "linux", JsonAsset(LinuxAsset(build, data)) },
 	}).toJson(QJsonDocument::Compact);
 	return QJsonDocument(QJsonObject{
 		{ "payload", QString::fromLatin1(payload.toBase64()) },
@@ -111,8 +118,10 @@ QByteArray Envelope(int build, const QByteArray &data, const QByteArray &key) {
 HQAsset PlatformAsset(int build, const QByteArray &data) {
 #ifdef Q_OS_MACOS
 	return Asset(build, true, data);
-#else
+#elif defined Q_OS_WIN
 	return Asset(build, false, data);
+#else
+	return LinuxAsset(build, data);
 #endif // Q_OS_MACOS
 }
 
@@ -158,6 +167,12 @@ int main(int argc, char **argv) {
 	Check(!QFileInfo::exists(other), "other platform installer removed");
 	Check(Read(partial) == "incomplete", "active partial download left alone");
 	Check(Read(unrelated) == "keep", "unrelated file retained");
+	Check(Write(stale, package), "installer unlocked after startup");
+	HQCacheDetails::RetryCleanup(cache, current);
+	Check(!QFileInfo::exists(stale), "cleanup retries installed build");
+	Check(Read(path) == package, "retry keeps newer installer");
+	Check(Read(partial) == "incomplete" && Read(unrelated) == "keep",
+		"retry ignores unrelated files");
 	manifest = ReadHQCache(cache, current);
 	Check(manifest && manifest->build == build, "later retains ready installer");
 	Check(!WriteHQCache(cache, Envelope(build + 1, package, foreignKey)), "foreign cache signature rejected");

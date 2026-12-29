@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ayu/hq_rotation_data.h"
 #include "rpl/producer.h"
 
 #include <QtCore/QStringList>
@@ -16,20 +17,21 @@ class SessionController;
 
 namespace AyuRotation {
 
-struct Config {
-	QStringList bios;
-	std::vector<uint64> emoji;
-	int interval = 10800;
-	bool random = false;
-	bool enabled = false;
-};
-
 enum class Status {
 	Stopped,
 	Active,
 	Restoring,
 	Manual,
-	Failed,
+	Updating,
+	Refused,
+};
+
+struct SectionStatus {
+	Status status = Status::Stopped;
+	int index = -1;
+	int nextIndex = -1;
+	qint64 next = 0;
+	qint64 blockedUntil = 0;
 };
 
 enum class ConfigureResult {
@@ -44,6 +46,9 @@ void ManualBio(not_null<Main::Session*> session);
 void ManualEmoji(not_null<Main::Session*> session);
 [[nodiscard]] Config GetConfig(not_null<Main::Session*> session);
 [[nodiscard]] Status CurrentStatus(not_null<Main::Session*> session);
+[[nodiscard]] SectionStatus CurrentSection(
+	not_null<Main::Session*> session,
+	bool emoji);
 [[nodiscard]] rpl::producer<> Changes(not_null<Main::Session*> session);
 void Configure(
 	not_null<Main::Session*> session,

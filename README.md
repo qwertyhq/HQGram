@@ -26,11 +26,12 @@ HQGram — неофициальный клиент Telegram. Внутри офи
 | **Android** | Android 6.0 или новее, процессор arm64 | Открыть APK и разрешить установку из этого источника |
 | **macOS** | macOS 12 или новее, процессор Apple (M1 и новее) | Открыть образ `.dmg` и перетащить HQGram в «Программы» |
 | **Windows** *(пробная)* | 64-разрядная Windows 10 или 11 | Запустить установщик `.exe`, права администратора не нужны |
+| **Linux** *(пробная)* | 64-разрядный Linux (x86-64) с glibc 2.28 или новее, проверено на Ubuntu 24.04 | Распаковать `.tar.xz` в свою папку и запустить `HQGram` |
 
 HQGram ставится рядом с официальным Telegram и не заменяет его. Вход обычный, по номеру телефона. Чаты общие, потому что хранятся в вашем аккаунте Telegram.
 
 > [!NOTE]
-> Сборки для macOS и Windows не подписаны платным сертификатом, поэтому при первом запуске система предупредит об этом. На Mac откройте «Системные настройки → Конфиденциальность и безопасность» и нажмите «Всё равно открыть». В Windows нажмите «Подробнее → Выполнить в любом случае». Версия для Windows пробная: установка, вход и переписка проверены, остальное ещё проверяется.
+> Сборки для macOS и Windows не подписаны платным сертификатом, поэтому при первом запуске система предупредит об этом. На Mac откройте «Системные настройки → Конфиденциальность и безопасность» и нажмите «Всё равно открыть». В Windows нажмите «Подробнее → Выполнить в любом случае». Версия для Windows пробная: установка, вход и переписка проверены, остальное ещё проверяется. Версия для Linux новая: сборка и запуск проверены, а вход и переписка пока нет.
 
 ## Что умеет
 
@@ -128,6 +129,15 @@ HQGram ставится рядом с официальным Telegram и не з
 
 <p align="center"><img src="docs/hqgram/icons.png" width="80%" alt="Восемь значков HQGram"></p>
 
+### 🔄 Автосмена «О себе» и статуса
+
+HQGram сам меняет текст «О себе» и эмодзи-статус (для статуса нужен Premium). У каждого раздела свой список до 30 записей и свой режим:
+
+- **По кругу.** Каждая запись держится своё время, от 30 минут до 7 дней, по порядку или случайно.
+- **По расписанию.** Например, «Работаю» с понедельника по пятницу с 9:00 до 18:00 и «Сплю» каждый день с 23:00 до 8:00. В остальное время видно ваш обычный текст.
+
+При выключении вернётся обычное значение. На телефоне смена может прийти на несколько минут позже, на компьютере она работает, пока программа запущена. Включайте автосмену на одном устройстве, иначе они будут мешать друг другу.
+
 ### ✨ Мелочи
 
 <img src="docs/hqgram/graffiti.png" width="230" align="right" alt="Граффити">
@@ -135,7 +145,6 @@ HQGram ставится рядом с официальным Telegram и не з
 - Любой аудиофайл можно отправить как голосовое сообщение.
 - Граффити: рисунок пальцем уходит стикером с прозрачным фоном или картинкой.
 - «Постоянно печатает»: собеседник видит, что вы печатаете, записываете голосовое или выбираете стикер, пока вы это не выключите.
-- Автосмена текста «О себе» и эмодзи-статуса (для статуса нужен Premium) по расписанию. При выключении вернётся прежнее.
 - Счётчик «Сейчас в сети» под заголовком списка чатов: кто из контактов и собеседников онлайн.
 - Telegram ID в карточке пользователя, группы и канала. Нажатие копирует его.
 - Вопрос перед отправкой голосовых, кружков, стикеров и GIF, чтобы не отправить случайно. Включается по отдельности.
@@ -148,12 +157,12 @@ HQGram ставится рядом с официальным Telegram и не з
 
 ### 💻 Версия для компьютера
 
-В версии для macOS и Windows есть:
+В версии для macOS, Windows и Linux есть:
 
 - режим призрака, в том числе для отдельных чатов и для историй;
 - чаты под паролем;
 - архив удалённых и изменённых сообщений с поиском, пределом размера и выбором, что сохранять;
-- отправка аудиофайла голосовым, граффити, «Постоянно печатает», автосмена «О себе» и счётчик «Сейчас в сети»;
+- отправка аудиофайла голосовым, граффити, «Постоянно печатает», автосмена «О себе» и статуса, счётчик «Сейчас в сети»;
 - фильтры сообщений и скрытие отдельных людей;
 - вопрос перед отправкой голосовых, кружков, стикеров и GIF;
 - режим стримера, настройка шрифтов и меню;
@@ -195,7 +204,7 @@ HQGram ставится рядом с официальным Telegram и не з
 | Папка | Что внутри | Основа | Как собрать |
 |---|---|---|---|
 | [`android`](android) | Приложение для Android | Telegram for Android 13.4.6 | [HQGRAM.md](android/HQGRAM.md) |
-| [`desktop`](desktop) | Приложение для macOS и Windows | Telegram Desktop 7.5.4 | [macOS](desktop/docs/building-mac.md), [Windows](desktop/docs/hqgram-windows.md) |
+| [`desktop`](desktop) | Приложение для macOS, Windows и Linux | Telegram Desktop 7.5.4 | [macOS](desktop/docs/building-mac.md), [Windows](desktop/docs/hqgram-windows.md), [Linux](desktop/docs/hqgram-linux.md) |
 
 Для любой сборки нужны [собственные `api_id` и `api_hash`](https://core.telegram.org/api/obtaining_api_id). Зависимости подключены как подмодули, скачивать всё сразу не обязательно:
 
@@ -203,6 +212,8 @@ HQGram ставится рядом с официальным Telegram и не з
 git clone https://github.com/qwertyhq/HQGram.git && cd HQGram
 git submodule update --init --recursive android   # или desktop
 ```
+
+Программы собираются и на серверах GitHub, журналы открыты: [Actions → Build](../../actions). Там получаются пробные неподписанные файлы, готовые лежат в [выпусках](../../releases/latest).
 
 ## Авторы и лицензия
 
@@ -216,17 +227,17 @@ HQGram не связан с Telegram и командой AyuGram. Код рас�
 
 ## In English
 
-**HQGram** is an unofficial Telegram client for Android, macOS and Windows. It keeps the official app as it is, including the News feed and foldable layouts, and adds:
+**HQGram** is an unofficial Telegram client for Android, macOS, Windows and Linux. It keeps the official app as it is, including the News feed and foldable layouts, and adds:
 
 - ghost mode with per-chat rules: hide read receipts, story views, online and typing status;
 - chats locked with the app passcode or a fingerprint;
 - a local archive of deleted messages and edit history with search, a size limit and encrypted backups;
 - chat export to ZIP (HTML and JSON) on Android;
-- audio files sent as voice messages, graffiti stickers, a scheduled bio and emoji status;
+- audio files sent as voice messages, graffiti stickers, a bio and emoji status that change by timer or weekly schedule;
 - up to 16 accounts on Android without Premium;
 - message filters with regular expressions, hiding people in groups, sponsored message hiding;
 - optional confirmation before sending voice messages, video messages, stickers and GIFs;
 - in-app updates from GitHub releases;
 - a resizable split view on foldables, Monet themes and a Calls tab.
 
-Download it from the [latest release](../../releases/latest). It installs next to the official app. The Android source is in [`android`](android) ([build steps](android/HQGRAM.md)), the desktop source is in [`desktop`](desktop) ([Windows build](desktop/docs/hqgram-windows.md)).
+Download it from the [latest release](../../releases/latest). It installs next to the official app. The Android source is in [`android`](android) ([build steps](android/HQGRAM.md)), the desktop source is in [`desktop`](desktop) ([Windows](desktop/docs/hqgram-windows.md) and [Linux](desktop/docs/hqgram-linux.md) builds).

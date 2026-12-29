@@ -31,6 +31,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/notifications_utilities.h"
 
 #include <QtCore/QBuffer>
+#include <QtCore/QFile>
 #include <QtCore/QVersionNumber>
 #include <QtGui/QGuiApplication>
 
@@ -602,8 +603,15 @@ void Manager::Private::showNotification(
 				lt_message,
 				info.message).toStdString());
 
-		notification.set_icon(
-			Gio::ThemedIcon::new_(ApplicationIconName().toStdString()));
+		auto icon = QFile(u":/gui/art/ayu/hqgram/app.png"_q);
+		if (icon.open(QIODevice::ReadOnly)) {
+			const auto imageData = icon.readAll();
+			notification.set_icon(Gio::BytesIcon::new_(
+				GLib::Bytes::new_with_free_func(
+					reinterpret_cast<const uchar*>(imageData.constData()),
+					imageData.size(),
+					[imageData] {})));
+		}
 
 		// for chat messages, according to
 		// https://docs.gtk.org/gio/enum.NotificationPriority.html

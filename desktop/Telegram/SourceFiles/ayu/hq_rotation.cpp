@@ -1,6 +1,6 @@
 #include "ayu/hq_rotation.h"
 
-#include "ayu/hq_rotation_policy.h"
+#include "ayu/hq_rotation_time.h"
 #include "apiwrap.h"
 #include "base/random.h"
 #include "base/timer.h"
@@ -14,15 +14,13 @@
 #include "mtproto/sender.h"
 #include "storage/storage_account.h"
 
-#include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
-#include <QtCore/QJsonObject>
 
 namespace AyuRotation {
 namespace {
 
 constexpr auto kPref = "hqgram/rotation";
-constexpr auto kMaxTimerSeconds = 3600;
+constexpr auto kClockCheckSeconds = 30;
 
 struct EmojiValue {
 	uint64 document = 0;
@@ -38,47 +36,56 @@ public:
 
 	[[nodiscard]] Config config() const;
 	[[nodiscard]] Status status() const;
+	[[nodiscard]] SectionStatus section(bool emoji) const;
 	[[nodiscard]] rpl::producer<> changes() const;
 	void configure(Config config, bool replace, Fn<void(ConfigureResult)> done);
-	void manual();
+	void manual(bool emoji, bool detected = false);
 	void disable();
 
 private:
 	[[nodiscard]] bool running() const;
 	[[nodiscard]] EmojiValue emojiValue() const;
 	[[nodiscard]] bool observe();
+	[[nodiscard]] ScheduledValue scheduled(bool emoji) const;
+	[[nodiscard]] int targetIndex(bool emoji) const;
+	[[nodiscard]] int64 writeAfter(bool emoji) const;
 	void refresh(Fn<void()> done, Fn<void()> fail = nullptr);
 	void load();
 	void save();
-	void notify(Status status);
+	void notify();
 	void cancel();
 	void arm();
+	void updateNext(bool emoji);
 	void tick();
-	void step();
 	void applyBio();
 	void applyEmoji();
-	void complete();
+	void complete(bool emoji, int index);
 	void failure(const MTP::Error &error);
+	void stop(bool emoji, Status status);
 
 	const not_null<Main::Session*> _session;
 	MTP::Sender _api;
 	base::Timer _timer;
 	Config _config;
-	Schedule _schedule;
-	int64 _floodUntil = 0;
-	int64 _lastApplied = 0;
+	TimerState _bioTimer;
+	TimerState _emojiTimer;
 	Ownership<QString> _bio;
 	Ownership<EmojiValue> _emoji;
 	int _bioIndex = -1;
 	int _emojiIndex = -1;
 	mtpRequestId _requestId = 0;
-	Status _status = Status::Stopped;
+	crl::time _refreshRetryAt = 0;
+	crl::time _bioWriteAt = 0;
+	crl::time _emojiWriteAt = 0;
+	Status _bioStatus = Status::Stopped;
+	Status _emojiStatus = Status::Stopped;
 	bool _ownBio = false;
 	bool _ownEmoji = false;
 	bool _restoreBio = false;
 	bool _restoreEmoji = false;
 	bool _checking = false;
 	bool _verified = false;
+	bool _activeEmoji = false;
 	rpl::event_stream<> _changes;
 	rpl::lifetime _lifetime;
 
@@ -128,8 +135,10 @@ Controller::Controller(not_null<Main::Session*> session)
 		session->user(),
 		Flag::About | Flag::EmojiStatus | Flag::FullInfo
 	) | rpl::on_next([=] {
-		if (_verified && !_checking && running() && !observe()) {
-			return;
+		if (_verified && !_checking && running()) {
+			if (!observe()) {
+				return;
+			}
 		}
 	}, _lifetime);
 	arm();
@@ -140,7 +149,34 @@ Config Controller::config() const {
 }
 
 Status Controller::status() const {
-	return _status;
+	return (_restoreBio || _restoreEmoji)
+		? Status::Restoring
+		: (_config.bio.enabled || _config.status.enabled)
+		? Status::Active
+		: (_bioStatus == Status::Manual || _emojiStatus == Status::Manual)
+		? Status::Manual
+		: (_bioStatus == Status::Refused || _emojiStatus == Status::Refused)
+		? Status::Refused
+		: Status::Stopped;
+}
+
+SectionStatus Controller::section(bool emoji) const {
+	const auto &timer = emoji ? _emojiTimer : _bioTimer;
+	const auto &config = emoji ? _config.status : _config.bio;
+	const auto state = emoji ? _emojiStatus : _bioStatus;
+	const auto next = config.mode == Mode::Calendar
+		? scheduled(emoji)
+		: ScheduledValue();
+	const auto owned = emoji ? _ownEmoji : _ownBio;
+	const auto updating = owned && ((_requestId && _activeEmoji == emoji)
+		|| timer.retrying);
+	return {
+		updating ? Status::Updating : state,
+		config.mode == Mode::Calendar ? next.index : emoji ? _emojiIndex : _bioIndex,
+		config.mode == Mode::Calendar ? next.nextIndex : -1,
+		config.mode == Mode::Calendar ? next.next : timer.next,
+		(owned && !updating) ? timer.blockedUntil : 0,
+	};
 }
 
 rpl::producer<> Controller::changes() const {
@@ -148,7 +184,8 @@ rpl::producer<> Controller::changes() const {
 }
 
 bool Controller::running() const {
-	return _config.enabled || _restoreBio || _restoreEmoji;
+	return _config.bio.enabled || _config.status.enabled
+		|| _restoreBio || _restoreEmoji;
 }
 
 EmojiValue Controller::emojiValue() const {
@@ -160,18 +197,32 @@ EmojiValue Controller::emojiValue() const {
 	});
 }
 
+ScheduledValue Controller::scheduled(bool emoji) const {
+	return EvaluateSchedule(
+		emoji ? Timings(_config.emoji) : Timings(_config.bios),
+		QDateTime::fromSecsSinceEpoch(base::unixtime::now()),
+		QTimeZone::systemTimeZone());
+}
+
 bool Controller::observe() {
 	_emoji.expected = WithoutExpired(_emoji.expected);
 	if (_emoji.pending) {
 		_emoji.pending = WithoutExpired(*_emoji.pending);
 	}
-	if ((_ownBio && !_bio.accepts(_session->user()->about()))
-		|| (_ownEmoji && !_emoji.accepts(emojiValue()))
-		|| (_ownEmoji && !_session->premium())) {
-		manual();
-		return false;
+	if (_ownBio && !_bio.observe(
+			_session->user()->about(),
+			_config.bio.mode == Mode::Calendar && !_restoreBio
+				&& _bioIndex < 0 && _bio.expected == _bio.original)) {
+		manual(false, true);
 	}
-	return true;
+	if (_ownEmoji && (!_session->premium() || !_emoji.observe(
+			emojiValue(),
+			_config.status.mode == Mode::Calendar && !_restoreEmoji
+				&& _emojiIndex < 0 && _emoji.expected == _emoji.original))) {
+		manual(true, true);
+	}
+	save();
+	return running();
 }
 
 void Controller::refresh(Fn<void()> done, Fn<void()> fail) {
@@ -186,39 +237,30 @@ void Controller::refresh(Fn<void()> done, Fn<void()> fail) {
 		_checking = false;
 		_verified = true;
 		done();
+		notify();
 	}).fail([=](const MTP::Error &error) {
 		_requestId = 0;
-		failure(error);
+		if (!fail || MTP::IsFloodError(error)) {
+			failure(error);
+		} else {
+			arm();
+			notify();
+		}
 		if (fail) {
 			fail();
 		}
-	}).handleFloodErrors().send();
+	}).handleAllErrors().send();
+	notify();
 }
 
 void Controller::load() {
 	const auto object = QJsonDocument::fromJson(
 		_session->local().readPref<QByteArray>(kPref)).object();
-	for (const auto &entry : object.value(u"bios"_q).toArray()) {
-		if (entry.isString()) {
-			_config.bios.push_back(entry.toString());
-		}
-	}
-	for (const auto &entry : object.value(u"emoji"_q).toArray()) {
-		if (const auto id = entry.toString().toULongLong()) {
-			_config.emoji.push_back(id);
-		}
-	}
-	const auto interval = object.value(u"interval"_q).toInt(10800);
-	_config.interval = ValidInterval(interval) ? interval : 10800;
-	_config.random = object.value(u"random"_q).toBool();
-	_config.enabled = object.value(u"enabled"_q).toBool();
-	_schedule.interval = std::clamp<int64>(
-		object.value(u"effectiveInterval"_q).toString().toLongLong(),
-		_config.interval,
-		std::numeric_limits<int64>::max() / 4);
-	_schedule.next = object.value(u"next"_q).toString().toLongLong();
-	_floodUntil = object.value(u"floodUntil"_q).toString().toLongLong();
-	_lastApplied = object.value(u"lastApplied"_q).toString().toLongLong();
+	_config = DecodeConfig(object);
+	_bioTimer = DecodeTimer(object, u"bioTimer"_q,
+		_config.bios.empty() ? 10800 : _config.bios.front().timing.duration);
+	_emojiTimer = DecodeTimer(object, u"emojiTimer"_q,
+		_config.emoji.empty() ? 10800 : _config.emoji.front().timing.duration);
 	_ownBio = object.value(u"ownBio"_q).toBool();
 	_ownEmoji = object.value(u"ownEmoji"_q).toBool();
 	_restoreBio = object.value(u"restoreBio"_q).toBool();
@@ -235,30 +277,16 @@ void Controller::load() {
 	}
 	_bioIndex = object.value(u"bioIndex"_q).toInt(-1);
 	_emojiIndex = object.value(u"emojiIndex"_q).toInt(-1);
-	_status = (_restoreBio || _restoreEmoji)
-		? Status::Restoring
-		: _config.enabled ? Status::Active : Status::Stopped;
+	_bioStatus = _restoreBio ? Status::Restoring
+		: _config.bio.enabled ? Status::Active : Status::Stopped;
+	_emojiStatus = _restoreEmoji ? Status::Restoring
+		: _config.status.enabled ? Status::Active : Status::Stopped;
 }
 
 void Controller::save() {
-	auto bios = QJsonArray();
-	for (const auto &bio : _config.bios) {
-		bios.push_back(bio);
-	}
-	auto emoji = QJsonArray();
-	for (const auto id : _config.emoji) {
-		emoji.push_back(QString::number(id));
-	}
-	auto object = QJsonObject{
-		{ u"bios"_q, bios },
-		{ u"emoji"_q, emoji },
-		{ u"interval"_q, _config.interval },
-		{ u"random"_q, _config.random },
-		{ u"enabled"_q, _config.enabled },
-		{ u"effectiveInterval"_q, QString::number(_schedule.interval) },
-		{ u"next"_q, QString::number(_schedule.next) },
-		{ u"floodUntil"_q, QString::number(_floodUntil) },
-		{ u"lastApplied"_q, QString::number(_lastApplied) },
+	auto object = EncodeConfig(_config, {
+		{ u"bioTimer"_q, EncodeTimer(_bioTimer) },
+		{ u"emojiTimer"_q, EncodeTimer(_emojiTimer) },
 		{ u"ownBio"_q, _ownBio },
 		{ u"ownEmoji"_q, _ownEmoji },
 		{ u"restoreBio"_q, _restoreBio },
@@ -269,7 +297,7 @@ void Controller::save() {
 		{ u"expectedEmoji"_q, EncodeEmoji(_emoji.expected) },
 		{ u"bioIndex"_q, _bioIndex },
 		{ u"emojiIndex"_q, _emojiIndex },
-	};
+	});
 	if (_bio.pending) {
 		object.insert(u"pendingBio"_q, *_bio.pending);
 	}
@@ -281,8 +309,7 @@ void Controller::save() {
 		QJsonDocument(object).toJson(QJsonDocument::Compact));
 }
 
-void Controller::notify(Status status) {
-	_status = status;
+void Controller::notify() {
 	_changes.fire({});
 }
 
@@ -293,17 +320,39 @@ void Controller::cancel() {
 	}
 }
 
-void Controller::manual() {
-	if (!running()) {
+void Controller::manual(bool emoji, bool detected) {
+	const auto &options = emoji ? _config.status : _config.bio;
+	const auto own = emoji ? _ownEmoji : _ownBio;
+	const auto restore = emoji ? _restoreEmoji : _restoreBio;
+	if (!own) {
+		return;
+	} else if (!detected && !restore && options.mode == Mode::Calendar
+		&& (emoji ? _emojiIndex : _bioIndex) < 0
+		&& (emoji ? !_emoji.pending && _emoji.expected == _emoji.original
+			: !_bio.pending && _bio.expected == _bio.original)) {
 		return;
 	}
-	cancel();
-	_config.enabled = false;
-	_ownBio = _ownEmoji = _restoreBio = _restoreEmoji = false;
-	_bio = {};
-	_emoji = {};
+	stop(emoji, Status::Manual);
+}
+
+void Controller::stop(bool emoji, Status status) {
+	if (_activeEmoji == emoji) {
+		cancel();
+	}
+	(emoji ? _config.status : _config.bio).enabled = false;
+	(emoji ? _ownEmoji : _ownBio) = false;
+	(emoji ? _restoreEmoji : _restoreBio) = false;
+	(emoji ? _emojiTimer : _bioTimer).retrying = false;
+	if (emoji) {
+		_emoji = {};
+		_emojiStatus = status;
+	} else {
+		_bio = {};
+		_bioStatus = status;
+	}
 	save();
-	notify(Status::Manual);
+	notify();
+	arm();
 }
 
 void Controller::configure(
@@ -313,31 +362,37 @@ void Controller::configure(
 	const auto limit = Data::PremiumLimits(_session).aboutLengthDefault();
 	const auto premiumLimit = Data::PremiumLimits(_session).aboutLengthPremium();
 	const auto maxLength = _session->premium() ? premiumLimit : limit;
-	const auto invalidBio = ranges::any_of(config.bios, [=](const QString &bio) {
-		return bio.size() - ranges::count(bio, true, [](QChar ch) {
-			return ch.isHighSurrogate();
-		}) > maxLength;
+	const auto invalidBio = ranges::any_of(config.bios, [=](const auto &entry) {
+		const auto &bio = entry.value;
+		return bio.isEmpty() || !ValidTiming(entry.timing)
+			|| bio.size() - ranges::count(bio, true, [](QChar ch) {
+				return ch.isHighSurrogate();
+			}) > maxLength;
 	});
-	if (!ValidInterval(config.interval)
-		|| invalidBio
-		|| (!config.emoji.empty() && !_session->premium())
-		|| (config.enabled && config.bios.empty() && config.emoji.empty())) {
+	if (invalidBio || config.bios.size() > 30 || config.emoji.size() > 30
+		|| ranges::any_of(config.emoji, [](const auto &entry) {
+			return !entry.value || !ValidTiming(entry.timing);
+		})
+		|| (config.status.enabled && !_session->premium())) {
 		done(ConfigureResult::Invalid);
 		return;
 	}
+	config.bio.enabled = config.bio.enabled && !config.bios.empty();
+	config.status.enabled = config.status.enabled && !config.emoji.empty();
 	cancel();
+	_activeEmoji = !_ownBio && _ownEmoji;
 	refresh([=] {
-		if (running() && !observe()) {
-			done(ConfigureResult::Failed);
-			return;
+		if (running()) {
+			if (!observe()) {
+				_verified = true;
+			}
 		}
-		if (config.enabled && !config.emoji.empty()
-			&& emojiValue().collectible && !replace) {
+		if (config.status.enabled && emojiValue().collectible && !replace) {
 			arm();
 			done(ConfigureResult::CollectibleConfirmation);
 			return;
 		}
-		if (config.enabled && !config.bios.empty()) {
+		if (config.bio.enabled) {
 			if (!_ownBio) {
 				_bio = Ownership<QString>(_session->user()->about());
 			} else {
@@ -348,7 +403,7 @@ void Controller::configure(
 		} else {
 			_restoreBio = _ownBio;
 		}
-		if (config.enabled && !config.emoji.empty()) {
+		if (config.status.enabled) {
 			if (!_ownEmoji) {
 				_emoji = Ownership<EmojiValue>(emojiValue());
 			} else {
@@ -359,76 +414,193 @@ void Controller::configure(
 		} else {
 			_restoreEmoji = _ownEmoji;
 		}
-		const auto interval = (_schedule.interval > _config.interval)
-			? std::max<int64>(config.interval, _schedule.interval)
-			: config.interval;
+		const auto update = [&](
+				bool emoji,
+				const Section &was,
+				const Section &now,
+				int kept) {
+			auto &timer = emoji ? _emojiTimer : _bioTimer;
+			auto &index = emoji ? _emojiIndex : _bioIndex;
+			if (was.enabled && now.enabled && was.mode == now.mode
+				&& now.mode == Mode::Circle && kept >= 0) {
+				index = kept;
+				return;
+			} else if (!was.enabled || was.mode != now.mode) {
+				timer.multiplier = 1;
+			}
+			timer.daily = false;
+			timer.next = writeAfter(emoji);
+			index = -1;
+		};
+		if (config.bio != _config.bio || config.bios != _config.bios) {
+			update(false, _config.bio, config.bio, KeptIndex(
+				_config.bios,
+				_bioIndex,
+				config.bios));
+		}
+		if (config.status != _config.status || config.emoji != _config.emoji) {
+			update(true, _config.status, config.status, KeptIndex(
+				_config.emoji,
+				_emojiIndex,
+				config.emoji));
+		}
 		_config = config;
-		_schedule = Schedule{ interval };
-		_schedule.restarted(_lastApplied, _floodUntil);
-		_bioIndex = _emojiIndex = -1;
+		_bioStatus = _restoreBio ? Status::Restoring
+			: _config.bio.enabled ? Status::Active : Status::Stopped;
+		_emojiStatus = _restoreEmoji ? Status::Restoring
+			: _config.status.enabled ? Status::Active : Status::Stopped;
 		save();
-		notify((_restoreBio || _restoreEmoji)
-			? Status::Restoring
-			: _config.enabled ? Status::Active : Status::Stopped);
+		notify();
 		arm();
 		done(ConfigureResult::Applied);
 	}, [=] { done(ConfigureResult::Failed); });
 }
 
 void Controller::disable() {
-	cancel();
-	_config.enabled = false;
-	_restoreBio = _ownBio;
-	_restoreEmoji = _ownEmoji;
-	_schedule.next = std::max<int64>(base::unixtime::now(), _floodUntil);
-	save();
-	notify(running() ? Status::Restoring : Status::Stopped);
-	arm();
+	auto config = _config;
+	config.bio.enabled = config.status.enabled = false;
+	configure(std::move(config), false, [](ConfigureResult) {});
+}
+
+void Controller::updateNext(bool emoji) {
+	auto &timer = emoji ? _emojiTimer : _bioTimer;
+	const auto &config = emoji ? _config.status : _config.bio;
+	const auto restore = emoji ? _restoreEmoji : _restoreBio;
+	const auto now = base::unixtime::now();
+	timer.adjustClock(now);
+	if (timer.daily && !timer.due(now) && !restore) {
+		return;
+	}
+	timer.daily = false;
+	if (restore) {
+		timer.next = writeAfter(emoji);
+	} else if (config.enabled && config.mode == Mode::Calendar) {
+		const auto next = scheduled(emoji);
+		const auto changed = emoji
+			? (_emoji.expected != (next.index < 0
+				? WithoutExpired(_emoji.original)
+				: EmojiValue{ _config.emoji[next.index].value }))
+			: (_bio.expected != (next.index < 0
+				? _bio.original : _config.bios[next.index].value));
+		const auto retry = timer.retrying || timer.blockedUntil > now
+			|| (emoji ? _emoji.pending.has_value() : _bio.pending.has_value());
+		timer.daily = !changed && !next.next && !retry;
+		timer.next = changed || retry
+			? writeAfter(emoji)
+			: timer.daily
+			? NextDailyCheck(QDateTime::fromSecsSinceEpoch(now))
+			: next.next;
+		if (!changed && !retry) {
+			(emoji ? _emojiIndex : _bioIndex) = next.index;
+		}
+	}
+}
+
+int64 Controller::writeAfter(bool emoji) const {
+	return (emoji ? _emojiTimer : _bioTimer).earliestWrite(
+		base::unixtime::now(),
+		emoji ? _emojiWriteAt : _bioWriteAt,
+		crl::now());
 }
 
 void Controller::arm() {
 	if (!running() || _requestId) {
 		return;
 	}
-	const auto seconds = std::clamp<int64>(
-		_schedule.next - base::unixtime::now(),
-		0,
-		kMaxTimerSeconds);
-	_timer.callOnce(std::max<crl::time>(1, seconds * 1000));
+	if (!_verified) {
+		_timer.callOnce(std::max<crl::time>(
+			1,
+			_refreshRetryAt - crl::now()));
+		return;
+	}
+	updateNext(false);
+	updateNext(true);
+	const auto now = base::unixtime::now();
+	const auto wake = [&](const TimerState &timer) {
+		return timer.daily
+			? timer.next
+			: std::min<std::int64_t>(timer.next, now + kClockCheckSeconds);
+	};
+	const auto next = !_ownBio ? wake(_emojiTimer)
+		: !_ownEmoji ? wake(_bioTimer)
+		: std::min(wake(_bioTimer), wake(_emojiTimer));
+	_timer.callOnce(std::max<crl::time>(1, (next - now) * 1000));
 }
 
 void Controller::tick() {
 	if (!running() || _requestId) {
 		return;
-	} else if (!_schedule.due(base::unixtime::now())) {
+	}
+	updateNext(false);
+	updateNext(true);
+	const auto now = base::unixtime::now();
+	const auto bioDue = _ownBio && _bioTimer.due(now);
+	const auto emojiDue = _ownEmoji && _emojiTimer.due(now);
+	if (!bioDue && !emojiDue && _verified) {
+		notify();
 		arm();
 		return;
 	}
+	_activeEmoji = !bioDue && (emojiDue || !_ownBio);
 	refresh([=] {
-		if (observe()) {
-			_bio.reconcile(_session->user()->about());
-			_emoji.reconcile(emojiValue());
-			step();
+		if (!observe()) {
+			return;
+		}
+		_bio.reconcile(_session->user()->about());
+		_emoji.reconcile(emojiValue());
+		const auto checked = base::unixtime::now();
+		if (_bioTimer.blockedUntil <= checked) {
+			_bioTimer.retrying = false;
+		}
+		if (_emojiTimer.blockedUntil <= checked) {
+			_emojiTimer.retrying = false;
+		}
+		updateNext(false);
+		updateNext(true);
+		const auto now = base::unixtime::now();
+		if (_ownBio && _bioTimer.due(now)) {
+			_activeEmoji = false;
+			applyBio();
+		} else if (_ownEmoji && _emojiTimer.due(now)) {
+			_activeEmoji = true;
+			applyEmoji();
+		} else {
+			save();
+			arm();
 		}
 	});
 }
 
-void Controller::step() {
-	if (_ownBio) {
-		applyBio();
-	} else {
-		applyEmoji();
+int Controller::targetIndex(bool emoji) const {
+	const auto &options = emoji ? _config.status : _config.bio;
+	if (emoji ? _restoreEmoji : _restoreBio) {
+		return -1;
+	} else if (options.mode == Mode::Calendar) {
+		return scheduled(emoji).index;
 	}
+	return NextIndex(
+		emoji ? int(_config.emoji.size()) : int(_config.bios.size()),
+		emoji ? _emojiIndex : _bioIndex,
+		options.random,
+		base::RandomValue<uint64>());
 }
 
 void Controller::applyBio() {
-	const auto index = NextIndex(
-		int(_config.bios.size()),
-		_bioIndex,
-		_config.random,
-		base::RandomValue<uint64>());
-	const auto target = _restoreBio ? _bio.original : _config.bios[index];
+	const auto index = targetIndex(false);
+	const auto target = index < 0 ? _bio.original : _config.bios[index].value;
+	if (_session->user()->about() == target) {
+		complete(false, index);
+		return;
+	}
+	const auto now = base::unixtime::now();
+	if (writeAfter(false) > now) {
+		_bioTimer.next = writeAfter(false);
+		arm();
+		return;
+	}
 	_bio.prepare(target);
+	_bioTimer.lastApplied = now;
+	_bioWriteAt = crl::now();
 	save();
 	_requestId = _api.request(MTPaccount_UpdateProfile(
 		MTP_flags(MTPaccount_UpdateProfile::Flag::f_about),
@@ -442,37 +614,32 @@ void Controller::applyBio() {
 		_session->data().processUser(result);
 		_session->user()->setAbout(target);
 		_checking = false;
-		if (_restoreBio) {
-			_ownBio = _restoreBio = false;
-			_bio = {};
-		} else {
-			_bioIndex = index;
-			_lastApplied = base::unixtime::now();
-		}
-		save();
-		if (observe()) {
-			applyEmoji();
-		}
+		complete(false, index);
 	}).fail([=](const MTP::Error &error) {
 		_requestId = 0;
 		failure(error);
-	}).handleFloodErrors().send();
+	}).handleAllErrors().send();
+	notify();
 }
 
 void Controller::applyEmoji() {
-	if (!_ownEmoji) {
-		complete();
+	const auto index = targetIndex(true);
+	const auto target = index < 0
+		? WithoutExpired(_emoji.original)
+		: EmojiValue{ _config.emoji[index].value };
+	if (emojiValue() == target) {
+		complete(true, index);
 		return;
 	}
-	const auto index = NextIndex(
-		int(_config.emoji.size()),
-		_emojiIndex,
-		_config.random,
-		base::RandomValue<uint64>());
-	const auto target = _restoreEmoji
-		? WithoutExpired(_emoji.original)
-		: EmojiValue{ _config.emoji[index] };
+	const auto now = base::unixtime::now();
+	if (writeAfter(true) > now) {
+		_emojiTimer.next = writeAfter(true);
+		arm();
+		return;
+	}
 	_emoji.prepare(target);
+	_emojiTimer.lastApplied = now;
+	_emojiWriteAt = crl::now();
 	save();
 	using EFlag = MTPDemojiStatus::Flag;
 	using CFlag = MTPDinputEmojiStatusCollectible::Flag;
@@ -492,54 +659,90 @@ void Controller::applyEmoji() {
 	)).done([=](const MTPBool &result) {
 		_requestId = 0;
 		if (!mtpIsTrue(result)) {
-			failure(MTP::Error::Local(u"STATUS_NOT_UPDATED"_q, QString()));
+			stop(true, Status::Refused);
 			return;
-		}
-		if (!_restoreEmoji) {
-			_lastApplied = base::unixtime::now();
-			save();
 		}
 		refresh([=] {
 			if (!observe()) {
 				return;
-			}
-			if (emojiValue() != WithoutExpired(target)) {
-				manual();
+			} else if (emojiValue() != WithoutExpired(target)) {
+				manual(true, true);
 				return;
 			}
 			_emoji.reconcile(emojiValue());
-			if (_restoreEmoji) {
-				_ownEmoji = _restoreEmoji = false;
-				_emoji = {};
-			} else {
-				_emojiIndex = index;
-			}
-			complete();
+			complete(true, index);
 		});
 	}).fail([=](const MTP::Error &error) {
 		_requestId = 0;
 		failure(error);
-	}).handleFloodErrors().send();
+	}).handleAllErrors().send();
+	notify();
 }
 
-void Controller::complete() {
-	_schedule.completed(base::unixtime::now());
+void Controller::complete(bool emoji, int index) {
+	auto &timer = emoji ? _emojiTimer : _bioTimer;
+	auto &own = emoji ? _ownEmoji : _ownBio;
+	auto &restore = emoji ? _restoreEmoji : _restoreBio;
+	auto &status = emoji ? _emojiStatus : _bioStatus;
+	timer.retrying = false;
+	if (restore) {
+		own = restore = false;
+		status = Status::Stopped;
+		if (emoji) {
+			_emoji = {};
+		} else {
+			_bio = {};
+		}
+	} else {
+		(emoji ? _emojiIndex : _bioIndex) = index;
+		status = Status::Active;
+		const auto duration = (index >= 0)
+			? (emoji ? _config.emoji[index].timing.duration
+				: _config.bios[index].timing.duration)
+			: 10800;
+		timer.interval = int64(duration) * timer.multiplier;
+		timer.completed(base::unixtime::now());
+	}
 	save();
-	notify(_config.enabled ? Status::Active : Status::Stopped);
+	notify();
 	arm();
 }
 
 void Controller::failure(const MTP::Error &error) {
-	if (MTP::IsFloodError(error)) {
+	auto &timer = _activeEmoji ? _emojiTimer : _bioTimer;
+	const auto &options = _activeEmoji ? _config.status : _config.bio;
+	const auto now = base::unixtime::now();
+	if (_verified
+		&& !MTP::IsFloodError(error)
+		&& !TimerState::Temporary(error.code())) {
+		stop(_activeEmoji, Status::Refused);
+		return;
+	}
+	timer.daily = false;
+	timer.retrying = !MTP::IsFloodError(error);
+	if (!timer.retrying) {
 		const auto &type = error.type();
 		const auto wait = type.mid(type.lastIndexOf('_') + 1).toLongLong();
-		_floodUntil = base::unixtime::now() + wait;
-		_schedule.flood(base::unixtime::now(), wait);
+		timer.blockedUntil = now + std::max<qint64>(60, wait);
+		if (options.mode == Mode::Circle) {
+			timer.multiplier = std::min<int64>(timer.multiplier * 2, 1024);
+			timer.flood(now, wait);
+			timer.blockedUntil = timer.next;
+		} else {
+			timer.next = timer.blockedUntil;
+		}
 	} else {
-		_schedule.completed(base::unixtime::now());
+		timer.blockedUntil = now + TimerState::RetryDelay(
+			options.mode,
+			_activeEmoji ? _restoreEmoji : _restoreBio);
+		timer.next = timer.blockedUntil;
+	}
+	if (!_verified) {
+		_refreshRetryAt = crl::now()
+			+ std::max<int64>(60, timer.blockedUntil - now) * 1000;
 	}
 	save();
-	notify(Status::Failed);
+	notify();
 	arm();
 }
 
@@ -552,12 +755,15 @@ void Start(not_null<Main::Session*> session) {
 void ManualBio(not_null<Main::Session*> session) {
 	const auto i = Controllers.find(session);
 	if (i != Controllers.end()) {
-		i->second->manual();
+		i->second->manual(false);
 	}
 }
 
 void ManualEmoji(not_null<Main::Session*> session) {
-	ManualBio(session);
+	const auto i = Controllers.find(session);
+	if (i != Controllers.end()) {
+		i->second->manual(true);
+	}
 }
 
 Config GetConfig(not_null<Main::Session*> session) {
@@ -566,6 +772,10 @@ Config GetConfig(not_null<Main::Session*> session) {
 
 Status CurrentStatus(not_null<Main::Session*> session) {
 	return Get(session).status();
+}
+
+SectionStatus CurrentSection(not_null<Main::Session*> session, bool emoji) {
+	return Get(session).section(emoji);
 }
 
 rpl::producer<> Changes(not_null<Main::Session*> session) {

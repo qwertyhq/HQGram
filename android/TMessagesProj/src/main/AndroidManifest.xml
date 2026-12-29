@@ -510,7 +510,14 @@
             android:exported="false"
             tools:targetApi="29" />
 
-        <receiver android:name="com.radolyn.ayugram.rotation.Rotation" android:exported="false" />
+        <receiver android:name="com.radolyn.ayugram.rotation.Rotation" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <service android:name="com.radolyn.ayugram.export.ExportService"
             android:exported="false" android:foregroundServiceType="dataSync" />
 

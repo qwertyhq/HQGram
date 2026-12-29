@@ -221,6 +221,23 @@ int main(int argc, char **argv) {
 	const auto macOnly = VerifyHQManifest(Envelope(payload, key), 7540200);
 	Check(macOnly && macOnly->windows.name.isEmpty(), "macOS only release accepted");
 	payload = Payload();
+	payload["linux"] = Asset(u"HQGram-7.5.4-7540201-linux-x64.tar.xz"_s);
+	const auto all = VerifyHQManifest(Envelope(payload, key), 7540200);
+	Check(all && !all->linuxAsset.name.isEmpty(), "Linux archive accepted");
+	payload.remove("macos");
+	payload.remove("windows");
+	Check(bool(VerifyHQManifest(Envelope(payload, key), 7540200)),
+		"Linux only release accepted");
+	for (const auto name : {
+		u"HQGram-7.5.4-7540201-linux-x64.zip"_s,
+		u"HQGram-7.5.4-7540202-linux-x64.tar.xz"_s,
+		u"../HQGram-7.5.4-7540201-linux-x64.tar.xz"_s,
+	}) {
+		payload["linux"] = Asset(name);
+		Check(!VerifyHQManifest(Envelope(payload, key), 7540200),
+			"invalid Linux archive name rejected");
+	}
+	payload = Payload();
 	payload.remove("tag");
 	Check(!VerifyHQManifest(Envelope(payload, key), 7540200), "missing release tag rejected");
 	payload["tag"] = u"../other"_s;

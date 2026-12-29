@@ -11,6 +11,13 @@ extern "C" {
 #include <openssl/crypto.h>
 } // extern "C"
 
+#ifdef HQGRAM_PORTABLE_LINUX
+// AyuGram includes
+#include "ayu/hq_build.h"
+#include "core/update_hq_linux.h"
+#endif // HQGRAM_PORTABLE_LINUX
+
+
 int main(int argc, char *argv[]) {
 	// OpenSSL's own atexit handler runs OPENSSL_cleanup() on the main thread
 	// and frees the library globals while detached background tasks can still
@@ -18,6 +25,16 @@ int main(int argc, char *argv[]) {
 	// Suppressing that registration leaves the library state alive until the
 	// process exits, which is the trade we want: the OS reclaims it anyway.
 	OPENSSL_init_crypto(OPENSSL_INIT_NO_ATEXIT, nullptr);
+
+#ifdef HQGRAM_PORTABLE_LINUX
+	using namespace Core::HQLinuxUpdate;
+	if (const auto result = RunHelper(argc, argv, Ayu::kHQBuild)) {
+		return *result;
+	}
+	if (!RegisterInstance(ExecutablePath())) {
+		return 0;
+	}
+#endif // HQGRAM_PORTABLE_LINUX
 
 	const auto launcher = Core::Launcher::Create(argc, argv);
 	return launcher ? launcher->exec() : 1;

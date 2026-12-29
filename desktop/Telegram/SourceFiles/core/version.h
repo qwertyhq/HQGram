@@ -25,13 +25,13 @@ constexpr auto AppNameOld = "HQGram for Windows"_cs;
 constexpr auto AppId = "{53F49750-6209-4FBF-9CA8-7A333C87D666}"_cs;
 constexpr auto AppNameOld = "AyuGram for Windows"_cs;
 #endif // Q_OS_WIN
-#if defined Q_OS_WIN || (defined Q_OS_MAC && !defined OS_MAC_STORE)
+#ifndef OS_MAC_STORE
 constexpr auto AppName = "HQGram"_cs;
 constexpr auto AppFile = AppName;
 #else
 constexpr auto AppName = "AyuGram Desktop"_cs;
 constexpr auto AppFile = "AyuGram"_cs;
-#endif // Q_OS_WIN || (Q_OS_MAC && !OS_MAC_STORE)
+#endif // OS_MAC_STORE
 constexpr auto AppVersion = 7005004;
 constexpr auto AppVersionStr = "7.5.4";
 constexpr auto AppBetaVersion = false;

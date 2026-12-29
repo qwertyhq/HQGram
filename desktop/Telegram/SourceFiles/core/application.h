@@ -376,6 +376,10 @@ public:
 	[[nodiscard]] rpl::producer<> systemSleepEvents() const;
 
 	static void RegisterUrlScheme();
+#if !defined Q_OS_WIN && !defined Q_OS_MACOS
+	[[nodiscard]] static bool HQLinkHandling();
+	static void SetHQLinkHandling(bool enabled);
+#endif // !Q_OS_WIN && !Q_OS_MACOS
 
 protected:
 	bool eventFilter(QObject *object, QEvent *event) override;
@@ -388,7 +392,6 @@ private:
 
 	bool skipGuardedEnter(not_null<QKeyEvent*> e);
 	void enterGuardFocusChanged();
-	void autoRegisterUrlScheme();
 	void startLocalStorage();
 	void startShortcuts();
 	void startDomain();

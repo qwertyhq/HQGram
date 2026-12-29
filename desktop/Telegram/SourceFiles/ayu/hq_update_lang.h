@@ -144,6 +144,10 @@ inline QString UpdateReadOnlyText() {
 	return UseRussian()
 		? u"Эта копия HQGram не установлена через установщик. Открыть страницу релиза?"_q
 		: u"This copy of HQGram was not installed with Setup. Open the release page?"_q;
+#elif defined HQGRAM_PORTABLE_LINUX
+	return UseRussian()
+		? u"Нет прав на запись в папку HQGram. Открыть страницу загрузки?"_q
+		: u"HQGram cannot write to its folder. Open the download page?"_q;
 #else
 	return UseRussian()
 		? u"Приложение запущено с образа или из папки без права записи. Перенесите HQGram в «Программы». Открыть страницу релиза?"_q

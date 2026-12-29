@@ -4,6 +4,7 @@ import argparse
 import base64
 import hashlib
 import json
+import lzma
 from pathlib import Path
 import plistlib
 import re
@@ -11,6 +12,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tarfile
 import tempfile
 
 
@@ -94,7 +96,60 @@ def check_bundle(app, version, build):
         raise ValueError('HQGram bundle version or identifier mismatch.')
 
 
+def check_linux_binary(stream, size):
+    header = stream.read(20)
+    if (size < 64 or size > 1024 * 1024 * 1024
+            or header[:7] != b'\x7fELF\x02\x01\x01'
+            or header[16:18] not in (b'\x02\x00', b'\x03\x00')
+            or header[18:20] != b'\x3e\x00'):
+        raise ValueError('Linux package must contain an x86-64 ELF executable.')
+
+
+def check_linux_archive(path):
+    if not 0 < path.stat().st_size <= 512 * 1024 * 1024:
+        raise ValueError('Linux archive size is invalid.')
+    try:
+        with lzma.open(path, 'rb') as stream:
+            seen = set()
+            while True:
+                header = stream.read(512)
+                if header == bytes(512):
+                    if stream.read(512) != bytes(512):
+                        raise ValueError('Linux archive needs two end blocks.')
+                    tail = stream.read(65536 + 1)
+                    if len(tail) > 65536 or any(tail):
+                        raise ValueError('Unexpected data after Linux archive.')
+                    break
+                if len(header) != 512 or header[257:263] != b'ustar\x00':
+                    raise ValueError('Linux archive must use the ustar format.')
+                entry = tarfile.TarInfo.frombuf(header, 'utf-8', 'strict')
+                if entry.name in seen:
+                    raise ValueError('Duplicate Linux archive member.')
+                seen.add(entry.name)
+                if entry.name == 'HQGram' and entry.isdir() and entry.size == 0:
+                    continue
+                if (entry.name != 'HQGram/HQGram' or not entry.isreg()
+                        or entry.mode & 0o7000 or not entry.mode & 0o111):
+                    raise ValueError('Linux archive may contain only HQGram/HQGram.')
+                check_linux_binary(stream, entry.size)
+                remaining = entry.size - 20
+                while remaining:
+                    block = stream.read(min(1024 * 1024, remaining))
+                    if not block:
+                        raise ValueError('Truncated Linux executable.')
+                    remaining -= len(block)
+                padding = (-entry.size) % 512
+                if stream.read(padding) != bytes(padding):
+                    raise ValueError('Invalid Linux archive padding.')
+            if 'HQGram/HQGram' not in seen:
+                raise ValueError('Linux executable is missing.')
+    except (tarfile.TarError, lzma.LZMAError, EOFError) as error:
+        raise ValueError('Invalid Linux archive.') from error
+
+
 def check_assets(stage, payload, version, build):
+    if 'linux' in payload:
+        check_linux_archive(stage / payload['linux']['name'])
     with tempfile.TemporaryDirectory() as mount:
         dmg = stage / payload['macos']['name']
         subprocess.run(['hdiutil', 'attach', '-readonly', '-nobrowse', '-noautoopen',
@@ -117,7 +172,7 @@ def check_assets(stage, payload, version, build):
 
 
 def package_release(*, macos, windows, output, key, public_key, version, build, tag,
-                    macos_app=None):
+                    macos_app=None, linux=None):
     if not re.fullmatch(r'[A-Za-z0-9._-]+', tag) or tag in ('.', '..'):
         raise ValueError('Invalid GitHub release tag.')
     if output.exists():
@@ -136,6 +191,10 @@ def package_release(*, macos, windows, output, key, public_key, version, build, 
         if windows:
             payload['windows'] = copy_asset(
                 windows, stage / f'HQGram-{version}-{build}-windows-x64-setup.exe')
+        if linux:
+            check_linux_archive(linux)
+            payload['linux'] = copy_asset(
+                linux, stage / f'HQGram-{version}-{build}-linux-x64.tar.xz')
         check_assets(stage, payload, version, build)
         encoded = json.dumps(payload, sort_keys=True, separators=(',', ':')).encode('ascii')
         signature = sign_payload(encoded, key)
@@ -155,6 +214,7 @@ def main():
     macos.add_argument('--macos-dmg', type=Path, help='finished macOS arm64 disk image')
     macos.add_argument('--macos-app', type=Path, help='create a DMG from this signed app bundle')
     parser.add_argument('--windows-installer', type=Path, help='finished Windows x64 setup.exe')
+    parser.add_argument('--linux-archive', type=Path, help='finished Linux x86-64 tar.xz archive')
     parser.add_argument('--macos-only', action='store_true', help='omit the Windows asset')
     parser.add_argument('--tag', required=True, help='GitHub release tag included in the signature')
     parser.add_argument('--output', type=Path, required=True, help='new release output directory')
@@ -170,11 +230,12 @@ def main():
             macos=args.macos_dmg.resolve() if args.macos_dmg else None,
             macos_app=args.macos_app.resolve() if args.macos_app else None,
             windows=args.windows_installer.resolve() if args.windows_installer else None,
+            linux=args.linux_archive.resolve() if args.linux_archive else None,
             output=args.output.resolve(), key=args.key.resolve(),
             public_key=configured_public_key(), version=version, build=build, tag=args.tag)
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
         parser.exit(1, f'hqgram_release.py: {error}\n')
-    for platform in ('macos', 'windows'):
+    for platform in ('macos', 'windows', 'linux'):
         if platform in payload:
             asset = payload[platform]
             print(f'{asset["sha256"]}  {asset["name"]}')

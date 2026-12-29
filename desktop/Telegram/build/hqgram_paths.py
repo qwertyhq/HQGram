@@ -19,9 +19,18 @@ def scrub(binary, roots):
                     offset = data.find(needle, offset + len(needle))
 
 
+def has_paths(binary, roots):
+    with binary.open('rb') as stream, mmap.mmap(
+            stream.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        return any(data.find(root.encode(encoding)) >= 0
+                   for root in roots for encoding in ('utf-8', 'utf-16le'))
+
+
 if __name__ == '__main__' and sys.argv[1] == 'Release':
     roots = set()
-    for path in (Path(__file__).resolve().parents[3], Path.home()):
+    source = Path(__file__).resolve().parents[2]
+    paths = (source,) if sys.platform.startswith('linux') else (source.parent, Path.home())
+    for path in paths:
         if path != path.parent:
             roots.update((str(path) + os.sep, path.as_posix() + '/'))
     scrub(Path(sys.argv[2]), roots)

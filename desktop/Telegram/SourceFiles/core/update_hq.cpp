@@ -5,6 +5,10 @@
 #include "boxes/abstract_box.h"
 #include "calls/calls_instance.h"
 #include "core/update_hq_install.h"
+#ifdef HQGRAM_PORTABLE_LINUX
+#include "core/launcher.h"
+#include "core/update_hq_linux.h"
+#endif // HQGRAM_PORTABLE_LINUX
 #include "data/data_download_manager.h"
 #include "data/data_histories.h"
 #include "data/data_session.h"
@@ -47,7 +51,7 @@
 #include "styles/style_layers.h"
 
 
-#if defined Q_OS_WIN || defined Q_OS_MAC
+#if defined Q_OS_WIN || defined Q_OS_MACOS || defined HQGRAM_PORTABLE_LINUX
 namespace Core {
 namespace {
 
@@ -267,6 +271,7 @@ private:
 	void verify(bool installing);
 	void showError();
 	void showOffer();
+	[[nodiscard]] bool canInstall();
 	void release();
 	void showProgress();
 	void closeProgress();
@@ -285,6 +290,9 @@ private:
 	bool _manual = false;
 	QString _tag;
 	QString _redirectTag;
+#ifdef HQGRAM_PORTABLE_LINUX
+	HQLinuxUpdate::Prepared _prepared;
+#endif // HQGRAM_PORTABLE_LINUX
 	HQAsset _asset;
 	int _build = 0;
 	QByteArray _envelope;
@@ -576,26 +584,42 @@ void Download::offer() {
 	}
 }
 
-void Download::showOffer() {
-	const auto tag = _tag;
-#ifdef Q_OS_MAC
-	if (HQAnotherInstance()) {
+bool Download::canInstall() {
+#ifdef HQGRAM_PORTABLE_LINUX
+	const auto path = HQLinuxUpdate::ExecutablePath();
+	const auto another = HQLinuxUpdate::AnotherInstance(path);
+	const auto writable = !another && HQLinuxUpdate::CanInstall(path);
+#elif defined Q_OS_MACOS
+	const auto another = HQAnotherInstance();
+	const auto writable = !another && HQCanInstall();
+#else
+	const auto another = false;
+	const auto writable = HQCanInstall();
+#endif // HQGRAM_PORTABLE_LINUX
+	if (another) {
 		if (_manual) {
 			Ui::show(Ui::MakeInformBox(Ayu::UpdateSecondInstanceText()));
 		}
+		return false;
+	} else if (writable) {
+		return true;
+	}
+	const auto tag = _tag;
+	Ui::show(Ui::MakeConfirmBox({
+		.text = Ayu::UpdateReadOnlyText(),
+		.confirmed = [=](Fn<void()> close) {
+			close();
+			QDesktopServices::openUrl(QUrl(ReleaseUrl() + u"tag/"_q + tag));
+		},
+	}));
+	return false;
+}
+
+void Download::showOffer() {
+	if (!canInstall()) {
 		return;
 	}
-#endif // Q_OS_MAC
-	if (!HQCanInstall()) {
-		Ui::show(Ui::MakeConfirmBox({
-			.text = Ayu::UpdateReadOnlyText(),
-			.confirmed = [=](Fn<void()> close) {
-				close();
-				QDesktopServices::openUrl(QUrl(ReleaseUrl() + u"tag/"_q + tag));
-			},
-		}));
-		return;
-	}
+	const auto tag = _tag;
 	auto text = TextWithEntities{
 		Ayu::UpdateOfferText(_build, Ui::FormatSizeText(_asset.size))
 	};
@@ -652,6 +676,11 @@ void Download::verify(bool installing) {
 }
 
 void Download::askRestart() {
+#ifdef HQGRAM_PORTABLE_LINUX
+	if (!canInstall()) {
+		return;
+	}
+#endif // HQGRAM_PORTABLE_LINUX
 	Ui::show(Ui::MakeConfirmBox({
 		.text = Ayu::UpdateRestartText(),
 		.confirmed = crl::guard(this, [=, this](Fn<void()> close) {
@@ -678,6 +707,32 @@ void Download::prepare() {
 	HQPrepareMac(_file.fileName(), _build, crl::guard(this, [=, this](bool ready) {
 		install(ready);
 	}));
+#elif defined HQGRAM_PORTABLE_LINUX
+	const auto archive = _file.fileName();
+	const auto workdir = cWorkingDir();
+	const auto flags = Launcher::Instance().arguments();
+	const auto manifest = HQCacheDetails::EnvelopePath(CacheDirectory());
+	const auto done = crl::guard(this, [=, this](
+			HQLinuxUpdate::Prepared prepared,
+			bool ready) {
+		_prepared = std::move(prepared);
+		install(ready);
+	});
+	crl::async([=] {
+		auto file = QFile(manifest);
+		auto prepared = HQLinuxUpdate::Prepared();
+		if (HQCacheDetails::PlainFile(manifest)
+			&& file.open(QIODevice::ReadOnly)) {
+			prepared = HQLinuxUpdate::Prepare(
+				archive,
+				HQLinuxUpdate::ExecutablePath(),
+				file.read(kEnvelopeLimit + 1),
+				Ayu::kHQBuild);
+		}
+		const auto ready = !prepared.root.isEmpty()
+			&& HQLinuxUpdate::Launch(prepared, workdir, flags);
+		crl::on_main([=] { done(prepared, ready); });
+	});
 #else
 	HQPrepareWindows(_file.fileName(), crl::guard(this, [=, this](bool ready) {
 		install(ready);
@@ -689,6 +744,8 @@ void Download::install(bool ready) {
 	const auto busy = Busy();
 #ifdef Q_OS_MAC
 	if (ready && !busy && HQCanInstall() && HQLaunchInstaller(_file.fileName())) {
+#elif defined HQGRAM_PORTABLE_LINUX
+	if (ready && !busy && HQLinuxUpdate::Commit(_prepared)) {
 #else
 	if (ready && !busy) {
 #endif // Q_OS_MAC
@@ -700,6 +757,8 @@ void Download::install(bool ready) {
 	closeProgress();
 #ifdef Q_OS_MAC
 	HQCancelPrepared();
+#elif defined HQGRAM_PORTABLE_LINUX
+	HQLinuxUpdate::Cancel(_prepared);
 #else
 	HQCancelWindows();
 #endif // Q_OS_MAC
@@ -803,8 +862,16 @@ void ShowHQUpdate() {
 void StartHQUpdates() {
 #ifdef Q_OS_MAC
 	QTimer::singleShot(3000, &App(), HQConfirmInstall);
+#elif defined HQGRAM_PORTABLE_LINUX
+	QTimer::singleShot(3000, &App(), HQLinuxUpdate::ConfirmStarted);
 #endif // Q_OS_MAC
 	(new Download(false))->start(true);
+	QTimer::singleShot(15000, &App(), [] {
+		const auto dir = CacheDirectory();
+		crl::async([=] {
+			HQCacheDetails::RetryCleanup(dir, Ayu::kHQBuild);
+		});
+	});
 	QTimer::singleShot(2000, &App(), ShowUpdateResult);
 	const auto timer = new QTimer(&App());
 	QObject::connect(timer, &QTimer::timeout, &App(), CheckDaily);
@@ -813,4 +880,4 @@ void StartHQUpdates() {
 }
 
 } // namespace Core
-#endif // Q_OS_WIN || Q_OS_MAC
+#endif // Q_OS_WIN || Q_OS_MACOS || HQGRAM_PORTABLE_LINUX

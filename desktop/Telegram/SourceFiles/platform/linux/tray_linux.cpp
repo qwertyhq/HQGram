@@ -80,7 +80,8 @@ IconGraphic::IconGraphic()
 IconGraphic::~IconGraphic() = default;
 
 QIcon IconGraphic::systemIcon() const {
-	if (_new.iconThemeName == _current.iconThemeName
+	if (!_current.systemIcon.isNull()
+		&& _new.iconThemeName == _current.iconThemeName
 		&& _new.monochrome == _current.monochrome
 		&& (_new.counter > 0) == (_current.counter > 0)
 		&& _new.muted == _current.muted) {
@@ -102,7 +103,7 @@ QIcon IconGraphic::systemIcon() const {
 		}
 	}
 
-	return QIcon();
+	return QIcon(u":/gui/art/ayu/hqgram/app.png"_q);
 }
 
 bool IconGraphic::isCounterNeeded(const State &state) const {
@@ -132,6 +133,7 @@ void IconGraphic::updateState() {
 bool IconGraphic::isRefreshNeeded() const {
 	return _trayIcon.isNull()
 		|| _new.iconThemeName != _current.iconThemeName
+		|| _new.monochrome != _current.monochrome
 		|| _new.systemIcon.name() != _current.systemIcon.name()
 		|| (isCounterNeeded(_new)
 			? _new.muted != _current.muted
@@ -161,6 +163,7 @@ QIcon IconGraphic::trayIcon() {
 
 		if (currentImageBack.isNull()
 			|| _new.iconThemeName != _current.iconThemeName
+			|| _new.monochrome != _current.monochrome
 			|| _new.systemIcon.name() != _current.systemIcon.name()) {
 			currentImageBack = {};
 

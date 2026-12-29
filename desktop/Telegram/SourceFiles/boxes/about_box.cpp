@@ -80,7 +80,6 @@ void AboutBox(
 
 	auto layout = box->verticalLayout();
 
-#if defined Q_OS_MAC || defined Q_OS_WIN
 	auto owned = object_ptr<Ui::RpWidget>(layout);
 	owned->resize(st::iconPickerIconSize, st::iconPickerIconSize);
 	owned->setNaturalWidth(st::iconPickerIconSize);
@@ -92,7 +91,6 @@ void AboutBox(
 		p.drawImage(logo->rect(), AyuAssets::currentAppLogo());
 	}, logo->lifetime());
 	Ui::AddSkip(layout, st::aboutSkip);
-#endif // Q_OS_MAC || Q_OS_WIN
 
 	const auto version = layout->add(
 		object_ptr<Ui::LinkButton>(

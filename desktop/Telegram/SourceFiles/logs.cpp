@@ -397,14 +397,14 @@ void start() {
 
 	LogsData = new LogsDataFields();
 	if (cWorkingDir().isEmpty()) {
-#if !defined _DEBUG || defined Q_OS_WIN || defined OS_MAC_STORE
+#if !defined _DEBUG || !defined Q_OS_MACOS || defined OS_MAC_STORE
 		cForceWorkingDir(psAppDataPath());
-#else // !_DEBUG || Q_OS_WIN || OS_MAC_STORE
+#else // !_DEBUG || !Q_OS_MACOS || OS_MAC_STORE
 		cForceWorkingDir(cExeDir());
 		if (!LogsData->openMain()) {
 			cForceWorkingDir(psAppDataPath());
 		}
-#endif // !_DEBUG || Q_OS_WIN || OS_MAC_STORE
+#endif // !_DEBUG || !Q_OS_MACOS || OS_MAC_STORE
 	}
 
 	if (launcher.validateCustomWorkingDir()) {
@@ -453,8 +453,6 @@ void start() {
 	if (cWorkingDir() == psAppDataPath()) { // fix old "Telegram Win (Unofficial)" version
 		MoveOldDataFiles(psAppDataPathOld());
 	}
-#elif !defined Q_OS_MACOS && !defined _DEBUG // fix first version
-	MoveOldDataFiles(launcher.initialWorkingDir());
 #endif
 
 	if (LogsInMemory) {

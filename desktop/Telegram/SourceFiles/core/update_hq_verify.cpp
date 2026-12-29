@@ -178,11 +178,18 @@ std::optional<HQManifest> VerifyHQManifest(
 		int(*build),
 		QString::fromLatin1("windows-x64-setup.exe"),
 		version);
-	if (!macos || !windows
-		|| (macos->name.isEmpty() && windows->name.isEmpty())) {
+	const auto linuxAsset = ReadAsset(
+		fields.value(QLatin1StringView("linux")),
+		int(*build),
+		QString::fromLatin1("linux-x64.tar.xz"),
+		version);
+	if (!macos || !windows || !linuxAsset
+		|| (macos->name.isEmpty()
+			&& windows->name.isEmpty()
+			&& linuxAsset->name.isEmpty())) {
 		return std::nullopt;
 	}
-	return HQManifest{ int(*build), tag, *macos, *windows };
+	return HQManifest{ int(*build), tag, *macos, *windows, *linuxAsset };
 }
 
 bool VerifyHQFile(

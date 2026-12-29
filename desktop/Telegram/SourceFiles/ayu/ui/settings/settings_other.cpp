@@ -142,10 +142,7 @@ void BuildDonations(SectionBuilder &builder) {
 		v::match(ctx, [&](const WidgetContext &wctx) {
 			const auto container = wctx.container;
 
-			AddSubsectionTitle(container, tr::ayu_SupportHeader(
-			) | rpl::map([](const QString &title) {
-				return title + u" · AyuGram"_q;
-			}));
+			AddSubsectionTitle(container, tr::ayu_SupportHeader());
 			AddDonate(
 				AddButtonWithIcon(
 					container,
@@ -192,7 +189,7 @@ void BuildDonations(SectionBuilder &builder) {
 		}, [&](const SearchContext &sctx) {
 			sctx.entries->push_back({
 				.id = u"ayu/donate"_q,
-				.title = tr::ayu_SupportHeader(tr::now) + u" · AyuGram"_q,
+				.title = tr::ayu_SupportHeader(tr::now),
 				.section = sctx.sectionId,
 			});
 		});
@@ -228,6 +225,15 @@ void BuildOtherThings(SectionBuilder &builder) {
 	const auto controller = builder.controller();
 
 	builder.addSkip();
+#if !defined Q_OS_WIN && !defined Q_OS_MACOS
+	AyuSectionBuilder(builder).addToggle({
+		.id = u"ayu/registerUrlScheme"_q,
+		.title = tr::ayu_RegisterURLScheme(),
+		.getter = Core::Application::HQLinkHandling,
+		.setter = Core::Application::SetHQLinkHandling,
+		.icon = { &st::menuIconLink },
+	});
+#else
 	builder.addButton({
 		.id = u"ayu/registerUrlScheme"_q,
 		.title = tr::ayu_RegisterURLScheme(),
@@ -237,6 +243,7 @@ void BuildOtherThings(SectionBuilder &builder) {
 			controller->showToast(tr::lng_box_done(tr::now));
 		},
 	});
+#endif // !Q_OS_WIN && !Q_OS_MACOS
 	builder.addButton({
 		.id = u"ayu/resetSettings"_q,
 		.title = tr::ayu_ResetSettings(),

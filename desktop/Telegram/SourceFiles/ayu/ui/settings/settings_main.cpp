@@ -197,7 +197,7 @@ void BuildLinks(SectionBuilder &builder) {
 
 	builder.addSubsectionTitle(tr::ayu_LinksHeader());
 
-#if defined Q_OS_WIN || defined Q_OS_MAC
+#if defined Q_OS_WIN || defined Q_OS_MACOS || defined HQGRAM_PORTABLE_LINUX
 	AyuBuilder::AyuSectionBuilder(builder).addToggle({
 		.id = u"hq/updates/daily"_q,
 		.title = rpl::single(Ayu::UpdateDailyText()),
@@ -210,7 +210,7 @@ void BuildLinks(SectionBuilder &builder) {
 		.icon = { &st::menuIconChannel },
 		.onClick = Core::ShowHQUpdate,
 	});
-#endif // Q_OS_WIN || Q_OS_MAC
+#endif // Q_OS_WIN || Q_OS_MACOS || HQGRAM_PORTABLE_LINUX
 	builder.addButton({
 		.id = u"ayu/website"_q,
 		.title = rpl::single(u"HQGram · GitHub"_q),

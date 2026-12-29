@@ -23,6 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/version.h"
 #include "data/data_location.h"
 #include "platform/linux/widget_helper_linux.h"
+#include "platform/linux/desktop_entry_linux.h"
 #include "window/window_controller.h"
 #include "webview/platform/linux/webview_linux_webkitgtk.h"
 
@@ -31,6 +32,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QDesktopServices>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QProcess>
+#include <QtCore/QSaveFile>
 
 #include <kshell.h>
 #include <ksandbox.h>
@@ -39,6 +41,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <xdpbackground/xdpbackground.hpp>
 #include <xdpopenuri/xdpopenuri.hpp>
 #include <xdprequest/xdprequest.hpp>
+#if __has_include(<giounix/giounix.hpp>)
+#include <giounix/giounix.hpp>
+#else
+#define GioUnix Gio
+#endif // __has_include(<giounix/giounix.hpp>)
 
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -54,6 +61,8 @@ namespace {
 using namespace gi::repository;
 namespace GObject = gi::repository::GObject;
 using namespace Platform;
+
+bool HQLinkHandlingEnabled = false;
 
 void PortalAutostart(bool enabled, Fn<void(bool)> done) {
 	const auto executable = ExecutablePathForShortcuts();
@@ -246,7 +255,7 @@ bool GenerateDesktopFile(
 	DEBUG_LOG(("App Info: placing .desktop file to %1").arg(targetPath));
 	if (!QDir(targetPath).exists()) QDir().mkpath(targetPath);
 
-	const auto sourceFile = u":/misc/com.ayugram.desktop.desktop"_q;
+	const auto sourceFile = u":/misc/com.hqgram.desktop.desktop"_q;
 	const auto targetFile = targetPath
 		+ QGuiApplication::desktopFileName()
 		+ u".desktop"_q;
@@ -294,52 +303,35 @@ bool GenerateDesktopFile(
 		}
 
 		if (target.has_key(group, "TryExec", nullptr)) {
-			target.set_string(
-				group,
-				"TryExec",
-				KShell::joinArgs({ executable }).replace(
-					'\\',
-					qstr("\\\\")).toStdString());
+			target.set_string(group, "TryExec", executable.toStdString());
 		}
 
 		if (target.has_key(group, "Exec", nullptr)) {
-			if (group == "Desktop Entry" && !args.isEmpty()) {
-				QStringList exec;
-				exec.append(executable);
-				if (Core::Launcher::Instance().customWorkingDir()) {
-					exec.append(u"-workdir"_q);
-					exec.append(cWorkingDir());
-				}
-				exec.append(args);
-				target.set_string(
-					group,
-					"Exec",
-					KShell::joinArgs(exec).replace(
-						'\\',
-						qstr("\\\\")).toStdString());
-			} else {
-				auto exec = KShell::splitArgs(
-					QString::fromStdString(
-						target.get_string(group, "Exec", nullptr)
-					).replace(
-						qstr("\\\\"),
-						qstr("\\")));
-
-				if (!exec.isEmpty()) {
-					exec[0] = executable;
-					if (Core::Launcher::Instance().customWorkingDir()) {
-						exec.insert(1, u"-workdir"_q);
-						exec.insert(2, cWorkingDir());
-					}
-					target.set_string(
-						group,
-						"Exec",
-						KShell::joinArgs(exec).replace(
-							'\\',
-							qstr("\\\\")).toStdString());
-				}
+			auto command = std::vector<std::string>{ executable.toStdString() };
+			if (Core::Launcher::Instance().customWorkingDir()) {
+				command.push_back("-workdir");
+				command.push_back(cWorkingDir().toStdString());
 			}
+			const auto urls = (group == "Desktop Entry") && args.isEmpty();
+			if (group == "Desktop Entry") {
+				for (const auto &argument : args) {
+					command.push_back(argument.toStdString());
+				}
+				if (urls) {
+					command.push_back("--");
+				}
+			} else {
+				command.push_back("-quit");
+			}
+			target.set_string(group, "Exec", DesktopEntryCommand(command, urls));
 		}
+	}
+
+	if (HQLinkHandlingEnabled && args.isEmpty() && !onlyMainGroup) {
+		target.set_string(
+			"Desktop Entry",
+			"MimeType",
+			"x-scheme-handler/tg;x-scheme-handler/tonsite;x-scheme-handler/ton;");
 	}
 
 	if (!args.isEmpty()) {
@@ -360,44 +352,6 @@ bool GenerateDesktopFile(
 			| QFileDevice::ExeOwner
 			| QFileDevice::ExeGroup
 			| QFileDevice::ExeOther);
-
-	if (!Core::UpdaterDisabled()) {
-		DEBUG_LOG(("App Info: removing old .desktop files"));
-		QFile::remove(u"%1telegram.desktop"_q.arg(targetPath));
-		QFile::remove(u"%1telegramdesktop.desktop"_q.arg(targetPath));
-
-		const auto appimagePath = u"file://%1%2"_q.arg(
-			cExeDir(),
-			cExeName()).toUtf8();
-
-		char md5Hash[33] = { 0 };
-		hashMd5Hex(
-			appimagePath.constData(),
-			appimagePath.size(),
-			md5Hash);
-
-		QFile::remove(u"%1appimagekit_%2-%3.desktop"_q.arg(
-			targetPath,
-			md5Hash,
-			AppName.utf16().replace(' ', '_')));
-
-		const auto d = QFile::encodeName(QDir(cWorkingDir()).absolutePath());
-		hashMd5Hex(d.constData(), d.size(), md5Hash);
-
-		if (!Core::Launcher::Instance().customWorkingDir()) {
-			QFile::remove(u"%1ayugram.desktop._%2.desktop"_q.arg(
-				targetPath,
-				md5Hash));
-
-			const auto exePath = QFile::encodeName(
-				cExeDir() + cExeName());
-			hashMd5Hex(exePath.constData(), exePath.size(), md5Hash);
-		}
-
-		QFile::remove(u"%1ayugram.desktop.%2.desktop"_q.arg(
-			targetPath,
-			md5Hash));
-	}
 
 	return true;
 }
@@ -445,19 +399,6 @@ bool GenerateServiceFile(bool silent = false) {
 		return false;
 	}
 
-	if (!Core::UpdaterDisabled()
-			&& !Core::Launcher::Instance().customWorkingDir()) {
-		DEBUG_LOG(("App Info: removing old D-Bus service files"));
-
-		char md5Hash[33] = { 0 };
-		const auto d = QFile::encodeName(QDir(cWorkingDir()).absolutePath());
-		hashMd5Hex(d.constData(), d.size(), md5Hash);
-
-		QFile::remove(u"%1org.telegram.desktop._%2.service"_q.arg(
-			targetPath,
-			md5Hash));
-	}
-
 	XdgDBus::DBusProxy::new_for_bus(
 		Gio::BusType::SESSION_,
 		Gio::DBusProxyFlags::NONE_,
@@ -481,9 +422,7 @@ void InstallLauncher() {
 	static const auto DisabledByEnv = !qEnvironmentVariableIsEmpty(
 		"DESKTOPINTEGRATION");
 
-	// don't update desktop file for alpha version or if updater is disabled
 	if (cAlphaVersion()
-			|| Core::UpdaterDisabled()
 			|| KSandbox::isInside()
 			|| DisabledByEnv) {
 		return;
@@ -503,8 +442,7 @@ void InstallLauncher() {
 
 	const auto icon = appIcons + ApplicationIconName() + u".png"_q;
 	QFile::remove(icon);
-	QFile::remove(icons + u"telegram.png"_q);
-	if (QFile::copy(u":/gui/art/logo_256.png"_q, icon)) {
+	if (QFile::copy(u":/gui/art/ayu/hqgram/app.png"_q, icon)) {
 		DEBUG_LOG(("App Info: Icon copied to '%1'").arg(icon));
 	}
 
@@ -532,6 +470,38 @@ void InstallLauncher() {
 	QProcess::execute("update-desktop-database", {
 		applicationsPath
 	});
+}
+
+void RemoveHQLinkAssociations(const std::string &desktopId) {
+	const auto directories = {
+		QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation),
+		QStandardPaths::writableLocation(QStandardPaths::ApplicationsLocation),
+	};
+	for (const auto &directory : directories) {
+		const auto files = QDir(directory).entryList(
+			{ u"mimeapps.list"_q, u"*-mimeapps.list"_q },
+			QDir::Files | QDir::NoSymLinks);
+		for (const auto &name : files) {
+			const auto path = QDir(directory).filePath(name);
+			auto source = QFile(path);
+			if (!source.open(QIODevice::ReadOnly)) {
+				continue;
+			}
+			const auto original = source.readAll();
+			source.close();
+			const auto changed = QByteArray::fromStdString(
+				RemoveDesktopAssociation(original.toStdString(), desktopId));
+			if (changed == original) {
+				continue;
+			}
+			auto target = QSaveFile(path);
+			if (!target.open(QIODevice::WriteOnly)
+				|| target.write(changed) != changed.size()
+				|| !target.commit()) {
+				LOG(("App Error: Could not remove HQGram link association."));
+			}
+		}
+	}
 }
 
 [[nodiscard]] QByteArray HashForSocketPath() {
@@ -604,6 +574,39 @@ void PortalCheckScheme(
 } // namespace
 
 namespace Platform {
+
+void SetHQLinkHandling(bool enabled, bool userAction) {
+	HQLinkHandlingEnabled = enabled;
+	if (KSandbox::isInside()) {
+		return;
+	}
+	if (!userAction) {
+		InstallLauncher();
+		return;
+	}
+
+	const auto applications = QStandardPaths::writableLocation(
+		QStandardPaths::ApplicationsLocation) + '/';
+	if (!GenerateDesktopFile(applications)) {
+		return;
+	}
+	const auto desktopId = QGuiApplication::desktopFileName().toStdString()
+		+ ".desktop";
+	if (enabled) {
+		auto info = Gio::AppInfo(GioUnix::DesktopAppInfo::new_(desktopId));
+		if (info) {
+			for (const auto type : {
+					"x-scheme-handler/tg",
+					"x-scheme-handler/tonsite",
+					"x-scheme-handler/ton" }) {
+				info.set_as_default_for_type(type);
+			}
+		}
+	} else {
+		RemoveHQLinkAssociations(desktopId);
+	}
+	QProcess::execute(u"update-desktop-database"_q, { applications });
+}
 
 void SetApplicationIcon(const QIcon &icon) {
 	QApplication::setWindowIcon(icon);
@@ -717,36 +720,14 @@ bool SkipTaskbarSupported() {
 }
 
 QString ExecutablePathForShortcuts() {
-	if (Core::UpdaterDisabled()) {
-		const auto &arguments = Core::Launcher::Instance().arguments();
-		if (!arguments.isEmpty()) {
-			const auto result = QFileInfo(arguments.first()).fileName();
-			if (!result.isEmpty()) {
-				return result;
-			}
-		}
-		return cExeName();
-	}
 	return cExeDir() + cExeName();
 }
 
 } // namespace Platform
 
 QString psAppDataPath() {
-	// Previously we used ~/.TelegramDesktop, so look there first.
-	// If we find data there, we should still use it.
-	auto home = QDir::homePath();
-	if (!home.isEmpty()) {
-		auto oldPath = home + u"/.TelegramDesktop/"_q;
-		auto oldSettingsBase = oldPath + u"tdata/settings"_q;
-		if (QFile::exists(oldSettingsBase + '0')
-			|| QFile::exists(oldSettingsBase + '1')
-			|| QFile::exists(oldSettingsBase + 's')) {
-			return oldPath;
-		}
-	}
-
-	return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + '/';
+	return QStandardPaths::writableLocation(
+		QStandardPaths::GenericDataLocation) + u"/HQGram/"_q;
 }
 
 void psDoCleanup() {
@@ -786,12 +767,12 @@ void start() {
 				+ cExeName();
 		}
 
-		if (!Core::UpdaterDisabled()) {
-			return u"com.ayugram.desktop._%1"_q.arg(
+		if (Core::Launcher::Instance().customWorkingDir()) {
+			return u"com.hqgram.desktop._%1"_q.arg(
 				Core::Launcher::Instance().instanceHash().constData());
 		}
 
-		return u"com.ayugram.desktop"_q;
+		return u"com.hqgram.desktop"_q;
 	}());
 
 	LOG(("App ID: %1").arg(QGuiApplication::desktopFileName()));
@@ -813,8 +794,6 @@ void start() {
 		QDir::tempPath(),
 		HashForSocketPath(),
 		u"TD"_q).toStdString());
-
-	InstallLauncher();
 }
 
 void finish() {

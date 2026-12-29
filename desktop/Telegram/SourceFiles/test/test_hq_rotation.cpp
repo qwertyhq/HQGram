@@ -11,7 +11,9 @@ int main() {
 	assert(ValidInterval(21600));
 	assert(ValidInterval(86400));
 	assert(!ValidInterval(1799));
-	assert(!ValidInterval(7200));
+	assert(ValidInterval(7200));
+	assert(ValidInterval(7 * 86400));
+	assert(!ValidInterval(7 * 86400 + 60));
 	assert(!ValidInterval(-1));
 	assert(NextIndex(0, -1, false, 0) == -1);
 	assert(NextIndex(3, -1, false, 0) == 0);
