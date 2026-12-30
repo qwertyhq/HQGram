@@ -71,7 +71,7 @@ public final class ChatSession {
     Conversation chat;
     Runnable listener;
     List<Job> waiting;
-    long started,asked;
+    long started,asked,happyUntil;
     String thought="";
     final Set<String> addresses=new HashSet<>();
     String status="",partial="";
@@ -79,7 +79,7 @@ public final class ChatSession {
     /** The short code of the last failure, for a report. */
     String detail="";
     private int repeated;
-    boolean more;
+    boolean more,digestFailed;
     volatile boolean closed;
     private boolean paused;
     private volatile int revision;
@@ -225,6 +225,8 @@ public final class ChatSession {
     }
 
     private void forget() {
+        happyUntil=0;
+        digestFailed=false;
         firstPending=null;
         draftAnswer.clear();
         input.clear();
@@ -303,8 +305,10 @@ public final class ChatSession {
         save();
     }
 
-    void digestFinished(Conversation c) {
+    void digestFinished(Conversation c,int problem) {
         if (chat!=c || busy()) return;
+        digestFailed=problem!=0 && problem!=R.string.HqAiStopped;
+        happyUntil=problem==0?android.os.SystemClock.elapsedRealtime()+Mascot.HAPPY_MS:0;
         // The digest was appended outside the model loop. Rebuild history with its new answer.
         firstPending=null;
         input.clear();
@@ -329,6 +333,8 @@ public final class ChatSession {
         }
         started=android.os.SystemClock.elapsedRealtime();
         turn().unfinished=true;
+        happyUntil=0;
+        digestFailed=false;
         more=false;
         error=0;
         rounds=invalid=repeated=0;
@@ -835,6 +841,7 @@ public final class ChatSession {
     }
 
     private void finishAnswer() {
+        if (queue.items.isEmpty()) happyUntil=android.os.SystemClock.elapsedRealtime()+Mascot.HAPPY_MS;
         stop();
         if (!queue.items.isEmpty()) start();
     }

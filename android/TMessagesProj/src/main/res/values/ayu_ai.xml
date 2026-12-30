@@ -138,6 +138,15 @@
     <string name="HqAiPermissions">Permissions</string>
     <string name="HqAiSettings">Settings</string>
     <string name="HqAiIntroChat">OpenAI receives your request, attached photos and files, matching chat names and messages you allow the assistant to read. Attaching a chat allows reading it in this conversation.</string>
+    <string name="HqAiMascot">Mascot</string>
+    <string name="HqAiMascotPlanet">Orbi</string>
+    <string name="HqAiMascotRobot">Byte</string>
+    <string name="HqAiMascotCat">Cosmo</string>
+    <string name="HqAiMascotGhost">Boo</string>
+    <string name="HqAiMascotOwl">Owl</string>
+    <string name="HqAiMascotCapybara">Kapi</string>
+    <string name="HqAiMascotNone">No mascot</string>
+    <string name="HqAiMascotChange">Mascot, %1$s. Change</string>
     <string name="HqAiWelcome">How can I help?</string>
     <string name="HqAiSuggest1">What did I miss today?</string>
     <string name="HqAiSuggest2">Who is waiting for my reply?</string>

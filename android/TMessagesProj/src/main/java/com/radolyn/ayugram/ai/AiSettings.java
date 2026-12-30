@@ -18,7 +18,7 @@ public final class AiSettings extends AyuSettingsPage {
     static final Account account = new Account(new Vault());
     private static AiSettings visible;
     private static int pending;
-    private static final int PROVIDER=11;
+    private static final int PROVIDER=11, MASCOT=12;
     private static String probeResult="";
 
     static String destination(String value) {
@@ -227,6 +227,7 @@ public final class AiSettings extends AyuSettingsPage {
         if (provider==null && !account.get("client_id").isEmpty()) items.add(UItem.asButton(OTHER,getString(R.string.HqAiOther)));
         if (account.enabled()) {
             items.add(UItem.asButton(STYLE,getString(R.string.HqAiStyle)));
+            items.add(UItem.asButton(MASCOT,getString(R.string.HqAiMascot),MascotPicker.name(MascotPicker.current())));
             items.add(UItem.asHeader(getString(R.string.HqAiCommands)));
             List<Command> list=commands();
             for (int i=0;i<list.size();i++) {
@@ -377,6 +378,7 @@ public final class AiSettings extends AyuSettingsPage {
         switch (item.id) {
             case PROVIDER: providers(this,this::refresh); break;
             case STYLE: editor(true,-1); break;
+            case MASCOT: MascotPicker.show(this,()->{ if (listView!=null && listView.adapter!=null) listView.adapter.update(false); }); break;
             case ADD: editor(false,-1); break;
             case CANCEL:
                 cancelRequest();

@@ -97,6 +97,7 @@ HQGram ставится рядом с официальным Telegram и не з
 - **Помогает ответить.** Три черновика, при желании в вашей манере. Есть пересказ чата, дела и даты с напоминаниями, вопросы по чату, объяснение фото и сокращений, проверка на обман и до 20 своих команд.
 - **Слушает и смотрит.** Просьбу можно надиктовать родной диктовкой Telegram: речь распознаётся на самом устройстве. К вопросу можно приложить фото и файлы.
 - **Не заставляет ждать.** Пока он думает, можно дописать уточнение. Видны шаги и краткий пересказ размышлений, глубину размышлений выбираете вы.
+- **С характером.** Шесть маскотов на выбор: Орби, Байт, Космо, Бу, Сова и Капи. Они здороваются, думают, радуются готовому ответу и грустят при ошибке. Можно и без маскота.
 
 **Чем отвечает.** Ваша подписка ChatGPT без отдельного ключа и доплаты, ключ OpenAI, Anthropic, Google Gemini, OpenRouter, DeepSeek, Mistral, Groq или xAI, любой совместимый адрес или своя модель в Ollama и LM Studio. Уровень размышлений выбирается у каждой модели, которая его поддерживает.
 
@@ -268,7 +269,7 @@ HQGram не связан с Telegram и командой AyuGram. Код рас�
 - ghost mode with per-chat rules: hide read receipts, story views, online and typing status;
 - chats locked with the app passcode or a fingerprint;
 - a local archive of deleted messages and edit history with search, a size limit and encrypted backups;
-- an AI assistant you can chat with: it finds and reads chats you allow, recaps what you missed and the News tab, sends scheduled digests, drafts replies, and sends, forwards, deletes or sorts chats into folders only after you confirm a card. It works with your ChatGPT subscription, an API key (OpenAI, Anthropic, Gemini, OpenRouter and others) or a local model in Ollama or LM Studio. Dictation runs on the device;
+- an AI assistant you can chat with: it finds and reads chats you allow, recaps what you missed and the News tab, sends scheduled digests, drafts replies, and sends, forwards, deletes or sorts chats into folders only after you confirm a card. It works with your ChatGPT subscription, an API key (OpenAI, Anthropic, Gemini, OpenRouter and others) or a local model in Ollama or LM Studio. Dictation runs on the device. Pick one of six mascots for it, or none;
 - whole-chat translation on Android with Google or the assistant model, without Premium;
 - swipe actions, forwarding without the author, search by message type, messages as a picture and a built-in PDF viewer on Android;
 - chat export to ZIP (HTML and JSON) on Android;

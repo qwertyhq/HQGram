@@ -1,6 +1,9 @@
 package com.radolyn.ayugram.ai;
 
+import android.animation.ObjectAnimator;
 import android.content.Context;
+import android.graphics.Rect;
+import android.os.SystemClock;
 import org.telegram.ui.Components.chat.ChatInputViewsContainer;
 import org.telegram.ui.Dictation.Dictation;
 import org.telegram.ui.Dictation.DictationAsr;
@@ -57,6 +60,7 @@ public final class AssistantChat extends BaseFragment {
 
     public void movingPane() {
         moving=true;
+        stopMotion();
         DigestPicker.moving(this);
         MissedPicker.moving(this);
         rememberLayout();
@@ -115,6 +119,13 @@ public final class AssistantChat extends BaseFragment {
     private LinearLayoutManager layout;
     private Messages adapter;
     private ChatAvatarContainer header;
+    private Mascot mascot;
+    private BackupImageView greeting;
+    private ObjectAnimator motion;
+    private boolean keyboard,jumping;
+    private final Rect visiblePart=new Rect();
+    private final Runnable changePose=this::updateMascot;
+    private final Utilities.Callback<Boolean> powerChanged=ignored->updateMascot();
     private final TypingDotsDrawable dots=new TypingDotsDrawable(true);
     private final BotForumHelper.BotDraftAnimationsPool animations=new BotForumHelper.BotDraftAnimationsPool();
     private AssistantField field;
@@ -192,6 +203,9 @@ public final class AssistantChat extends BaseFragment {
     @Override public int getNavigationBarColor() { return color(Theme.key_chat_messagePanelBackground); }
 
     @Override public View createView(Context context) {
+        stopMotion();
+        greeting=null;
+        keyboard=false;
         destroyVoice();
         if (!moving) rememberLayout();
         Theme.createChatResources(context,false);
@@ -200,9 +214,9 @@ public final class AssistantChat extends BaseFragment {
         header=new ChatAvatarContainer(context,this,false,getResourceProvider());
         header.setOccupyStatusBar(actionBar.getOccupyStatusBar());
         header.setTitle(getString(R.string.HqAiTitle));
-        AvatarDrawable avatar=new AvatarDrawable();
-        avatar.setAvatarType(AvatarDrawable.AVATAR_TYPE_FILTER_BOTS);
-        header.getAvatarImageView().setImageDrawable(avatar);
+        header.getAvatarImageView().setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        header.getAvatarImageView().setContentDescription(null);
+        readMascot();
         header.setOnClickListener(v -> { if (!s.running()) modelMenu(); });
         actionBar.addView(header,LayoutHelper.createFrame(-1,-1,Gravity.TOP|Gravity.LEFT,52,0,52,0));
         ActionBarMenuItem menu=actionBar.createMenu().addItem(0,R.drawable.ic_ab_other);
@@ -210,6 +224,7 @@ public final class AssistantChat extends BaseFragment {
         menu.addSubItem(2,R.drawable.msg_recent,getString(R.string.HqAiHistory));
         menu.addSubItem(5,R.drawable.msg_calendar,getString(R.string.HqAiDigests));
         menu.addSubItem(3,R.drawable.msg_permissions,getString(R.string.HqAiPermissions));
+        menu.addSubItem(6,R.drawable.msg_sticker,getString(R.string.HqAiMascot));
         menu.addSubItem(4,R.drawable.msg_settings,getString(R.string.HqAiSettings));
         actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick(){
             @Override public void onItemClick(int id) {
@@ -218,10 +233,27 @@ public final class AssistantChat extends BaseFragment {
                 if (id==2) history();
                 if (id==5) DigestPicker.show(AssistantChat.this);
                 if (id==3) permissions();
+                if (id==6) pickMascot();
                 if (id==4) presentFragment(new AiSettings());
             }
         });
         LinearLayout root=new LinearLayout(context) {
+            @Override public void onWindowFocusChanged(boolean focused) {
+                super.onWindowFocusChanged(focused);
+                if (this==fragmentView) updateMascot();
+            }
+            @Override protected void onVisibilityChanged(View changed,int visibility) {
+                super.onVisibilityChanged(changed,visibility);
+                if (this==fragmentView) updateMascot();
+            }
+            @Override protected void onWindowVisibilityChanged(int visibility) {
+                super.onWindowVisibilityChanged(visibility);
+                if (this==fragmentView) updateMascot();
+            }
+            @Override protected void onDetachedFromWindow() {
+                if (this==fragmentView) stopMotion();
+                super.onDetachedFromWindow();
+            }
             @Override public boolean dispatchTouchEvent(MotionEvent event) {
                 boolean used=super.dispatchTouchEvent(event);
                 touched(event.getActionMasked());
@@ -234,6 +266,9 @@ public final class AssistantChat extends BaseFragment {
         root.setBackgroundColor(getNavigationBarColor());
         ViewCompat.setOnApplyWindowInsetsListener(root,(v,insets) -> {
             v.setPadding(0,0,0,AndroidUtilities.getDefaultWindowInsets(insets,true).bottom);
+            if (v!=fragmentView) return WindowInsetsCompat.CONSUMED;
+            keyboard=insets.isVisible(WindowInsetsCompat.Type.ime());
+            sizeGreeting();
             return WindowInsetsCompat.CONSUMED;
         });
         SizeNotifierFrameLayout content=new SizeNotifierFrameLayout(context) {
@@ -271,7 +306,16 @@ public final class AssistantChat extends BaseFragment {
         down.setBackground(Theme.createRoundRectDrawable(dp(22),color(Theme.key_chat_inBubble)));
         down.setVisibility(View.GONE);
         messages.addView(down,LayoutHelper.createFrame(44,44,Gravity.BOTTOM|Gravity.RIGHT,0,0,12,8));
-        scroll.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> { if (b!=ob) bottom(); });
+        scroll.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> {
+            if (v!=scroll) return;
+            sizeGreeting();
+            updateMascot();
+            if (b!=ob) {
+                if (s.chat.turns.isEmpty() && body.getParent() instanceof View frame)
+                    frame.setMinimumHeight(Math.max(0,scroll.getHeight()-dp(18)));
+                bottom();
+            }
+        });
         scroll.addOnScrollListener(new RecyclerView.OnScrollListener(){
             @Override public void onScrollStateChanged(RecyclerView list,int state) {
                 if (state==RecyclerView.SCROLL_STATE_DRAGGING) following=false;
@@ -279,6 +323,7 @@ public final class AssistantChat extends BaseFragment {
                 if (state==RecyclerView.SCROLL_STATE_IDLE && !list.canScrollVertically(1)) following=true;
             }
             @Override public void onScrolled(RecyclerView list,int x,int y) {
+                if (greeting!=null) updateMascot();
                 down.setVisibility(!following && list.canScrollVertically(1)?View.VISIBLE:View.GONE);
             }
         });
@@ -346,6 +391,8 @@ public final class AssistantChat extends BaseFragment {
 
         AndroidUtilities.requestAdjustResize(getParentActivity(),classGuid);
         s.listener=observer;
+        readMascot();
+        LiteMode.addOnPowerSaverAppliedListener(powerChanged);
         restoreDraft();
         AiSettings.learnLevels(()->{ if (fragmentView!=null && s!=null && s.valid()) render(); });
         if (attach!=0 && s.tools.available(attach)) {
@@ -425,6 +472,7 @@ public final class AssistantChat extends BaseFragment {
     @Override public void onThemeColorsChanged() {
         super.onThemeColorsChanged();
         if (host!=null) host.updateColors();
+        if (mascot!=null && mascot!=Mascot.NONE) header.getAvatarImageView().setBackground(Theme.createRoundRectDrawable(dp(21),tint()));
     }
 
     @Override public boolean onBackPressed(boolean invoked) {
@@ -443,6 +491,8 @@ public final class AssistantChat extends BaseFragment {
     }
 
     @Override public void onFragmentDestroy() {
+        LiteMode.removeOnPowerSaverAppliedListener(powerChanged);
+        stopMotion();
         removeSidebar();
         for (Runnable clear:bindings.values()) clear.run();
         bindings.clear();
@@ -457,6 +507,8 @@ public final class AssistantChat extends BaseFragment {
     }
 
     @Override public void onPause() {
+        LiteMode.removeOnPowerSaverAppliedListener(powerChanged);
+        stopMotion();
         removeSidebar();
         if (voice!=null) voice.onPause();
         if (s!=null && s.listener==observer) s.listener=null;
@@ -501,6 +553,7 @@ public final class AssistantChat extends BaseFragment {
     }
 
     private void select(Conversation c) {
+        stopMotion();
         voice.interrupt();
         following=true;
         field.setText("");
@@ -591,7 +644,7 @@ public final class AssistantChat extends BaseFragment {
     private int recalled;
     private void render() {
         if (pressed && !s.closed) { stale=true; return; }
-        if (s.closed) { if (voice!=null) voice.interrupt(); scroll.setAdapter(null); chips.removeAllViews(); field.setText(""); finishFragment(); return; }
+        if (s.closed) { stopMotion(); if (voice!=null) voice.interrupt(); scroll.setAdapter(null); chips.removeAllViews(); field.setText(""); finishFragment(); return; }
         restoreDraft();
         updateSidebar();
         if (recalled!=s.recalled) {
@@ -631,15 +684,29 @@ public final class AssistantChat extends BaseFragment {
         String digestProgress=DigestManager.progress(s.chat);
         send.setVisibility(View.VISIBLE);
         layout.setStackFromEnd(!s.chat.turns.isEmpty());
+        if (greeting!=null && (digestProgress!=null || !s.chat.turns.isEmpty() || mascot==Mascot.NONE)) {
+            stopMotion();
+            greeting=null;
+        }
         if (digestProgress!=null) label(body,digestProgress,16,blue());
         else if (s.chat.turns.isEmpty()) welcome();
+        updateMascot();
         if (s.waiting!=null) consent(s.waiting);
         if (!s.running() && !s.chat.turns.isEmpty() && s.turn().unfinished && !s.more && s.error==0)
             label(body,getString(R.string.HqAiStopped),14,ink());
         if (!s.running() && !s.chat.turns.isEmpty()) {
             if (s.more || s.error!=0) {
-                label(body,AiSettings.destination(getString(s.more?R.string.HqAiRounds:s.error)),15,ink());
-                if (!s.more && !s.detail.isEmpty()) label(body,formatString(R.string.HqAiErrorCode,s.detail),13,muted());
+                LinearLayout message=body;
+                if (!s.more && mascot!=Mascot.NONE) {
+                    LinearLayout row=box(true);
+                    body.addView(row,LayoutHelper.createLinear(-1,-2));
+                    BackupImageView face=new BackupImageView(getContext());
+                    MascotPicker.image(face,mascot,Mascot.Pose.SORRY,true,40);
+                    row.addView(face,LayoutHelper.createLinear(40,40,Gravity.TOP,0,4,8,0));
+                    row.addView(message=box(false),LayoutHelper.createLinear(0,-2,1f));
+                }
+                label(message,AiSettings.destination(getString(s.more?R.string.HqAiRounds:s.error)),15,ink());
+                if (!s.more && !s.detail.isEmpty()) label(message,formatString(R.string.HqAiErrorCode,s.detail),13,muted());
             }
             if (s.turn().unfinished) button(body,getString(s.more?R.string.HqAiMore:R.string.HqAiRetry),s::start);
         }
@@ -650,11 +717,109 @@ public final class AssistantChat extends BaseFragment {
         if (s.chat.turns.isEmpty()) layout.scrollToPositionWithOffset(0,0); else bottom();
     }
 
+    private void readMascot() {
+        mascot=MascotPicker.current();
+        header.getAvatarImageView().setBackground(mascot==Mascot.NONE?null:Theme.createRoundRectDrawable(dp(21),tint()));
+    }
+
+    @Override public void onBecomeFullyVisible() {
+        super.onBecomeFullyVisible();
+        updateMascot();
+    }
+
+    private void stopMotion() {
+        AndroidUtilities.cancelRunOnUIThread(changePose);
+        if (motion!=null) {
+            View v=(View)motion.getTarget();
+            motion.cancel();
+            motion=null;
+            v.setRotation(0);
+            v.setTranslationY(0);
+        }
+        if (jumping && greeting!=null) {
+            greeting.animate().cancel();
+            greeting.setScaleX(1);
+            greeting.setScaleY(1);
+            greeting.setTranslationY(0);
+        }
+        jumping=false;
+    }
+
+    private void updateMascot() {
+        if (mascot==null || moving || isPaused() || s.listener!=observer || s.closed) { stopMotion(); return; }
+        BackupImageView avatar=header.getAvatarImageView();
+        boolean animate=mascot!=Mascot.NONE && fragmentView!=null && fragmentView.isShown()
+            && MascotPicker.animate(avatar) && avatar.getGlobalVisibleRect(visiblePart);
+        long now=SystemClock.elapsedRealtime();
+        boolean working=s.busy(),failed=s.error!=0 || s.digestFailed;
+        boolean stopped=!working && !failed && !s.chat.turns.isEmpty() && s.turn().unfinished;
+        Mascot.Pose pose=Mascot.pose(working,s.waiting!=null || s.canSkip(),failed,stopped,animate?s.happyUntil:0,now);
+        MascotPicker.image(avatar,mascot,pose,true,42);
+        View target=pose==Mascot.Pose.THINK?avatar:greeting;
+        if (!animate || target==null || !target.isShown() || !target.getGlobalVisibleRect(visiblePart)) {
+            stopMotion();
+            if (pose==Mascot.Pose.HAPPY) AndroidUtilities.runOnUIThread(changePose,s.happyUntil-now);
+            return;
+        }
+        if (jumping || motion!=null && motion.getTarget()==target) return;
+        stopMotion();
+        boolean tilt=target==avatar;
+        float amount=tilt?4:dp(4);
+        motion=ObjectAnimator.ofFloat(target,tilt?View.ROTATION:View.TRANSLATION_Y,0,amount);
+        motion.setInterpolator(t->(float)Math.sin(t*2*Math.PI));
+        motion.setDuration(tilt?1600:3200);
+        motion.setRepeatCount(ObjectAnimator.INFINITE);
+        motion.start();
+    }
+
+    private void sizeGreeting() {
+        if (greeting==null) return;
+        int height=scroll.getHeight();
+        int size=keyboard || height>0 && height<dp(460)?72:112;
+        ViewGroup.LayoutParams params=greeting.getLayoutParams();
+        if (params.width!=dp(size)) {
+            params.width=params.height=dp(size);
+            greeting.setLayoutParams(params);
+        }
+        MascotPicker.image(greeting,mascot,Mascot.Pose.HELLO,false,size);
+    }
+
+    private void pickMascot() {
+        MascotPicker.show(this,()->{
+            Mascot previous=mascot;
+            readMascot();
+            if (previous==mascot) return;
+            if (s.error!=0 || s.chat.turns.isEmpty()) render();
+            else updateMascot();
+        });
+    }
+
+    private void jump() {
+        if (jumping || greeting==null) return;
+        if (!MascotPicker.animate(greeting)) { pickMascot(); return; }
+        stopMotion();
+        jumping=true;
+        greeting.animate().translationY(-dp(7)).scaleX(1.06f).scaleY(1.06f).setDuration(100).withEndAction(()->
+            greeting.animate().translationY(0).scaleX(1).scaleY(1).setDuration(110).withEndAction(()->{
+                jumping=false;
+                pickMascot();
+            }).start()).start();
+    }
+
     private void welcome() {
-        ImageView bot=icon(R.drawable.msg_bot,R.string.HqAiTitle,() -> {});
-        bot.setClickable(false);
-        bot.setBackground(Theme.createRoundRectDrawable(dp(30),tint()));
-        body.addView(bot,LayoutHelper.createLinear(60,60,Gravity.CENTER_HORIZONTAL,0,6,0,4));
+        String description=formatString(R.string.HqAiMascotChange,MascotPicker.name(mascot));
+        if (mascot==Mascot.NONE) {
+            ImageView bot=icon(R.drawable.msg_bot,R.string.HqAiTitle,this::pickMascot);
+            bot.setContentDescription(description);
+            bot.setBackground(Theme.createRoundRectDrawable(dp(30),tint()));
+            body.addView(bot,LayoutHelper.createLinear(60,60,Gravity.CENTER_HORIZONTAL,0,6,0,4));
+        } else {
+            if (greeting==null) greeting=new BackupImageView(getContext());
+            greeting.setContentDescription(description);
+            greeting.setOnClickListener(v->jump());
+            body.addView(greeting,LayoutHelper.createLinear(112,112,Gravity.CENTER_HORIZONTAL,0,10,0,4));
+            sizeGreeting();
+        }
         TextView title=label(body,getString(R.string.HqAiWelcome),23,ink());
         title.setGravity(Gravity.CENTER);
         title.setTypeface(Typeface.DEFAULT_BOLD);

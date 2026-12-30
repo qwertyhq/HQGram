@@ -150,6 +150,15 @@ hqAiHeaderButton: IconButton(topBarAdmins) {
 	iconPosition: point(8px, 15px);
 }
 hqAiBlockWidth: 360px;
+hqAiMascotSize: 112px;
+hqAiMascotSmall: 72px;
+hqAiMascotShort: 560px;
+hqAiMascotFloat: 4px;
+hqAiMascotError: 40px;
+hqAiMascotPreview: 84px;
+hqAiMascotWidth: 440px;
+hqAiMascotTile: 96px;
+hqAiMascotBorder: 2px;
 // The answers are wider than the messages, tables and lists need the place.
 hqAiMarkdown: Markdown(messageMarkdown) {
 	pageMaxWidth: 680px;

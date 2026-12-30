@@ -95,6 +95,7 @@ public:
 	[[nodiscard]] bool canContinue() const;
 	[[nodiscard]] bool unanswered() const;
 	[[nodiscard]] rpl::producer<> changed() const;
+	[[nodiscard]] rpl::producer<> answerFinished() const;
 
 	[[nodiscard]] QSet<QString> allowedUrls() const;
 	[[nodiscard]] QString edit(int index);

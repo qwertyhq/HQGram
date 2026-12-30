@@ -138,6 +138,15 @@
     <string name="HqAiPermissions">Разрешения</string>
     <string name="HqAiSettings">Настройки</string>
     <string name="HqAiIntroChat">В OpenAI уходят ваша просьба, прикреплённые фото и файлы, названия найденных чатов и сообщения, которые вы разрешите прочитать. Прикрепляя чат, вы разрешаете читать его в этом разговоре.</string>
+    <string name="HqAiMascot">Маскот</string>
+    <string name="HqAiMascotPlanet">Орби</string>
+    <string name="HqAiMascotRobot">Байт</string>
+    <string name="HqAiMascotCat">Космо</string>
+    <string name="HqAiMascotGhost">Бу</string>
+    <string name="HqAiMascotOwl">Сова</string>
+    <string name="HqAiMascotCapybara">Капи</string>
+    <string name="HqAiMascotNone">Без маскота</string>
+    <string name="HqAiMascotChange">Маскот, %1$s. Сменить</string>
     <string name="HqAiWelcome">Чем помочь?</string>
     <string name="HqAiSuggest1">Что я пропустил сегодня?</string>
     <string name="HqAiSuggest2">Кому я не ответил?</string>

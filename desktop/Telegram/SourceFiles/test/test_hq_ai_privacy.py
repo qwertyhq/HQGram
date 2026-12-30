@@ -31,6 +31,10 @@ class AssistantPrivacy(unittest.TestCase):
                         self.assertCountEqual(re.findall(r'writePref<\w+>\((\w+),', source),
                                               ['kCommands', 'kWriteLikeMe', 'kReplyStyle'])
                         self.assertNotRegex(source, r'Account|Token|readAssistant')
+                    elif file.name == 'hq_ai_mascot.cpp':
+                        self.assertEqual(re.findall(r'writePref.*', source),
+                                         ['writePref<QByteArray>(kPref, QByteArray(kMascots[index].id));'])
+                        self.assertNotRegex(source, r'Account|Token|readAssistant|SettingsRecord')
                     else:
                         self.assertNotIn('writePref', source)
         local = (AI / 'hq_ai_local.cpp').read_text()

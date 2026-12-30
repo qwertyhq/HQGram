@@ -6,6 +6,7 @@
 #include "ayu/ai/hq_ai_commands.h"
 #include "ayu/ai/hq_ai_endpoints.h"
 #include "ayu/ai/hq_ai_layout.h"
+#include "ayu/ai/hq_ai_mascot.h"
 #include "ayu/ai/hq_ai_provider.h"
 #include "ayu/ai/hq_ai_provider_box.h"
 #include "ayu/ai/hq_ai_text.h"
@@ -408,6 +409,8 @@ void FillAccount(
 	AddHeader(rows, Text("How it helps", "Как помогает"));
 	AddLine(rows, Text("How to reply", "Как мне отвечать"), &st::menuIconEdit,
 		[=] { EditReplyStyle(controller); });
+	AddLine(rows, Text("Mascot", "Маскот"), &st::menuIconEmoji,
+		[=] { ShowMascots(controller); }, MascotName());
 	AddLine(rows, Text("My commands", "Свои команды"), &st::menuIconBotCommands,
 		[=] { ShowCommands(controller); });
 	AddLine(rows, Text("Reset chat permissions", "Сбросить разрешения чатов"),
@@ -569,6 +572,7 @@ void FillSettings(
 	FillAccount(box, rows, controller, state);
 	rpl::merge(
 		Changes(),
+		MascotChanges(),
 		Lang::GetInstance().updated()
 	) | rpl::on_next([=] {
 		if (!state->queued) {

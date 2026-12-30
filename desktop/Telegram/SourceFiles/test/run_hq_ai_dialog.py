@@ -49,6 +49,10 @@ foreach(name digest action_digest digest_run)
     target_include_directories(hq_ai_${{name}} PRIVATE "{source}")
     target_link_libraries(hq_ai_${{name}} PRIVATE Qt6::Core)
 endforeach()
+add_executable(hq_ai_mascot "{source}/test/test_hq_ai_mascot.cpp")
+target_include_directories(hq_ai_mascot PRIVATE "{source}"
+    "{root}/Telegram/lib_rpl" "{root}/Telegram/lib_base"
+    "{root}/Telegram/ThirdParty/GSL/include")
 add_executable(hq_ai_dialog_runtime
     "{source}/ayu/ai/hq_ai_sort.cpp"
     "{source}/ayu/ai/hq_ai_digest.cpp"
@@ -68,7 +72,7 @@ target_link_libraries(hq_ai_dialog_runtime PRIVATE Qt6::Core)
         prefix = [] if os.name == 'nt' else ['nice', '-n', '10']
         subprocess.run(prefix + ['cmake', '--build', str(work / 'build'),
                                 '--parallel', '1'], check=True)
-        for name in ('hq_ai_dialog', 'hq_ai_digest', 'hq_ai_action_digest', 'hq_ai_digest_run', 'hq_ai_send_files', 'hq_ai_organize', 'hq_ai_action_messages', 'hq_ai_dialog_runtime'):
+        for name in ('hq_ai_dialog', 'hq_ai_digest', 'hq_ai_action_digest', 'hq_ai_digest_run', 'hq_ai_send_files', 'hq_ai_organize', 'hq_ai_action_messages', 'hq_ai_mascot', 'hq_ai_dialog_runtime'):
             subprocess.run(prefix + [str(work / f'build/{name}')], check=True)
 
 

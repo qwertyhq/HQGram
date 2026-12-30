@@ -545,6 +545,38 @@ int main(int argc, char **argv) {
 	Reset();
 	{
 		auto fixture = Fixture();
+		auto dialog = Dialog(&fixture.session);
+		auto finished = 0;
+		auto lifetime = rpl::lifetime();
+		dialog.answerFinished() | rpl::on_next([&] { ++finished; }, lifetime);
+		dialog.send("First");
+		Pump();
+		assert(finished == 1);
+		const auto first = dialog.conversationId();
+		dialog.newConversation();
+		Respond = [](QJsonArray, Snapshot snapshot, Failed, Completed) {
+			snapshot("Partial answer");
+		};
+		dialog.send("Second");
+		Pump();
+		assert(dialog.busy());
+		dialog.stop();
+		assert(!dialog.busy() && finished == 1);
+		dialog.selectConversation(first);
+		assert(dialog.conversationId() == first && finished == 1);
+		Respond = [](QJsonArray, Snapshot, Failed fail, Completed) {
+			auto error = Failure();
+			error.status = 400;
+			error.code = "bad_request";
+			fail(error);
+		};
+		dialog.send("Third");
+		Pump();
+		assert(dialog.failed() && finished == 1);
+	}
+	Reset();
+	{
+		auto fixture = Fixture();
 		auto controller = Window::SessionController{ &fixture.session };
 		RunMissed(&controller, { &fixture.history, &fixture.history });
 		const auto dialog = AssistantDialog(&fixture.session);

@@ -10,6 +10,7 @@
 #include "ayu/ai/hq_ai_files.h"
 #include "core/file_utilities.h"
 #include "ayu/ai/hq_ai_layout.h"
+#include "ayu/ai/hq_ai_mascot.h"
 #include "ayu/ai/hq_ai_settings.h"
 #include "ayu/ai/hq_ai_text.h"
 #include "ayu/ai/hq_ai_endpoints.h"
@@ -23,7 +24,6 @@
 #include "ui/controls/userpic_button.h"
 #include "ui/effects/animations.h"
 #include "ui/effects/send_action_animations.h"
-#include "ui/empty_userpic.h"
 #include "data/data_peer.h"
 #include "history/history.h"
 #include "history/view/controls/history_view_voice_record_bar.h"
@@ -189,6 +189,7 @@ private:
 	void addReads();
 	void action(QString text, Fn<void()> callback);
 	not_null<Ui::VerticalLayout*> block(int width, style::align align);
+	not_null<Ui::VerticalLayout*> bubble(style::align align);
 	void notice(QString text);
 
 	Dialog *const _dialog;
@@ -227,7 +228,7 @@ private:
 	std::vector<CardRow> _cards;
 	QPointer<ChatRow> _anchor;
 	int _anchorOffset = 0;
-	Ui::EmptyUserpic _avatar{ Ui::EmptyUserpic::UserpicColor(5), QString() };
+	Ui::RpWidget *const _avatar = CreateMascotHeader(&_model, _dialog);
 	Ui::SendActionAnimation _typing;
 	Ui::Animations::Basic _repaint;
 	Ui::Animations::Simple _jump;
@@ -269,7 +270,10 @@ Chat::Chat(QWidget *parent, not_null<Window::SessionController*> controller)
 , _waiting(_rows->add(object_ptr<Ui::VerticalLayout>(_rows), style::al_justify)) {
 	OpenChats.emplace(this, &controller->session());
 	lifetime().add([=] { OpenChats.erase(this); });
-	_repaint.init([=] { update(0, 0, width(), st::topBarHeight); });
+	_repaint.init([=] {
+		const auto left = _back.width() + _avatar->width();
+		update(left, 0, st::msgPadding.left() + _typing.width(), st::topBarHeight);
+	});
 	_messages->heightValue() | rpl::skip(1) | rpl::on_next([=] {
 		scheduleVisible();
 	}, lifetime());
@@ -362,6 +366,13 @@ Chat::Chat(QWidget *parent, not_null<Window::SessionController*> controller)
 		}
 	}, lifetime());
 	ProviderChanges() | rpl::on_next([=] { _voice.interrupt(); }, lifetime());
+	MascotChanges() | rpl::map([] {
+		return MascotEnabled();
+	}) | rpl::combine_previous(MascotEnabled()) | rpl::on_next([=](bool was, bool now) {
+		if (was != now && (_dialog->entries().empty() || _dialog->failed())) {
+			refresh();
+		}
+	}, lifetime());
 	_dialog->changed() | rpl::on_next([=] {
 		if (!std::exchange(_queued, true)) {
 			InvokeQueued(this, [=] {
@@ -424,11 +435,7 @@ void Chat::paintEvent(QPaintEvent *event) {
 	p.fillRect(0, 0, width(), st::topBarHeight, st::windowBg);
 	p.fillRect(0, _scroll.geometry().bottom() + 1, width(),
 		height() - _scroll.geometry().bottom(), st::historyComposeAreaBg);
-	const auto side = st::previewUserpic.photoSize;
-	const auto avatar = QRect(_back.width(), (st::topBarHeight - side) / 2, side, side);
-	_avatar.paintCircle(p, avatar.x(), avatar.y(), width(), side);
-	st::menuIconAiPrompt.paintInCenter(p, avatar, st::windowFgActive->c);
-	const auto x = avatar.right() + st::msgPadding.left();
+	const auto x = _back.width() + _avatar->width() - 1 + st::msgPadding.left();
 	p.setPen(st::windowBoldFg);
 	p.setFont(st::semiboldFont);
 	Ui::DrawTextLeft(p, x, st::topBarArrowPadding.top(), width(),
@@ -483,6 +490,7 @@ void Chat::layoutChat() {
 	_menu.moveToRight(0, 0);
 	_model.setGeometry(_back.width(), 0, width() - _back.width() - _menu.width(),
 		st::topBarHeight);
+	_avatar->moveToLeft(0, (st::topBarHeight - _avatar->height()) / 2);
 	const auto mic = _mic.isHidden() ? 0 : _mic.width();
 	_field.resizeToWidth(width() - _attach.width() - _send->width() - mic);
 	const auto fieldHeight = _field.height() + 2 * st::historySendPadding;
@@ -558,6 +566,16 @@ not_null<Ui::VerticalLayout*> Chat::block(int width, style::align align) {
 	return result;
 }
 
+not_null<Ui::VerticalLayout*> Chat::bubble(style::align align) {
+	const auto card = block(st::hqAiBlockWidth, align);
+	card->paintRequest() | rpl::on_next([=] {
+		auto p = QPainter(card);
+		PaintChatBubble(p, controller(), card->rect(), card->width());
+	}, card->lifetime());
+	return card->add(object_ptr<Ui::VerticalLayout>(card),
+		st::msgPadding, style::al_justify);
+}
+
 void Chat::action(QString text, Fn<void()> callback) {
 	AddButton(block(st::hqAiBlockWidth, style::al_left),
 		std::move(text), st::hqAiLightButton, {}, std::move(callback));
@@ -565,26 +583,22 @@ void Chat::action(QString text, Fn<void()> callback) {
 
 void Chat::notice(QString text) {
 	if (!text.isEmpty()) {
-		_rows->insert(_rows->count() - 1, object_ptr<Ui::FlatLabel>(
-			_rows, text, st::hqAiSubText),
-			st::msgPadding,
-			style::al_justify);
+		const auto list = bubble(style::al_left);
+		list->add(object_ptr<Ui::FlatLabel>(list, text, st::hqAiSubText),
+			style::margins(), style::al_justify);
 	}
 }
 
 void Chat::addWelcome() {
-	const auto card = block(st::hqAiBlockWidth, style::al_top);
-	card->paintRequest() | rpl::on_next([=] {
-		auto p = QPainter(card);
-		PaintChatBubble(p, controller(), card->rect(), card->width());
-	}, card->lifetime());
-	const auto list = card->add(object_ptr<Ui::VerticalLayout>(card),
-		st::msgPadding, style::al_justify);
+	const auto list = bubble(style::al_top);
 	const auto label = [&](const QString &text, const style::FlatLabel &st) {
 		list->add(object_ptr<Ui::FlatLabel>(list, text, st),
 			QMargins(0, st::boxLittleSkip, 0, st::hqAiButtonSkip),
 			style::al_justify);
 	};
+	if (MascotEnabled()) {
+		AddWelcomeMascot(list, this, controller());
+	}
 	label(Text("How can I help?", "Чем помочь?"), st::hqAiTitle);
 	const auto provider = ActiveProvider();
 	if (!provider.tools) {
@@ -1153,9 +1167,14 @@ void Chat::refresh(bool force) {
 		addReads();
 	} else if (!busy) {
 		if (_dialog->failed()) {
-			notice(ErrorText(_dialog->failure()));
+			auto text = ErrorText(_dialog->failure());
 			if (const auto code = ErrorCode(_dialog->failure()); !code.isEmpty()) {
-				notice(Text("Code: %1", "Код: %1").arg(code));
+				text += '\n' + Text("Code: %1", "Код: %1").arg(code);
+			}
+			if (MascotEnabled()) {
+				AddMascotError(bubble(style::al_left), text);
+			} else {
+				notice(text);
 			}
 			action(Text("Retry", "Повторить"), [=] { _dialog->retry(); });
 		} else if (_dialog->canContinue()) {
@@ -1310,6 +1329,9 @@ void Chat::showMenu() {
 	menu->addAction(Text("Permissions", "Разрешения"), crl::guard(this, [=] {
 		ShowPermissions(controller());
 	}), &st::menuIconPermissions);
+	menu->addAction(Text("Mascot", "Маскот"), crl::guard(this, [=] {
+		ShowMascots(controller());
+	}), &st::menuIconEmoji);
 	menu->addAction(Text("Model and reasoning", "Модель и размышления"), crl::guard(this, [=] {
 		ShowEffort(controller());
 	}), &st::menuIconAiPrompt);

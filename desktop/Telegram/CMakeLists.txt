@@ -300,6 +300,8 @@ set(ayugram_files
         ayu/ai/hq_ai_button.h
         ayu/ai/hq_ai_layout.cpp
         ayu/ai/hq_ai_layout.h
+        ayu/ai/hq_ai_mascot.cpp
+        ayu/ai/hq_ai_mascot.h
         ayu/ai/hq_ai_settings.cpp
         ayu/ai/hq_ai_settings.h
         ayu/hq_graffiti.cpp

@@ -182,6 +182,7 @@ public:
 	bool automaticRead = false;
 	rpl::lifetime lifetime;
 	rpl::event_stream<> updates;
+	rpl::event_stream<> answers;
 	DialogFlow flow;
 	Failure error;
 	QPointer<QObject> request;
@@ -1643,6 +1644,9 @@ void Dialog::Impl::end(Failure failure) {
 	progress.clear();
 	error = std::move(failure);
 	save();
+	if (!HasFailure(error) && queue.empty()) {
+		answers.fire({});
+	}
 	changed();
 }
 
@@ -1735,6 +1739,10 @@ bool Dialog::unanswered() const {
 
 rpl::producer<> Dialog::changed() const {
 	return _impl->updates.events();
+}
+
+rpl::producer<> Dialog::answerFinished() const {
+	return _impl->answers.events();
 }
 
 QSet<QString> Dialog::allowedUrls() const {

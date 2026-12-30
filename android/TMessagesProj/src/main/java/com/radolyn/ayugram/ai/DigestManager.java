@@ -28,13 +28,17 @@ public final class DigestManager {
     static String progress(Conversation c) { return progress.get(c.digest); }
 
     private static void update(Digest d,String message) {
+        update(d,message,0);
+    }
+
+    private static void update(Digest d,String message,int problem) {
         if (message==null) progress.remove(d.conversationId);
         else progress.put(d.conversationId,message);
         ChatSession view=ChatSession.peek(d.slot);
         if (view==null || !view.valid() || view.running() || !d.conversationId.equals(view.chat.digest)) return;
         if (message==null) {
             if (!d.issues.isEmpty()) sync(view,d);
-            view.digestFinished(view.chat);
+            view.digestFinished(view.chat,problem);
         } else view.update();
     }
 
@@ -78,7 +82,7 @@ public final class DigestManager {
             turn.answer=text==null?getString(number>0?number:R.string.HqAiDigestFailed):remap(text,d.links,c);
             if (text!=null && reader.partialError!=0) turn.answer+="\n\n"+getString(reader.partialError);
             session.save();
-            session.digestFinished(c);
+            session.digestFinished(c,text==null?number:reader.partialError);
             boolean visible=session.chat==c && !ApplicationLoader.mainInterfacePaused && session.listener!=null;
             if (!visible && number!=R.string.HqAiStopped && reader.partialError!=R.string.HqAiStopped)
                 notifyReady(d,text!=null,number);
@@ -105,7 +109,7 @@ public final class DigestManager {
             d.running=false;
             d.manual="";
             try { replace(d); } catch (IllegalStateException unavailable) { restore(); }
-            update(d,null);
+            update(d,null,R.string.HqAiStopped);
             break;
         }
     }
@@ -470,7 +474,7 @@ public final class DigestManager {
             items.set(items.indexOf(saved),d);
             try {
                 save(items);
-                update(d,null);
+                update(d,null,text==null?number:reader.partialError);
                 if (reader.partialError!=R.string.HqAiStopped) notifyReady(d,text!=null,number);
             }
             catch (Http.Failure ignored) {}
