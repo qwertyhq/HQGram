@@ -1,6 +1,7 @@
 #include "ayu/ai/hq_ai_client.h"
 
 #include "ayu/ai/hq_ai_account.h"
+#include "ayu/ai/hq_ai_background.h"
 #include "ayu/ai/hq_ai_file_input.h"
 #include "ayu/ai/hq_ai_completions.h"
 #include "ayu/ai/hq_ai_endpoints.h"
@@ -31,6 +32,7 @@ constexpr auto kAnswerLimit = 256 * 1024;
 // The model list carries the instructions of every model,
 // and a stream spends a few hundred bytes on each word.
 constexpr auto kTrafficLimit = 8 * 1024 * 1024;
+constexpr auto kConnectTimeout = 30000;
 
 QUrl Endpoint(const char *path) {
 	return QUrl(u"https://api.openai.com"_q
@@ -351,6 +353,7 @@ public:
 			std::function<void(QString)> reasoning = {},
 			bool sort = false, std::function<bool()> allowed = {}) {
 		_sort = sort;
+		_batch = !tools && bool(allowed);
 		_allowed = std::move(allowed);
 		_reasoning = std::move(reasoning);
 		_sent = std::move(sent);
@@ -461,7 +464,7 @@ private:
 				{ u"store"_q, false },
 				{ u"stream"_q, true },
 			};
-			if ((_tools || _allowed) && !NoReasoning.contains(CatalogKey(_model))) {
+			if ((_tools || _batch) && !NoReasoning.contains(CatalogKey(_model))) {
 				auto reasoning = QJsonObject();
 				if (_tools) reasoning.insert(u"summary"_q, u"auto"_q);
 				const auto &known = ModelCatalog[CatalogKey(_model)].reasoningEfforts;
@@ -482,8 +485,8 @@ private:
 				body.insert(u"tools"_q, AssistantTools());
 				body.insert(u"parallel_tool_calls"_q, true);
 			}
+			auto options = CompletionsOptions();
 			if (completions) {
-				auto options = CompletionsOptions();
 				options.openRouter = _provider.id == u"openrouter"_q;
 				options.gemini = _provider.id == u"gemini"_q;
 				options.anthropic = _provider.id == u"anthropic"_q;
@@ -493,37 +496,57 @@ private:
 				options.supportsFiles = _provider.files;
 				options.supportsReasoningEffort = _effortRequested;
 				options.returnReasoning = _provider.id == u"deepseek"_q || _provider.local;
-				const auto translated = ToCompletions(body, options);
-				if (!translated.error.isEmpty()) {
+				_reasoningRequested = false;
+				_parser->translator.emplace(options);
+			}
+			InBackground(this, [body = std::move(body), options, completions] {
+				const auto result = completions
+					? ToCompletions(body, options)
+					: CompletionsRequest{ body };
+				return std::pair(
+					QJsonDocument(result.body).toJson(QJsonDocument::Compact),
+					result.error);
+			}, [this, request](auto result) {
+				if (_settled) return;
+				if (!result.second.isEmpty()) {
 					auto failure = Failure();
-					failure.code = translated.error;
+					failure.code = result.second;
 					fail(std::move(failure));
 					return;
 				}
-				body = translated.body;
-				_translator.emplace(options);
-				_reasoningRequested = false;
-			}
-			const auto data = QJsonDocument(body).toJson(QJsonDocument::Compact);
-			if (!permitted()) return;
-			_reply = _network.post(request, data);
-			if (_sent) {
-				QObject::connect(_reply, &QNetworkReply::requestSent, this, [this] {
-					if (auto sent = std::exchange(_sent, {})) {
-						sent();
-					}
-				});
-			}
+				if (!permitted()) return;
+				_reply = _network.post(request, result.first);
+				if (_sent) {
+					QObject::connect(_reply, &QNetworkReply::requestSent, this, [this] {
+						if (auto sent = std::exchange(_sent, {})) sent();
+					});
+				}
+				watchReply();
+			});
 		} else {
 			if (!permitted()) return;
 			_reply = _network.get(request);
+			watchReply();
 		}
+	}
+
+	void watchReply() {
+		// A VPN may swallow a connection: a lost one must not take as long as a thinking model.
+		const auto sent = std::make_shared<bool>(false);
+		QObject::connect(_reply, &QNetworkReply::requestSent, _reply, [=] {
+			*sent = true;
+		});
+		QTimer::singleShot(kConnectTimeout, _reply, [=, reply = _reply.data()] {
+			if (!*sent) {
+				reply->abort();
+			}
+		});
 		_reply->setReadBufferSize(kTrafficLimit + 1);
 		QObject::connect(_reply, &QNetworkReply::readyRead, this, [this] {
 			receive();
 		});
 		QObject::connect(_reply, &QNetworkReply::finished, this, [this] {
-			finished();
+			receive(true);
 		});
 	}
 
@@ -542,7 +565,12 @@ private:
 		if (_settled) {
 			return;
 		}
-		const auto chunk = _reply->read(kTrafficLimit + 1);
+		if (_parsing) {
+			_finishPending |= final;
+			return;
+		}
+		const auto chunk = _reply->bytesAvailable()
+			? _reply->read(kTrafficLimit + 1) : QByteArray();
 		if (!_response || status() < 200 || status() >= 300) {
 			if (_body.size() + chunk.size() > kTrafficLimit) {
 				auto failure = Failure();
@@ -550,62 +578,79 @@ private:
 				fail(describe(std::move(failure)));
 			} else {
 				_body += chunk;
+				if (final) {
+					InBackground(this, [body = _body] {
+						return QJsonDocument::fromJson(body);
+					}, [this](QJsonDocument document) {
+						if (!_settled) finished(document);
+					});
+				}
 			}
 			return;
 		}
-		const auto before = _stream.text().size();
-		const auto previousReasoning = _stream.reasoning();
-		_stream.feed(_translator ? _translator->feed(chunk) : chunk);
-		if (final && _translator) {
-			_stream.feed(_translator->finish());
-		}
-		if (!_stream.failure().code.isEmpty()) {
-			fail(describe(_stream.failure()));
-			return;
-		}
-		if (_reasoning && previousReasoning != _stream.reasoning()) {
+		if (chunk.isEmpty() && !final) return;
+		_parsing = true;
+		InBackground(this, [parser = _parser, chunk, final] {
+			auto &stream = parser->stream;
+			auto &translator = parser->translator;
+			const auto before = stream.text().size();
+			const auto previous = stream.reasoning();
+			stream.feed(translator ? translator->feed(chunk) : chunk);
+			if (final && translator) stream.feed(translator->finish());
+			auto update = Update();
+			update.failure = stream.failure();
+			if (before != stream.text().size()) update.text = stream.text();
+			if (previous != stream.reasoning()) update.reasoning = stream.reasoning();
+			if (stream.completed()) update.calls = stream.calls();
+			return update;
+		}, [this, final](Update update) {
+			if (_settled) return;
 			const auto guard = QPointer<Operation>(this);
-			_reasoning(_stream.reasoning());
-			if (!guard || _settled) {
+			if (!update.failure.code.isEmpty()) {
+				fail(describe(std::move(update.failure)));
 				return;
 			}
-		}
-		if (_stream.text().size() != before) {
-			const auto guard = QPointer<Operation>(this);
-			_snapshot(_stream.text());
-			if (!guard || _settled) {
-				return;
+			if (_reasoning && !update.reasoning.isNull()) {
+				_reasoning(std::move(update.reasoning));
+				if (!guard || _settled) return;
 			}
-		}
-		if (_stream.completed()) {
-			if (!_tools && std::any_of(_stream.calls().begin(), _stream.calls().end(),
-					[this](const QJsonValue &item) {
-						return !_allowed || item.toObject()["type"] != u"reasoning"_q;
-					})) {
-				auto failure = Failure();
-				failure.code = u"unexpected_tool_call"_q;
-				fail(describe(std::move(failure)));
-				return;
+			if (!update.text.isNull()) {
+				_snapshot(std::move(update.text));
+				if (!guard || _settled) return;
 			}
-			_settled = true;
-			auto done = std::move(_done);
-			const auto calls = _stream.calls();
-			cancel();
-			deleteLater();
-			if (!_doubted.isEmpty()) {
-				RefuseEffort(CatalogKey(_model), _doubted);
-				if (!_sort) EffortRejections.fire({});
+			_parsing = false;
+			if (update.calls) {
+				complete(*update.calls);
+			} else if (final) {
+				finished({});
+			} else if (_finishPending || _reply->bytesAvailable()) {
+				receive(std::exchange(_finishPending, false));
 			}
-			done(calls);
-		}
+		});
 	}
 
-	void finished() {
-		const auto guard = QPointer<Operation>(this);
-		receive(true);
-		if (!guard || _settled) {
+	void complete(const QJsonArray &calls) {
+		if (!_tools && std::any_of(calls.begin(), calls.end(),
+				[this](const QJsonValue &item) {
+					return !_batch || item.toObject()["type"] != u"reasoning"_q;
+				})) {
+			auto failure = Failure();
+			failure.code = u"unexpected_tool_call"_q;
+			fail(describe(std::move(failure)));
 			return;
 		}
+		auto done = std::move(_done);
+		cancel();
+		deleteLater();
+		if (!_doubted.isEmpty()) {
+			RefuseEffort(CatalogKey(_model), _doubted);
+			if (!_sort) EffortRejections.fire({});
+		}
+		done(calls);
+	}
+
+	void finished(const QJsonDocument &document) {
+		const auto guard = QPointer<Operation>(this);
 		const auto httpStatus = status();
 		if (httpStatus >= 300 && httpStatus < 400) {
 			auto failure = Failure();
@@ -614,7 +659,7 @@ private:
 			return;
 		}
 		if (httpStatus < 200 || httpStatus >= 300) {
-			auto failure = Error(QJsonDocument::fromJson(_body).object(),
+			auto failure = Error(document.object(),
 				QString::fromLatin1(httpStatus ? "request_rejected" : "network_error"));
 			const auto body = _body.toLower();
 			if (httpStatus == 413 || failure.tooLong() || (httpStatus == 400
@@ -639,8 +684,8 @@ private:
 				}
 			}
 			const auto refused = (httpStatus == 400)
-				|| (httpStatus == 422 && _translator);
-			if (refused && _effortRequested && (_translator || body.contains("effort"))) {
+				|| (httpStatus == 422 && _parser->translator);
+			if (refused && _effortRequested && (_parser->translator || body.contains("effort"))) {
 				_omitEffort = true;
 				if (ModelCatalog[CatalogKey(_model)].guessedEfforts) {
 					// Known for sure only when the same request passes without it.
@@ -648,7 +693,7 @@ private:
 					restart();
 					return;
 				}
-				if (_translator && !_sort) NoEffort.insert(CatalogKey(_model));
+				if (_parser->translator && !_sort) NoEffort.insert(CatalogKey(_model));
 				if (!_sort) EffortRejections.fire({});
 				if (!guard || _settled) {
 					return;
@@ -656,7 +701,7 @@ private:
 				restart();
 				return;
 			}
-			if (refused && _translator && _tools
+			if (refused && _parser->translator && _tools
 				&& RelaxedTools.insert(CatalogKey(_model)).second) {
 				_doubted.clear();
 				restart();
@@ -701,11 +746,9 @@ private:
 			fail(describe(std::move(failure)));
 			return;
 		}
-		auto parseError = QJsonParseError();
-		const auto document = QJsonDocument::fromJson(_body, &parseError);
 		const auto catalog = document.object().value(_provider.subscription()
 			? u"models"_q : u"data"_q);
-		if (parseError.error != QJsonParseError::NoError || !catalog.isArray()) {
+		if (!catalog.isArray()) {
 			auto failure = Failure();
 			failure.code = u"invalid_models"_q;
 			fail(describe(std::move(failure)));
@@ -775,7 +818,7 @@ private:
 			_reply = nullptr;
 			_body.clear();
 			_model = models.front().slug;
-			if (!_allowed) SelectModel(this, _model);
+			if (!_batch) SelectModel(this, _model);
 			if (!guard || _settled) {
 				return;
 			}
@@ -787,7 +830,7 @@ private:
 		_reply->deleteLater();
 		_reply = nullptr;
 		_body.clear();
-		_stream = Stream();
+		_parser = std::make_shared<Parser>();
 		start(_response);
 	}
 
@@ -828,7 +871,17 @@ private:
 
 	const Provider _provider = ActiveProvider();
 	QUrl _base;
-	std::optional<CompletionsStream> _translator;
+	struct Parser {
+		Stream stream;
+		std::optional<CompletionsStream> translator;
+	};
+	struct Update {
+		Failure failure;
+		QString text;
+		QString reasoning;
+		std::optional<QJsonArray> calls;
+	};
+	std::shared_ptr<Parser> _parser = std::make_shared<Parser>();
 	bool _retried = false;
 	QNetworkAccessManager _network;
 	QPointer<QNetworkReply> _reply;
@@ -837,7 +890,6 @@ private:
 	QJsonArray _input;
 	QString _model;
 	QString _instructions;
-	Stream _stream;
 	std::function<void(std::vector<Model>, Failure)> _models;
 	std::function<void(QString)> _snapshot;
 	std::function<void(QString)> _reasoning;
@@ -853,6 +905,9 @@ private:
 	std::function<bool()> _allowed;
 	bool _sort = false;
 	bool _tools = false;
+	bool _batch = false;
+	bool _parsing = false;
+	bool _finishPending = false;
 	bool _response = false;
 	bool _settled = false;
 
@@ -1051,16 +1106,17 @@ QObject *GenerateRound(
 		std::function<void(Failure)> error,
 		std::function<void(QJsonArray)> done,
 		std::function<void()> sent,
-		std::function<void(QString)> reasoning) {
+		std::function<void(QString)> reasoning,
+		std::function<bool()> allowed) {
 	auto operation = new Operation(context);
 	QTimer::singleShot(0, operation, [=,
 			input = std::move(input), instructions = std::move(instructions),
 			snapshot = std::move(snapshot), error = std::move(error),
 			done = std::move(done), sent = std::move(sent),
-			reasoning = std::move(reasoning)]() mutable {
+			reasoning = std::move(reasoning), allowed = std::move(allowed)]() mutable {
 		operation->generate(std::move(input), std::move(instructions),
 			std::move(snapshot), std::move(error), std::move(done), true,
-			std::move(sent), std::move(reasoning));
+			std::move(sent), std::move(reasoning), false, std::move(allowed));
 	});
 	return operation;
 }

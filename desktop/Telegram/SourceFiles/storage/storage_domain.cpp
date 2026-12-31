@@ -792,21 +792,23 @@ QByteArray Domain::readAssistant() const {
 		: QByteArray();
 }
 
-bool Domain::writeAssistant(const QByteArray &bytes) const {
+Fn<bool(const QByteArray&)> Domain::assistantWriter() const {
 	const auto path = BaseGlobalPath() + u"hq_ai_"_q + _dataName;
-	if (bytes.isEmpty()) {
-		return !QFileInfo::exists(path) || QFile::remove(path);
-	} else if (!_localKey) {
-		return false;
-	}
-	auto data = EncryptedDescriptor(Serialize::bytearraySize(bytes));
-	data.stream << bytes;
-	const auto encrypted = PrepareEncrypted(data, _localKey);
-	auto file = QSaveFile(path);
-	return file.open(QIODevice::WriteOnly)
-		&& file.setPermissions(QFile::ReadOwner | QFile::WriteOwner)
-		&& file.write(encrypted) == encrypted.size()
-		&& file.commit();
+	return [path, key = _localKey](const QByteArray &bytes) {
+		if (bytes.isEmpty()) {
+			return !QFileInfo::exists(path) || QFile::remove(path);
+		} else if (!key) {
+			return false;
+		}
+		auto data = EncryptedDescriptor(Serialize::bytearraySize(bytes));
+		data.stream << bytes;
+		const auto encrypted = PrepareEncrypted(data, key);
+		auto file = QSaveFile(path);
+		return file.open(QIODevice::WriteOnly)
+			&& file.setPermissions(QFile::ReadOwner | QFile::WriteOwner)
+			&& file.write(encrypted) == encrypted.size()
+			&& file.commit();
+	};
 }
 
 WalletEngineValue Domain::readWalletKeyring() const {

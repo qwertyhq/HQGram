@@ -12,7 +12,7 @@ final class DialogPages {
     private final MessagesController mc;
     private final int slot;
     private final long owner;
-    private final long deadline=SystemClock.elapsedRealtime()+60000;
+    private final long deadline=SystemClock.elapsedRealtime()+180000;
     private Boolean complete;
 
     private DialogPages(int slot,long owner) {
@@ -56,7 +56,8 @@ final class DialogPages {
             if (step==Step.LOAD) mc.loadDialogs(folder,-1,100,!mc.isDialogsEndReached(folder));
         }
         if (done || !current) finish(done);
-        else AndroidUtilities.runOnUIThread(this::tick,150);
+        // Telegram sorts and redraws the whole chat list after every page.
+        else AndroidUtilities.runOnUIThread(this::tick,ApplicationLoader.mainInterfacePaused?150:400);
     }
 
     private void finish(boolean result) {

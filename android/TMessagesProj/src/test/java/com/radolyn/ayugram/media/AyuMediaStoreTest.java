@@ -1,14 +1,17 @@
 package com.radolyn.ayugram.media;
 
-import org.junit.Test;
+import org.junit.*;
+import org.junit.rules.TemporaryFolder;
 import java.io.*;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import static org.junit.Assert.*;
 
 public class AyuMediaStoreTest {
+    @Rule public TemporaryFolder temp = new TemporaryFolder();
+
     @Test public void captureDoesNotReadMediaBytesOnCallingThread() throws Exception {
-        File dir = Files.createTempDirectory("ayu-deferred").toFile();
+        File dir = temp.newFolder();
         File source = new File(dir, "original");
         File target = new File(dir, "archive/item");
         Files.write(source.toPath(), new byte[] {1});
@@ -29,7 +32,7 @@ public class AyuMediaStoreTest {
     }
 
     @Test public void capturesDescriptorBeforeReturningAndCopiesAfterUnlink() throws Exception {
-        File dir = Files.createTempDirectory("ayu-media").toFile();
+        File dir = temp.newFolder();
         File source = new File(dir, "original");
         File target = new File(dir, "archive/item");
         byte[] expected = new byte[4096]; expected[4000] = 9;
@@ -46,7 +49,7 @@ public class AyuMediaStoreTest {
     }
 
     @Test public void hardLinkRetainsBytesWithoutEnqueuingCopy() throws Exception {
-        File dir = Files.createTempDirectory("ayu-link").toFile();
+        File dir = temp.newFolder();
         File source = new File(dir, "original");
         File target = new File(dir, "archive/item");
         Files.write(source.toPath(), new byte[] {1, 2, 3});
@@ -61,7 +64,7 @@ public class AyuMediaStoreTest {
     }
 
     @Test public void purgeDuringQueuedCopyCannotRecreateAttachment() throws Exception {
-        File dir = Files.createTempDirectory("ayu-cancel").toFile();
+        File dir = temp.newFolder();
         File source = new File(dir, "original");
         File target = new File(dir, "archive/item");
         Files.write(source.toPath(), new byte[] {1, 2, 3});
@@ -76,7 +79,7 @@ public class AyuMediaStoreTest {
     }
 
     @Test public void sameNameCanBeCapturedAgainAfterPurgeWithoutOldTaskDeletingIt() throws Exception {
-        File dir = Files.createTempDirectory("ayu-again").toFile();
+        File dir = temp.newFolder();
         File source = new File(dir, "original");
         File target = new File(dir, "archive/item");
         Files.write(source.toPath(), new byte[] {1, 2, 3});
@@ -94,7 +97,7 @@ public class AyuMediaStoreTest {
     }
 
     @Test public void pruneRemovesCrashLeftoversButKeepsActiveTransfer() throws Exception {
-        File dir = Files.createTempDirectory("ayu-prune").toFile();
+        File dir = temp.newFolder();
         File source = new File(dir, "original");
         File target = new File(dir, "archive/item");
         Files.write(source.toPath(), new byte[] {1});
@@ -112,7 +115,7 @@ public class AyuMediaStoreTest {
     }
 
     @Test public void rejectedCommitDoesNotLeavePartialOrFinalFile() throws Exception {
-        File dir = Files.createTempDirectory("ayu-reject").toFile();
+        File dir = temp.newFolder();
         File source = new File(dir, "original");
         File target = new File(dir, "archive/item");
         Files.write(source.toPath(), new byte[] {1});
@@ -125,7 +128,7 @@ public class AyuMediaStoreTest {
     }
 
     @Test public void rejectedExecutorReleasesDescriptorAndTemporaryFile() throws Exception {
-        File dir = Files.createTempDirectory("ayu-busy").toFile();
+        File dir = temp.newFolder();
         File source = new File(dir, "original");
         File target = new File(dir, "archive/item");
         Files.write(source.toPath(), new byte[] {1});
@@ -141,7 +144,7 @@ public class AyuMediaStoreTest {
     }
 
     @Test public void burstPinsAtMost24QueuedSourcesAndRetainsEveryFileAfterUnlink() throws Exception {
-        File dir = Files.createTempDirectory("ayu-burst").toFile();
+        File dir = temp.newFolder();
         File source = new File(dir, "cache");
         ArrayList<Runnable> jobs = new ArrayList<>();
         AyuMediaStore store = new AyuMediaStore();

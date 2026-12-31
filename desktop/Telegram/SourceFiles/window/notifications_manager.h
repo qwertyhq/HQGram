@@ -102,6 +102,9 @@ public:
 	void createManager();
 	void setManager(Fn<std::unique_ptr<Manager>()> create);
 	[[nodiscard]] Manager &manager() const;
+#ifndef Q_OS_MACOS
+	[[nodiscard]] Manager *nativeManager();
+#endif // !Q_OS_MACOS
 	[[nodiscard]] rpl::producer<> managerChanged() const;
 	[[nodiscard]] bool nativeEnforced() const;
 
@@ -119,6 +122,8 @@ public:
 	void clearReadFromSublist(
 		not_null<Data::SavedSublist*> sublist,
 		MsgId readTillId);
+	[[nodiscard]] bool allowsNotifications(
+		not_null<Main::Session*> session) const;
 	[[nodiscard]] bool accountSelected(
 		not_null<Main::Session*> session) const;
 	[[nodiscard]] bool otherAccountSelected(
@@ -204,8 +209,6 @@ private:
 
 	[[nodiscard]] SkipState skipNotification(
 		Data::ItemNotification notification) const;
-	[[nodiscard]] bool allowsNotifications(
-		not_null<Main::Session*> session) const;
 	[[nodiscard]] SkipState computeSkipState(
 		Data::ItemNotification notification) const;
 	[[nodiscard]] Timing countTiming(
@@ -249,6 +252,10 @@ private:
 		crl::time> _sentPollVoteNotifications;
 
 	std::unique_ptr<Manager> _manager;
+#ifndef Q_OS_MACOS
+	Fn<std::unique_ptr<Manager>()> _createNative;
+	std::unique_ptr<Manager> _native;
+#endif // !Q_OS_MACOS
 	rpl::event_stream<> _managerChanged;
 
 	rpl::event_stream<ChangeType> _settingsChanged;

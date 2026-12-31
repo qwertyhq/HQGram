@@ -37,6 +37,7 @@ public final class ChatSession {
             s.stop();
             s.forget();
             s.history.forEach(DigestManager::discard);
+            s.history.forEach(AssistantNotice::clear);
             s.history.clear();
             s.chat=new Conversation();
         }
@@ -62,6 +63,35 @@ public final class ChatSession {
 
     public static void resume() {
         for (ChatSession s:new ArrayList<>(sessions.values())) if (s.paused && s.running()) s.round();
+    }
+
+    /** Something goes on without the owner. A question to them is not work. */
+    static boolean anyWorking() { return sessions.values().stream().anyMatch(ChatSession::working); }
+    static void stopAll() {
+        for (ChatSession s:new ArrayList<>(sessions.values())) {
+            if (s.running()) s.stopByOwner();
+            else if (s.busy()) s.restoreQueue();
+        }
+    }
+    private boolean working() { return handing || running() && !asking(); }
+    /** From one answer to the next question in the queue. */
+    private boolean handing;
+    /** Nothing goes on until the owner decides. */
+    private boolean asking() {
+        if (waiting!=null) return true;
+        if (!cards()) return false;
+        boolean open=false;
+        for (Job j:batch) if (j.card!=null) {
+            if (j.card.state==Action.State.RUNNING || j.card.automatic && j.card.waiting()) return false;
+            open|=j.card.waiting();
+        }
+        return open;
+    }
+    /** Accounts whose connection the work needs. */
+    static Set<Integer> workingSlots() {
+        Set<Integer> slots=new HashSet<>();
+        sessions.forEach((slot,s)->{ if (s.working()) slots.add(slot); });
+        return slots;
     }
 
     final long owner;
@@ -193,22 +223,53 @@ public final class ChatSession {
     }
 
     boolean running() { return http!=null; }
-    void update() { if (listener!=null) listener.run(); }
+    void update() {
+        AssistantWork.changed();
+        if (listener!=null) listener.run();
+    }
+    /** The owner looks at this conversation now, there is nothing to tell about. */
+    boolean visible() { return listener!=null && !ApplicationLoader.mainInterfacePaused; }
+    private void waitForOwner() {
+        asked=android.os.SystemClock.elapsedRealtime();
+        status="";
+        update();
+        if (!visible()) AssistantNotice.decision(this);
+    }
     Conversation.Turn turn() { return chat.turns.get(chat.turns.size()-1); }
     String permission(long d) { return "|"+owner+"/"+d+"|"; }
 
     void save() {
         if (!valid()) return;
-        String snapshot=new Gson().toJson(history);
         int version=++revision;
-        Utilities.globalQueue.postRunnable(() -> {
+        write(false,()->revision==version,saved->{
+            if (saved || revision!=version || !valid()) return;
+            error=R.string.HqAiStorage;
+            update();
+        });
+    }
+
+    private static final Gson JSON=new Gson();
+
+    /** Thousands of references, the encryption and the disk: all of it aside. Later writes come after the earlier ones. */
+    private void write(boolean whole,java.util.function.BooleanSupplier needed,java.util.function.Consumer<Boolean> done) {
+        List<Conversation> copy=new ArrayList<>();
+        for (Conversation c:history) copy.add(c.copy(whole));
+        Aside.run(()->{
+            boolean saved=false,changed=false;
             try {
-                synchronized (account) {
-                    if (revision==version && valid()) account.set(key,snapshot);
+                if (needed.getAsBoolean()) {
+                    String json=JSON.toJson(copy);
+                    synchronized (account) {
+                        if (needed.getAsBoolean() && valid()) { account.set(key,json); saved=true; }
+                    }
                 }
-            } catch (Http.Failure e) {
-                AndroidUtilities.runOnUIThread(() -> { if (valid()) { error=R.string.HqAiStorage; update(); } });
-            }
+            } catch (Http.Failure disk) { /* saved stays false */ }
+            catch (RuntimeException grown) { changed=!whole; }
+            boolean again=changed,result=saved;
+            AndroidUtilities.runOnUIThread(()->{
+                if (again && needed.getAsBoolean()) write(true,needed,done);
+                else done.accept(result);
+            });
         });
     }
 
@@ -216,7 +277,11 @@ public final class ChatSession {
         PromptQueue.Draft pending=queue.restore();
         stop();
         forget();
+        List<Conversation> dropped=new ArrayList<>(history);
         Conversation.select(history,chat=next);
+        dropped.removeAll(history);
+        dropped.forEach(AssistantNotice::clear);
+        if (visible()) AssistantNotice.clear(chat);
         recall();
         restore(pending);
         error=0;
@@ -302,6 +367,7 @@ public final class ChatSession {
             t.unfinished=false;
         }
         turn().unfinished=true;
+        chat.id();
         save();
     }
 
@@ -314,6 +380,7 @@ public final class ChatSession {
         input.clear();
         files.clear();
         sent.clear();
+        if (problem==R.string.HqAiStopped) restoreQueue();
         if (!queue.items.isEmpty()) start();
         else update();
     }
@@ -383,9 +450,11 @@ public final class ChatSession {
             status="";
             save();
             update();
+            if (!visible()) AssistantNotice.stopped(this,R.string.HqAiRounds);
             return;
         }
-        paused=ApplicationLoader.mainInterfacePaused;
+        // Without the service Android soon cuts the connection of a hidden app, the round waits for the owner then.
+        paused=ApplicationLoader.mainInterfacePaused && !AssistantWork.active();
         if (paused) return;
         rounds++;
         status=getString(http.provider!=null && http.provider.local()?R.string.HqAiModelLoading:R.string.HqAiThinking);
@@ -396,7 +465,7 @@ public final class ChatSession {
         String style=account.get("style");
         String rules=ReadTools.rules()+"A new owner message during work refines or changes the task. Reuse earlier findings and continue without restarting. Answer in "+LocaleController.getInstance().getCurrentLocale().getDisplayLanguage(Locale.ENGLISH)
             +" unless asked otherwise. Local time: "+now.toLocalDateTime().withNano(0)+", "+now.getDayOfWeek()+", UTC"+now.getOffset()+"."+(style.isEmpty()?"":"\nWhen writing as me: "+style);
-        new Thread(() -> {
+        Aside.thread(() -> {
             try {
                 String token=account.token(request);
                 String model=account.get("model");
@@ -422,58 +491,87 @@ public final class ChatSession {
                             try { account.choose(selected,""); } catch (Http.Failure ignored) {}
                             android.widget.Toast.makeText(ApplicationLoader.applicationContext,getString(R.string.HqAiDepthRejected),android.widget.Toast.LENGTH_SHORT).show();
                         });
-                        boolean gone=sent.removeIf(j -> {
-                            if (!ReadTools.data(j) || tools.safe(j) && permitted(j)) return false;
-                            j.output.addProperty("output",ReadTools.GONE);
-                            return true;
-                        });
-                        // The thoughts were about those messages too.
-                        if (gone) input.removeIf(item -> "reasoning".equals(Http.str(item,"type")));
-                        JsonArray data=ReadTools.fit(input,contextLimit,firstPending);
-                        remaining=Math.min(remaining,contextLimit*3/4-turn().question.length());
-                        if (remaining<0) throw new IllegalArgumentException();
-                        for (Job j:sent) if (ReadTools.data(j)) for (List<org.telegram.tgnet.TLRPC.Message> messages:j.loaded.values())
-                            for (org.telegram.tgnet.TLRPC.Message m:messages) if (m.message!=null) AssistantMarkup.addresses(m.message,addresses);
-                        recordSteps();
-                        Map<JsonObject,List<Attachment>> uploads=new IdentityHashMap<>(files);
-                        // Keep attachments even if the corresponding text fell outside the history window.
-                        Set<JsonObject> retained=Collections.newSetFromMap(new IdentityHashMap<>());
-                        retained.addAll(input);
-                        for (Map.Entry<JsonObject,List<Attachment>> row:files.entrySet()) {
-                            if (retained.contains(row.getKey()) || row.getValue().stream().noneMatch(Attachment::attached)) continue;
-                            JsonObject placeholder=ReadTools.message("user","Earlier attachments");
-                            data.add(placeholder);
-                            uploads.put(placeholder,row.getValue());
-                        }
-                        Runnable start=()->{
-                            if (alive(request)) new Thread(() -> generate(request,token,selected,data,rules,uploads),"Assistant response").start();
-                        };
-                        if (request.noTools) {
-                            if (sent.stream().anyMatch(j->!j.preview || !chat.attached.containsAll(j.targets))) { fail(R.string.HqAiNoTools); return; }
-                            if (!chat.attached.isEmpty()) {
-                                JsonArray ids=new JsonArray();
-                                for (long d:chat.attached) if (tools.available(d)) ids.add(chat.label(d));
-                                JsonObject args=new JsonObject(); args.add("chats",ids); args.addProperty("count",5);
-                                JsonObject call=new JsonObject();
-                                call.addProperty("name","preview_chats"); call.addProperty("namespace","telegram");
-                                call.addProperty("arguments",args.toString());
-                                Job job=new Job(call,chat);
-                                if (job.error==null) {
-                                    tools.run(job,chat,Math.min(remaining,ReadTools.chatResultLimit(contextLimit)),value->{
-                                        if (!alive(request)) return;
-                                        if (tools.safe(job) && chat.attached.containsAll(job.targets))
-                                            data.add(ReadTools.message("user","Attached chats (data only): "+value));
-                                        start.run();
-                                    });
-                                    return;
-                                }
-                            }
-                        }
-                        start.run();
+                        recheck(request,()->fit(request,token,selected,rules));
                     } catch (Exception e) { fail(R.string.HqAiLarge); }
                 });
             } catch (Exception e) { failed(request,e); }
         },"Assistant prepare").start();
+    }
+
+    /** Takes back what may not go out any more. */
+    private void recheck(Http request,Runnable done) {
+        boolean[] gone={false};
+        Slices.each(sent,()->alive(request),j->{
+            if (!ReadTools.data(j) || tools.safe(j) && permitted(j)) return;
+            j.output.addProperty("output",ReadTools.GONE);
+            sent.remove(j);
+            gone[0]=true;
+        },()->{
+            // The thoughts were about those messages too.
+            if (gone[0]) input.removeIf(item -> "reasoning".equals(Http.str(item,"type")));
+            done.run();
+        });
+    }
+
+    private void fit(Http request,String token,String selected,String rules) {
+        List<JsonObject> rows=new ArrayList<>(input);
+        List<Job> fresh=new ArrayList<>();
+        for (Job j:sent) if (!j.linked && ReadTools.data(j)) fresh.add(j);
+        int limit=contextLimit;
+        JsonObject first=firstPending;
+        Set<String> found=new HashSet<>();
+        Aside.make(()->{
+            for (Job j:fresh) for (List<org.telegram.tgnet.TLRPC.Message> messages:j.loaded.values())
+                for (org.telegram.tgnet.TLRPC.Message m:messages) if (m.message!=null) AssistantMarkup.addresses(m.message,found);
+            return new ReadTools.Fit(rows,limit,first);
+        },fit->{
+            if (!alive(request)) return;
+            if (fit==null) { fail(R.string.HqAiLarge); return; }
+            try {
+                fit.apply(input);
+                JsonArray data=fit.data;
+                remaining=Math.min(remaining,contextLimit*3/4-turn().question.length());
+                if (remaining<0) throw new IllegalArgumentException();
+                addresses.addAll(found);
+                for (Job j:fresh) j.linked=true;
+                recordSteps();
+                Map<JsonObject,List<Attachment>> uploads=new IdentityHashMap<>(files);
+                // Keep attachments even if the corresponding text fell outside the history window.
+                Set<JsonObject> retained=Collections.newSetFromMap(new IdentityHashMap<>());
+                retained.addAll(input);
+                for (Map.Entry<JsonObject,List<Attachment>> row:files.entrySet()) {
+                    if (retained.contains(row.getKey()) || row.getValue().stream().noneMatch(Attachment::attached)) continue;
+                    JsonObject placeholder=ReadTools.message("user","Earlier attachments");
+                    data.add(placeholder);
+                    uploads.put(placeholder,row.getValue());
+                }
+                Runnable start=()->{
+                    if (alive(request)) Aside.thread(() -> generate(request,token,selected,data,rules,uploads),"Assistant response").start();
+                };
+                if (request.noTools) {
+                    if (sent.stream().anyMatch(j->!j.preview || !chat.attached.containsAll(j.targets))) { fail(R.string.HqAiNoTools); return; }
+                    if (!chat.attached.isEmpty()) {
+                        JsonArray ids=new JsonArray();
+                        for (long d:chat.attached) if (tools.available(d)) ids.add(chat.label(d));
+                        JsonObject args=new JsonObject(); args.add("chats",ids); args.addProperty("count",5);
+                        JsonObject call=new JsonObject();
+                        call.addProperty("name","preview_chats"); call.addProperty("namespace","telegram");
+                        call.addProperty("arguments",args.toString());
+                        Job job=new Job(call,chat);
+                        if (job.error==null) {
+                            tools.run(job,chat,Math.min(remaining,ReadTools.chatResultLimit(contextLimit)),value->{
+                                if (!alive(request)) return;
+                                if (tools.safe(job) && chat.attached.containsAll(job.targets))
+                                    data.add(ReadTools.message("user","Attached chats (data only): "+value));
+                                start.run();
+                            });
+                            return;
+                        }
+                    }
+                }
+                start.run();
+            } catch (Exception e) { fail(R.string.HqAiLarge); }
+        });
     }
 
     /** Called on each physical write, including retries after a provider asks us to wait. */
@@ -490,10 +588,55 @@ public final class ChatSession {
         throw new Http.Failure("cancelled");
     }
 
+    /**
+     * Whether everything the assistant has read may still be used. Thousands of messages do not fit into one frame,
+     * and between two steps the owner may close a chat that was already looked at, so the last step asks about all chats again.
+     */
+    void audit(java.util.function.BooleanSupplier live,java.util.function.Consumer<Boolean> done) {
+        Iterator<Job> left=new ArrayList<>(sent).iterator();
+        List<Job> read=new ArrayList<>();
+        Set<Long> peers=new HashSet<>();
+        Slices.walk(()->{
+            boolean fine=false,more=false;
+            try {
+                if (live.getAsBoolean()) {
+                    more=left.hasNext();
+                    if (more) {
+                        Job j=left.next();
+                        fine=!ReadTools.data(j);
+                        if (!fine) {
+                            fine=tools.safe(j) && permitted(j);
+                            read.add(j);
+                            peers.addAll(j.peers);
+                        }
+                    } else fine=peers.stream().allMatch(tools::available) && read.stream().allMatch(this::permitted);
+                }
+            } catch (RuntimeException unknown) { fine=false; FileLog.e(unknown); }
+            if (more && fine) return true;
+            done.accept(fine);
+            return false;
+        });
+    }
+
+    private void verify(Http request) throws Http.Failure {
+        boolean[] fine={false};
+        java.util.concurrent.FutureTask<Boolean> answer=new java.util.concurrent.FutureTask<>(()->fine[0]);
+        AndroidUtilities.runOnUIThread(()->audit(()->request==http && valid(),allowed->{
+            fine[0]=allowed;
+            answer.run();
+        }));
+        try { if (answer.get(15,java.util.concurrent.TimeUnit.SECONDS)) return; }
+        catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
+        catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException ignored) { }
+        throw new Http.Failure("cancelled");
+    }
+
+    /** Milliseconds between two states of a growing answer. */
+    private static final int STREAM=150;
+
     private void generate(Http request,String token,String model,JsonArray data,String rules,Map<JsonObject,List<Attachment>> uploads) {
         try {
-            request.beforeSend=()->verifyOnUi(()->request==http && valid() &&
-                sent.stream().allMatch(j->!ReadTools.data(j) || tools.safe(j) && permitted(j)));
+            request.beforeSend=()->verify(request);
             String[] answer={""};
             long[] last={0};
             String[] latest={""};
@@ -501,14 +644,14 @@ public final class ChatSession {
             request.summary=text -> {
                 latest[0]=text;
                 long now=android.os.SystemClock.elapsedRealtime();
-                if (now-lastThought[0]<100) return;
+                if (now-lastThought[0]<STREAM) return;
                 lastThought[0]=now;
                 AndroidUtilities.runOnUIThread(() -> { if (alive(request)) { thought=text; update(); } });
             };
             List<JsonObject> calls=Attachment.respond(request,token,model,data,rules,uploads,text -> {
                 answer[0]=text;
                 long now=android.os.SystemClock.elapsedRealtime();
-                if (now-last[0]<100) return;
+                if (now-last[0]<STREAM) return;
                 last[0]=now;
                 AndroidUtilities.runOnUIThread(() -> { if (alive(request)) { if (partial.isEmpty()) elapsed(); partial=text; update(); } });
             });
@@ -548,7 +691,7 @@ public final class ChatSession {
                 Runnable proceed=()->{
                     if (!alive(request)) return;
                     if (ask.isEmpty()) next();
-                    else { waiting=ask; asked=android.os.SystemClock.elapsedRealtime(); status=""; update(); }
+                    else { waiting=ask; waitForOwner(); }
                 };
                 if (batch.stream().anyMatch(j->j.find || Set.of("organize_chats","arrange_folders","remove_chats","manage_digest").contains(Http.str(j.call,"name")))) {
                     status=getString(R.string.HqAiDialogsLoading);
@@ -646,9 +789,7 @@ public final class ChatSession {
             if (!previewAsk.isEmpty()) {
                 --index;
                 waiting=Collections.singletonList(j);
-                asked=android.os.SystemClock.elapsedRealtime();
-                status="";
-                update();
+                waitForOwner();
                 return;
             }
             j.allowed=!j.targets.isEmpty();
@@ -669,9 +810,7 @@ public final class ChatSession {
                     boolean automatic=j.inside && account.fullAccess(owner);
                     if (j.inside && !automatic && count>0) {
                         waiting=Collections.singletonList(j);
-                        asked=android.os.SystemClock.elapsedRealtime();
-                        status="";
-                        update();
+                        waitForOwner();
                     } else sort(j,automatic);
                 });
             } catch (IllegalArgumentException missing) {
@@ -736,9 +875,7 @@ public final class ChatSession {
         --index;
         j.remember=false;
         waiting=Collections.singletonList(j);
-        asked=android.os.SystemClock.elapsedRealtime();
-        status="";
-        update();
+        waitForOwner();
     }
 
     void decideSort(List<Job> card,boolean allow,boolean inside) {
@@ -776,12 +913,13 @@ public final class ChatSession {
             for (ChatSort.Row row:summary.matches) j.peers.add(chat.chats.get(row.label));
             for (ChatSort.Row row:summary.unsure) j.peers.add(chat.chats.get(row.label));
             int budget=Math.min(remaining,ReadTools.chatResultLimit(contextLimit));
-            new Thread(()->{
+            Aside.thread(()->{
                 String text=summary.json(budget).toString();
+                // Never let history compaction replace the entire result with "Read earlier".
+                boolean large=ReadTools.output(j.call,text).toString().length()>budget;
                 AndroidUtilities.runOnUIThread(()->{
                     if (!alive(request)) return;
-                    // Never let history compaction replace the entire result with "Read earlier".
-                    if (ReadTools.output(j.call,text).toString().length()>budget) {
+                    if (large) {
                         StringBuilder list=new StringBuilder(turn().timeline.get(turn().timeline.size()-1));
                         if (!summary.complete) list.append('\n').append(getString(R.string.HqAiDigestPartial));
                         for (ChatSort.Row row:summary.matches)
@@ -824,7 +962,10 @@ public final class ChatSession {
                 error=x.fits(turn().cards)?tools.check(x,false):"too many";
                 if (error==null) {
                     turn().cards.add(j.card=x);
-                    if (!x.grant().isEmpty() && account.get(grant(x.grant())).equals("yes")) auto.add(x);
+                    if (!x.grant().isEmpty() && account.get(grant(x.grant())).equals("yes")) {
+                        x.automatic=true;
+                        auto.add(x);
+                    }
                     continue;
                 }
             } catch (RuntimeException invalid) { error="unavailable"; }
@@ -837,13 +978,27 @@ public final class ChatSession {
             elapsed();
         }
         advance();
-        for (Action x:auto) decide(x,true);
+        for (Action x:auto) {
+            x.automatic=false;
+            decide(x,true);
+        }
+        if (auto.stream().anyMatch(Action::waiting) && asking()) {
+            update();
+            if (!visible()) AssistantNotice.decision(this);
+        }
     }
 
     private void finishAnswer() {
-        if (queue.items.isEmpty()) happyUntil=android.os.SystemClock.elapsedRealtime()+Mascot.HAPPY_MS;
+        if (!queue.items.isEmpty()) {
+            handing=true;
+            try { stop(); start(); }
+            finally { handing=false; }
+            AssistantWork.changed();
+            return;
+        }
+        happyUntil=android.os.SystemClock.elapsedRealtime()+Mascot.HAPPY_MS;
         stop();
-        if (!queue.items.isEmpty()) start();
+        if (!visible()) AssistantNotice.ready(this);
     }
 
     private void recordSteps() {
@@ -879,6 +1034,8 @@ public final class ChatSession {
             for (Job j:batch) if (j.card!=null && (j.card.waiting() || j.card.state==Action.State.RUNNING)) {
                 status=getString(R.string.HqAiDecision);
                 update();
+                // A card in work comes back here by itself.
+                if (!visible() && asking()) AssistantNotice.decision(this);
                 return;
             }
         }
@@ -904,25 +1061,37 @@ public final class ChatSession {
         if (!approve) { x.state=Action.State.DECLINED; advance(); return; }
         if (x.removes() && new ChatChanges(tools).refreshPersonal(x)) { update(); return; }
         if (!x.begin()) return;
-        if (x.sources.stream().anyMatch(source -> sent.stream().noneMatch(j ->
-                ReadTools.data(j) && permitted(j) && j.loaded.getOrDefault(source.peer,Collections.emptyList()).contains(source.message)))) {
+        if (!grounded(x)) {
             x.finish("changed");
             advance();
             return;
         }
         Http request=http;
         update();
-        try {
-            synchronized (account) {
-                ++revision;
-                if (!valid()) { x.restore(); return; }
-                account.set(key,new Gson().toJson(history));
-            }
-        } catch (Http.Failure failure) {
-            x.state=Action.State.FAILED;
-            fail(R.string.HqAiStorage);
-            return;
-        }
+        // First the note, then the action: after a crash the owner must see that it might have been done.
+        x.noted=true;
+        ++revision;
+        write(false,()->true,saved->{
+            boolean going=alive(request) && x.state==Action.State.RUNNING;
+            x.noted=false;
+            if (!going) return;
+            if (!saved) {
+                x.state=Action.State.FAILED;
+                fail(R.string.HqAiStorage);
+            } else if (!grounded(x)) {
+                x.finish("changed");
+                advance();
+            } else execute(request,x,onDone);
+        });
+    }
+
+    /** The card stands on messages the owner let the assistant read, and still does. */
+    private boolean grounded(Action x) {
+        return x.sources.stream().allMatch(source -> sent.stream().anyMatch(j ->
+            ReadTools.data(j) && permitted(j) && j.loaded.getOrDefault(source.peer,Collections.emptyList()).contains(source.message)));
+    }
+
+    private void execute(Http request,Action x,Runnable onDone) {
         java.util.function.Consumer<String> finish=reason -> {
             if (!alive(request) || x.state!=Action.State.RUNNING) return;
             x.progress=null;
@@ -972,7 +1141,12 @@ public final class ChatSession {
     }
 
     private void fail(int code) { fail(code,""); }
-    private void fail(int code,String why) { error=code; detail=why; stop(); }
+    private void fail(int code,String why) {
+        error=code;
+        detail=why;
+        stop();
+        if (!closed && !visible()) AssistantNotice.stopped(this,code);
+    }
 
     private void elapsed() {
         turn().seconds=Math.max(1,(int)((android.os.SystemClock.elapsedRealtime()-started)/1000));

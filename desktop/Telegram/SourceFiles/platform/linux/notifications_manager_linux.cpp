@@ -969,6 +969,10 @@ Manager::Manager(not_null<Window::Notifications::System*> system)
 
 Manager::~Manager() = default;
 
+void Manager::hideNotification(NotificationId id) {
+	_private->clearNotification(id);
+}
+
 void Manager::doShowNativeNotification(
 		NotificationInfo &&info,
 		Ui::PeerUserpicView &userpicView) {

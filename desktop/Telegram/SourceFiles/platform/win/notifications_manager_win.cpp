@@ -506,7 +506,7 @@ public:
 	void afterNotificationActivated(
 		NotificationId id,
 		not_null<Window::SessionController*> window);
-	void clearNotification(NotificationId id);
+	void clearNotification(NotificationId id, bool hide = false);
 
 	void handleActivation(const ToastActivation &activation);
 
@@ -676,9 +676,13 @@ void Manager::Private::afterNotificationActivated(
 	SetForegroundWindow(window->widget()->psHwnd());
 }
 
-void Manager::Private::clearNotification(NotificationId id) {
+void Manager::Private::clearNotification(NotificationId id, bool hide) {
 	auto i = _notifications.find(id.contextId);
 	if (i != _notifications.cend()) {
+		if (hide) {
+			const auto j = i->second.find(id.msgId);
+			if (j != i->second.end()) tryHide(j->second);
+		}
 		i->second.remove(id.msgId);
 		if (i->second.empty()) {
 			_notifications.erase(i);
@@ -962,6 +966,10 @@ void Manager::handleActivation(const ToastActivation &activation) {
 }
 
 Manager::~Manager() = default;
+
+void Manager::hideNotification(NotificationId id) {
+	_private->clearNotification(id, true);
+}
 
 void Manager::doShowNativeNotification(
 		NotificationInfo &&info,

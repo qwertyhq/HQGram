@@ -7,7 +7,7 @@
 namespace HqAi {
 
 inline QJsonObject AssistantSchema() {
-	return QJsonDocument::fromJson(R"schema({
+	static const auto schema = QJsonDocument::fromJson(R"schema({
  "namespace": "telegram",
  "description": "The owner's own Telegram chats in this app. Reading follows the owner’s permissions. Actions only show a card; the app acts after the owner taps it.",
  "rules": [
@@ -1013,6 +1013,7 @@ inline QJsonObject AssistantSchema() {
   }
  ]
 })schema").object();
+	return schema;
 }
 
 inline QString AssistantRules() {

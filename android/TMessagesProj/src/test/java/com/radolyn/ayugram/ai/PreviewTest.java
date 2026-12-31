@@ -7,25 +7,36 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class PreviewTest {
-    @Test public void totalsAndPagesExcludeUnavailableChatsAndFolders() {
-        List<Integer> ids=new ArrayList<>();
-        for (int i=0;i<355;i++) ids.add(i);
-        JsonObject first=Preview.page(ids,id->{
-            if (id<5) return null;
-            JsonObject row=new JsonObject(); row.addProperty("title","chat "+id); return row;
-        },0,200,true);
+    private static JsonObject page(int chats,int skip,int limit,boolean complete) {
+        Preview.Page page=new Preview.Page(skip,limit);
+        for (int i=5;i<chats;i++) {
+            int id=i;
+            page.add(()->{ JsonObject row=new JsonObject(); row.addProperty("title","chat "+id); return row; });
+        }
+        return page.result(complete);
+    }
+
+    @Test public void aPageKeepsItsRowsAndCountsTheRest() {
+        JsonObject first=page(355,0,200,true);
         assertEquals(350,first.get("total").getAsInt());
         assertEquals(200,first.getAsJsonArray("chats").size());
         assertEquals("chat 5",first.getAsJsonArray("chats").get(0).getAsJsonObject().get("title").getAsString());
         assertTrue(first.get("more").getAsBoolean());
-        JsonObject end=Preview.page(ids,id->{
-            if (id<5) return null;
-            JsonObject row=new JsonObject(); row.addProperty("title","chat "+id); return row;
-        },200,200,false);
+        JsonObject end=page(355,200,200,false);
         assertEquals(150,end.getAsJsonArray("chats").size());
+        assertEquals("chat 205",end.getAsJsonArray("chats").get(0).getAsJsonObject().get("title").getAsString());
         assertFalse(end.get("more").getAsBoolean());
         assertFalse(end.get("complete").getAsBoolean());
-        assertEquals(0,Preview.page(ids,id->null,0,200,true).get("total").getAsInt());
+        assertEquals(0,page(0,0,200,true).get("total").getAsInt());
+        assertThrows(IllegalArgumentException.class,()->new Preview.Page(0,201));
+    }
+
+    @Test public void rowsOutsideThePageAreNotMade() {
+        Preview.Page page=new Preview.Page(1,1);
+        int[] made={0};
+        for (int i=0;i<10;i++) page.add(()->{ made[0]++; return new JsonObject(); });
+        assertEquals(1,made[0]);
+        assertEquals(10,page.result(true).get("total").getAsInt());
     }
 
     @Test public void clippingPreservesUnicodeAndRemovesInvisibleMarks() {

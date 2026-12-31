@@ -1157,26 +1157,47 @@ final class ReadTools {
     }
 
     static JsonArray fit(List<JsonObject> rows,int maximum,JsonObject firstPending) {
-        int size=2;
-        for (JsonObject row:rows) size+=row.toString().length()+1;
-        for (JsonObject row:rows) {
-            if (size<=maximum) break;
-            if (row.has("output") && Http.str(row,"output").length()>OLD.length()) {
-                size-=row.toString().length();
-                row.addProperty("output",OLD);
-                size+=row.toString().length();
+        Fit fit=new Fit(rows,maximum,firstPending);
+        fit.apply(rows);
+        return fit.data;
+    }
+
+    /** What of a conversation fits into one request. Made aside: the rows change only in apply. */
+    static final class Fit {
+        final JsonArray data=new JsonArray();
+        private final Set<JsonObject> old=Collections.newSetFromMap(new IdentityHashMap<>());
+        private int dropped;
+
+        Fit(List<JsonObject> rows,int maximum,JsonObject firstPending) {
+            List<JsonObject> kept=new ArrayList<>(rows);
+            int[] sizes=new int[rows.size()];
+            int size=2;
+            for (int i=0;i<sizes.length;i++) size+=sizes[i]=rows.get(i).toString().length()+1;
+            for (int i=0;i<sizes.length && size>maximum;i++) {
+                JsonObject row=rows.get(i);
+                if (!row.has("output") || Http.str(row,"output").length()<=OLD.length()) continue;
+                JsonObject brief=new JsonObject();
+                row.entrySet().forEach(field->brief.add(field.getKey(),field.getValue()));
+                brief.addProperty("output",OLD);
+                old.add(row);
+                kept.set(i,brief);
+                size-=sizes[i];
+                size+=sizes[i]=brief.toString().length()+1;
             }
+            while (size>maximum && dropped<sizes.length-1) {
+                int next=dropped+1;
+                while (next<sizes.length && !"user".equals(Http.str(rows.get(next),"role"))) next++;
+                if (next==sizes.length || rows.get(dropped)==firstPending) throw new IllegalArgumentException();
+                while (dropped<next) size-=sizes[dropped++];
+            }
+            if (size>maximum) throw new IllegalArgumentException();
+            kept.subList(dropped,kept.size()).forEach(data::add);
         }
-        while (size>maximum && rows.size()>1) {
-            int next=1;
-            while (next<rows.size() && !"user".equals(Http.str(rows.get(next),"role"))) next++;
-            if (next==rows.size() || rows.get(0)==firstPending) throw new IllegalArgumentException();
-            for (JsonObject row:rows.subList(0,next)) size-=row.toString().length()+1;
-            rows.subList(0,next).clear();
+
+        /** The same rows in the same order as in the constructor. */
+        void apply(List<JsonObject> rows) {
+            old.forEach(row->row.addProperty("output",OLD));
+            rows.subList(0,dropped).clear();
         }
-        if (size>maximum) throw new IllegalArgumentException();
-        JsonArray result=new JsonArray();
-        rows.forEach(result::add);
-        return result;
     }
 }

@@ -10,6 +10,7 @@ int main() {
 	assert(HqAi::DialogRepeatDelay(0, "stream_interrupted", 0, 0) == 1000);
 	assert(HqAi::DialogRepeatDelay(503, "request_rejected", 0, 1) == 4000);
 	assert(HqAi::DialogRepeatDelay(429, "rate_limit_exceeded", 7, 0) == 7000);
+	assert(HqAi::DialogRepeatDelay(0, "sort_changed", 0, 0) == 1000);
 	assert(!HqAi::DialogRepeatDelay(503, "request_rejected", 0, 2));
 	assert(!HqAi::DialogRepeatDelay(429, "rate_limit_exceeded", 60, 0));
 	assert(!HqAi::DialogRepeatDelay(429, "subscription_sharing_usage_limit_exceeded", 0, 0));

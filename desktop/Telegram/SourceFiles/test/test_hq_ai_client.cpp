@@ -33,10 +33,10 @@ int TokenCalls = 0;
 QString TokenError;
 std::function<void()> BeforeToken;
 
-bool Wait(const std::function<bool()> &condition) {
+bool Wait(const std::function<bool()> &condition, int limit = 5000) {
 	auto timer = QElapsedTimer();
 	timer.start();
-	while (!condition() && timer.elapsed() < 5000) {
+	while (!condition() && timer.elapsed() < limit) {
 		QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
 	}
 	return condition();
@@ -1157,6 +1157,20 @@ int main(int argc, char **argv) {
 		assert(Wait([&] { return result.completed || result.errors; }));
 		assert(result.completed == 1 && result.errors == 0 && server.requests.size() == 2);
 		assert(SelectedModel.isEmpty() && SelectedEffort == u"high"_q);
+	}
+	for (const auto secure : { true, false }) {
+		// The TLS handshake never ends: give up soon. A sent request may wait for the model.
+		auto server = Server();
+		server.handle = [](QTcpSocket*, QByteArray) {};
+		if (secure) ApiBase.replace(u"http:"_q, u"https:"_q);
+		auto context = QObject();
+		auto finished = false;
+		HqAi::Models(&context, [&](std::vector<HqAi::Model> models, HqAi::Failure failure) {
+			assert(models.empty() && !failure.status && failure.code == u"network_error"_q);
+			finished = true;
+		});
+		assert(Wait([&] { return finished; }, 2500) == secure);
+		assert(server.requests.size() == (secure ? 0 : 1));
 	}
 	std::cout << "HQ AI client tests passed\n";
 }

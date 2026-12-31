@@ -391,6 +391,7 @@ public final class AssistantChat extends BaseFragment {
 
         AndroidUtilities.requestAdjustResize(getParentActivity(),classGuid);
         s.listener=observer;
+        AssistantNotice.clear(s.chat);
         readMascot();
         LiteMode.addOnPowerSaverAppliedListener(powerChanged);
         restoreDraft();
@@ -2019,6 +2020,7 @@ public final class AssistantChat extends BaseFragment {
             .setPositiveButton(getString(title),(d,k)->{
                 if (!s.valid()) return;
                 if (c==null) s.history.forEach(DigestManager::discard); else DigestManager.discard(c);
+                if (c==null) s.history.forEach(AssistantNotice::clear); else AssistantNotice.clear(c);
                 if (c==null) s.history.clear(); else s.history.remove(c);
                 if (!s.history.contains(s.chat)) select(s.history.isEmpty()?new Conversation():s.history.get(0));
                 else { s.save(); render(); }

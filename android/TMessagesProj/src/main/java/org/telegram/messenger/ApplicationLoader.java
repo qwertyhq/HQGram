@@ -329,6 +329,7 @@ public class ApplicationLoader extends Application {
             return;
         }
 
+        com.radolyn.ayugram.report.ProblemReports.install(this);
         migrateNotificationIds();
         com.radolyn.ayugram.AyuPush.initialize(this); // AyuGram
 

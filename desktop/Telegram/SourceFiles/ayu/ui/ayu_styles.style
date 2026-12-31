@@ -223,6 +223,13 @@ hqAiCardField: InputField(historyComposeField) {
 hqAiDaySize: 36px;
 hqAiDaysPadding: margins(22px, 6px, 22px, 6px);
 
+// What the problem report holds.
+hqReportHeight: 176px;
+hqReportRadius: 10px;
+hqReportTextPadding: margins(12px, 10px, 12px, 10px);
+hqReportTitlePadding: margins(2px, 0px, 0px, 0px);
+hqReportAboutPadding: margins(24px, 10px, 24px, 8px);
+
 // The prepared replies.
 hqAiReplyCard: RippleAnimation(defaultRippleAnimation) {
 	color: windowBgRipple;

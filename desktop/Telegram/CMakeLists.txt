@@ -230,6 +230,7 @@ set(ayugram_files
         ayu/ai/hq_ai_local.h
         ayu/ai/hq_ai_text.h
         ayu/ai/hq_ai_client.cpp
+        ayu/ai/hq_ai_background.h
         ayu/ai/hq_ai_client.h
         ayu/ai/hq_ai_completions.cpp
         ayu/ai/hq_ai_completions.h
@@ -304,6 +305,13 @@ set(ayugram_files
         ayu/ai/hq_ai_mascot.h
         ayu/ai/hq_ai_settings.cpp
         ayu/ai/hq_ai_settings.h
+        ayu/report/hq_report.cpp
+        ayu/report/hq_report.h
+        ayu/report/hq_report_box.cpp
+        ayu/report/hq_report_data.cpp
+        ayu/report/hq_report_data.h
+        ayu/report/hq_report_native.cpp
+        ayu/report/hq_report_native.h
         ayu/hq_graffiti.cpp
         ayu/hq_graffiti.h
         ayu/hq_graffiti_image.h
@@ -2551,6 +2559,7 @@ PRIVATE
     platform/mac/native_event_mac.h
     platform/mac/native_event_mac.mm
     ayu/ai/hq_ai_digest_notify_mac.mm
+    ayu/report/hq_report_display_mac.mm
     platform/mac/notifications_manager_mac.mm
     platform/mac/notifications_manager_mac.h
     platform/mac/notifications_manager_mac_tokens.mm

@@ -1,14 +1,17 @@
 package com.radolyn.ayugram.messages;
 
-import org.junit.Test;
+import org.junit.*;
+import org.junit.rules.TemporaryFolder;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import static org.junit.Assert.*;
 
 public class AyuArchivePathTest {
+    @Rule public TemporaryFolder temp = new TemporaryFolder();
+
     @Test public void acceptsAndroidPrefixAliasButRejectsAccountAndCacheLinks() throws Exception {
-        Path root = Files.createTempDirectory("archive-test");
+        Path root = temp.newFolder().toPath();
         Path real = Files.createDirectories(root.resolve("data/files"));
         File alias = Files.createSymbolicLink(root.resolve("alias"), real).toFile();
         Path account = Files.createDirectories(alias.toPath().resolve("ayu-attachments/10"));

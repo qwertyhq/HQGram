@@ -67,7 +67,7 @@ class TelegramBuildAppPlugin : Plugin<Project> {
             ) {
                 stringsXml.from(
                     telegramModule.fileTree("src/main/res/values") {
-                        include("strings.xml", "ayu_ai.xml", "ayu_*.xml")
+                        include("strings.xml", "ayu_ai.xml", "ayu_report.xml", "ayu_*.xml")
                         // Read straight from resources by AyuLoginBranding.
                         exclude("ayu_brand.xml")
                     },
@@ -78,7 +78,7 @@ class TelegramBuildAppPlugin : Plugin<Project> {
 
                 localizationFiles.from(
                     telegramModule.fileTree("src/main/res") {
-                        include("values-*/strings.xml", "values-*/ayu_ai.xml", "values-*/ayu_*.xml")
+                        include("values-*/strings.xml", "values-*/ayu_ai.xml", "values-*/ayu_report.xml", "values-*/ayu_*.xml")
                     },
                     project.fileTree("src/main/res") {
                         include("values-*/strings.xml")

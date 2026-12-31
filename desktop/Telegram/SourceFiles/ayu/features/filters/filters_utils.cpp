@@ -291,7 +291,8 @@ void FilterUtils::importFromLink(const QString &link) {
 		return;
 	}
 
-	const auto request = QNetworkRequest(QUrl(link));
+	auto request = QNetworkRequest(QUrl(link));
+	request.setTransferTimeout(30000);
 	const auto reply = _manager->get(request);
 	const auto failed = std::make_shared<bool>(false);
 
@@ -353,7 +354,8 @@ void FilterUtils::publishFilters() {
 	append(u"syntax"_q, "json");
 	append(u"title"_q, "HQGram Filters");
 
-	const auto request = QNetworkRequest(QUrl(u"https://dpaste.com/api/v2/"_q));
+	auto request = QNetworkRequest(QUrl(u"https://dpaste.com/api/v2/"_q));
+	request.setTransferTimeout(30000);
 
 	const auto reply = _manager->post(request, multiPart);
 	multiPart->setParent(reply);

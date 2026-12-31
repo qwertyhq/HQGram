@@ -6,6 +6,12 @@ import java.util.*;
 /** Persistent transcript. Tool outputs and pending permissions live only in ChatSession. */
 final class Conversation {
     String digest;
+    private String id;
+    /** For notifications. It is saved together with the conversation. */
+    String id() {
+        if (id==null) id=UUID.randomUUID().toString();
+        return id;
+    }
     static final class Turn {
         boolean issue;
         transient Map<Long,Integer> contextChats;
@@ -21,6 +27,23 @@ final class Conversation {
         List<Step> steps=new ArrayList<>();
         Turn() {}
         Turn(String text) { question=text; thoughts=new HashSet<>(); }
+
+        private Turn copy() {
+            Turn t=new Turn();
+            t.issue=issue;
+            t.date=date;
+            t.seconds=seconds;
+            t.timeline=new ArrayList<>(timeline);
+            t.thoughts=thoughts==null?null:new HashSet<>(thoughts);
+            t.question=question;
+            t.answer=answer;
+            t.unfinished=unfinished;
+            t.files=new ArrayList<>(files);
+            t.cards=new ArrayList<>();
+            for (Action x:cards) t.cards.add(x.state==Action.State.WAITING || x.state==Action.State.RUNNING?x.copy():x);
+            t.steps=new ArrayList<>(steps);
+            return t;
+        }
 
         void think(String text) {
             if (thoughts!=null) thoughts.add(timeline.size());
@@ -49,14 +72,59 @@ final class Conversation {
         }
     }
     final List<Turn> turns=new ArrayList<>();
-    final Map<String,Long> chats=new LinkedHashMap<>();
+    final Map<String,Long> chats;
     final Set<Integer> scheduled=new HashSet<>();
-    final Map<Integer,String> messages=new LinkedHashMap<>();
+    final Map<Integer,String> messages;
     final Set<Long> attached=new LinkedHashSet<>(), granted=new HashSet<>();
     final Map<Long,Integer> topics=new HashMap<>();
     boolean global,news;
     /** Private channels of the News tab in this conversation. Null means the owner was not asked yet. */
     Boolean newsClosed;
+
+    /** The rows a growing list has now. */
+    private static final class Head<K,V> extends AbstractMap<K,V> {
+        private final Map<K,V> all;
+        private final int size;
+        Head(Map<K,V> all) { this.all=all; size=all.size(); }
+        @Override public Set<Entry<K,V>> entrySet() {
+            return new AbstractSet<>() {
+                @Override public int size() { return size; }
+                @Override public Iterator<Entry<K,V>> iterator() {
+                    Iterator<Entry<K,V>> rows=all.entrySet().iterator();
+                    return new Iterator<>() {
+                        int left=size;
+                        @Override public boolean hasNext() { return left>0; }
+                        @Override public Entry<K,V> next() { Entry<K,V> row=rows.next(); left--; return row; }
+                    };
+                }
+            };
+        }
+    }
+
+    Conversation() { this(new LinkedHashMap<>(),new LinkedHashMap<>()); }
+    private Conversation(Map<String,Long> chats,Map<Integer,String> messages) {
+        this.chats=chats;
+        this.messages=messages;
+    }
+
+    /**
+     * To be written aside while the conversation goes on. The lists of chats and messages have thousands of rows
+     * and only grow: without all they are shared, and a row added in the meantime fails the writing or is left out.
+     */
+    Conversation copy(boolean all) {
+        Conversation c=new Conversation(all?new LinkedHashMap<>(chats):new Head<>(chats),all?new LinkedHashMap<>(messages):new Head<>(messages));
+        c.digest=digest;
+        c.id=id;
+        for (Turn t:turns) c.turns.add(t.copy());
+        c.scheduled.addAll(scheduled);
+        c.attached.addAll(attached);
+        c.granted.addAll(granted);
+        c.topics.putAll(topics);
+        c.global=global;
+        c.news=news;
+        c.newsClosed=newsClosed;
+        return c;
+    }
 
     private transient Map<Long,String> chatLabels;
     private transient int indexedChats;

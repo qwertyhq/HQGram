@@ -239,6 +239,9 @@ void Run(Mode mode) {
 } // namespace
 
 namespace HqAi {
+#ifdef Q_OS_MACOS
+std::shared_ptr<void> AssistantActivity() { return {}; }
+#endif // Q_OS_MACOS
 QString ModelSlug() { return Slug; }
 void SelectModel(QObject *, QString slug) { Slug = std::move(slug); Updates.fire({}); }
 QObject *Models(QObject *context, std::function<void(std::vector<Model>, Failure)> done) {

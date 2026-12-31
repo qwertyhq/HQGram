@@ -6,6 +6,7 @@
 #include "ayu/ai/hq_ai_commands.h"
 #include "ayu/ai/hq_ai_dialog.h"
 #include "ayu/ai/hq_ai_digest.h"
+#include "ayu/ai/hq_ai_digest_notify.h"
 #include "ayu/ai/hq_ai_file_strip.h"
 #include "ayu/ai/hq_ai_files.h"
 #include "core/file_utilities.h"
@@ -270,6 +271,17 @@ Chat::Chat(QWidget *parent, not_null<Window::SessionController*> controller)
 , _waiting(_rows->add(object_ptr<Ui::VerticalLayout>(_rows), style::al_justify)) {
 	OpenChats.emplace(this, &controller->session());
 	lifetime().add([=] { OpenChats.erase(this); });
+	events() | rpl::on_next([=](not_null<QEvent*> event) {
+		if (event->type() == QEvent::Show || event->type() == QEvent::WindowActivate
+			|| event->type() == QEvent::WindowStateChange) {
+			InvokeQueued(this, [=] {
+				if (ChatInFocus(&session())) {
+					ClearDialogNotification(&session(), _dialog->conversationId());
+					refresh();
+				}
+			});
+		}
+	}, lifetime());
 	_repaint.init([=] {
 		const auto left = _back.width() + _avatar->width();
 		update(left, 0, st::msgPadding.left() + _typing.width(), st::topBarHeight);
@@ -377,7 +389,9 @@ Chat::Chat(QWidget *parent, not_null<Window::SessionController*> controller)
 		if (!std::exchange(_queued, true)) {
 			InvokeQueued(this, [=] {
 				_queued = false;
-				refresh();
+				if (isVisible() && !window()->isMinimized()) {
+					refresh();
+				}
 			});
 		}
 	}, lifetime());
@@ -1114,6 +1128,9 @@ void Chat::refresh(bool force) {
 	if (changed || force) {
 		_jump.stop();
 		_current = _dialog->conversationId();
+		if (ChatInFocus(&session())) {
+			ClearDialogNotification(&session(), _current);
+		}
 		_items.clear();
 		_cards.clear();
 		_messages->clear();
@@ -1429,6 +1446,7 @@ bool ChatInFocus(not_null<Main::Session*> session) {
 		const auto &[widget, owner] = entry;
 		return (owner == session)
 			&& widget->isVisible()
+			&& !widget->window()->isMinimized()
 			&& widget->window()->isActiveWindow();
 	});
 }

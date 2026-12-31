@@ -16,23 +16,31 @@ final class Preview {
         return available && broadcast && joined && username;
     }
 
-    /** The mapper must reject unavailable rows before returning names, folders or counts. */
-    static <T> JsonObject page(Collection<T> candidates,Function<T,JsonObject> mapper,int skip,int limit,boolean complete) {
-        if (skip<0 || limit<1 || limit>200) throw new IllegalArgumentException();
-        JsonArray rows=new JsonArray();
-        int total=0;
-        for (T candidate:candidates) {
-            JsonObject row=mapper.apply(candidate);
-            if (row==null) continue;
-            if (total>=skip && rows.size()<limit) rows.add(row);
-            total++;
+    /** One page of the chats that fit. An unavailable chat must not get here: even its place in the count tells something. */
+    static final class Page {
+        private final JsonArray rows=new JsonArray();
+        private final int skip,limit;
+        private int total;
+
+        Page(int skip,int limit) {
+            if (skip<0 || limit<1 || limit>200) throw new IllegalArgumentException();
+            this.skip=skip;
+            this.limit=limit;
         }
-        JsonObject result=new JsonObject();
-        result.add("chats",rows);
-        result.addProperty("total",total);
-        result.addProperty("more",skip<total && rows.size()<total-skip);
-        result.addProperty("complete",complete);
-        return result;
+
+        /** The row is asked for only when it is on this page. */
+        void add(Supplier<JsonObject> row) {
+            if (total++>=skip && rows.size()<limit) rows.add(row.get());
+        }
+
+        JsonObject result(boolean complete) {
+            JsonObject result=new JsonObject();
+            result.add("chats",rows);
+            result.addProperty("total",total);
+            result.addProperty("more",skip<total && rows.size()<total-skip);
+            result.addProperty("complete",complete);
+            return result;
+        }
     }
 
     /** UI-thread queue. A duplicate or late callback cannot start more work or finish twice. */

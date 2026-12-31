@@ -97,12 +97,11 @@ void Launch(Main::Session *session, QJsonObject config, bool once, bool manual) 
 		if (!SameRun(state.running.value(key), config)) {
 			return;
 		}
+		const auto stopped = DigestStopping(session, config);
 		state.running.remove(key);
 		state.progress.remove(key);
 		const auto missed = config.value("_missed").toBool();
-		if (missed) {
-			AssistantDialog(session)->finishMissed();
-		}
+		const auto show = missed && AssistantDialog(session)->finishMissed(key);
 		if (!active) {
 			Updates.fire({});
 			return;
@@ -149,10 +148,10 @@ void Launch(Main::Session *session, QJsonObject config, bool once, bool manual) 
 			state.progress[key] = title;
 		}
 		Updates.fire({});
-		if (missed && !failed) {
+		if (show && !failed) {
 			AssistantDialog(session)->selectConversation(conversation);
 		}
-		if (!missed || failed || !ChatInFocus(session)) {
+		if (!stopped && (!show || failed || !ChatInFocus(session))) {
 			NotifyDigest(session, title, failed ? QString() : conversation);
 		}
 	};
@@ -255,7 +254,7 @@ void DigestProgressUpdate(Main::Session *session, const QJsonObject &config, QSt
 	if (DigestActive(session, config)) {
 		Schedules.at(session).progress[config["id"].toString()] = text;
 		if (config.value("_missed").toBool()) {
-			AssistantDialog(session)->updateMissed(std::move(text));
+			AssistantDialog(session)->updateMissed(config["id"].toString(), std::move(text));
 		}
 		Updates.fire({});
 	}

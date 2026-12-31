@@ -27,6 +27,7 @@ void SetShown(Place place, bool shown);
 bool SaveDigestData(quint64 selfId, QJsonArray digests);
 [[nodiscard]] QJsonObject ChatData(quint64 selfId);
 bool SaveChatData(quint64 selfId, QJsonObject data);
+void SaveChatDataLater(quint64 selfId, QJsonObject data, std::function<void()> failed);
 [[nodiscard]] bool ChatIntroduced(quint64 selfId);
 void AcceptChat(quint64 selfId);
 [[nodiscard]] std::vector<quint64> Permissions(quint64 selfId);

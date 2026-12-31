@@ -540,6 +540,8 @@
 
         <service android:name="com.radolyn.ayugram.ai.SignInService"
             android:exported="false" android:foregroundServiceType="dataSync" />
+        <service android:name="com.radolyn.ayugram.ai.AssistantWork"
+            android:exported="false" android:foregroundServiceType="dataSync" />
         <service android:name="com.radolyn.ayugram.export.ExportService"
             android:exported="false" android:foregroundServiceType="dataSync" />
 

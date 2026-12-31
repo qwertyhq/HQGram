@@ -39,6 +39,7 @@ public final class AyuSettingsActivity extends AyuSettingsPage implements Notifi
         items.add(UItem.asCheck(5, getString(R.string.HqAutoUpdate)).setChecked(HqUpdates.enabled()));
         items.add(UItem.asButton(6, R.drawable.msg_download, HqUpdates.state == UpdateState.NONE
                 ? getString(R.string.HqCheckUpdate) : HqUpdates.label(), HqUpdates.state == UpdateState.NONE ? HqUpdates.label() : null));
+        items.add(UItem.asButton(12, R.drawable.msg_report, getString(R.string.HqReportTitle)));
         items.add(UItem.asShadow(org.telegram.messenger.AndroidUtilities.premiumText(
                 getString(R.string.AyuCredits), () -> org.telegram.messenger.browser.Browser.openUrl(
                         getContext(), "https://github.com/exteraSquad/exteraGram"))));
@@ -89,7 +90,8 @@ public final class AyuSettingsActivity extends AyuSettingsPage implements Notifi
         AyuSettingsPage page = null;
         if (item.id == 8) { com.radolyn.ayugram.typing.Typing.list(this); return; }
         if (item.id == 7) { com.radolyn.ayugram.lock.LockedChats.show(this); return; }
-        if (item.id == 11) page = new ExtraSettings();
+        if (item.id == 12) page = new com.radolyn.ayugram.report.ReportActivity();
+        else if (item.id == 11) page = new ExtraSettings();
         else if (item.id == 10) page = new com.radolyn.ayugram.ai.AiSettings();
         else if (item.id == 9) page = new com.radolyn.ayugram.rotation.RotationSettings();
         else if (item.id == 1) page = new AyuGhostSettingsActivity();

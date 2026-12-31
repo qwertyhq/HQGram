@@ -135,7 +135,7 @@ public:
 	void startFromScratch();
 
 	[[nodiscard]] QByteArray readAssistant() const;
-	[[nodiscard]] bool writeAssistant(const QByteArray &bytes) const;
+	[[nodiscard]] Fn<bool(const QByteArray&)> assistantWriter() const;
 
 	[[nodiscard]] WalletEngineValue readWalletKeyring() const;
 	[[nodiscard]] bool writeWalletKeyring(const QByteArray &bytes) const;

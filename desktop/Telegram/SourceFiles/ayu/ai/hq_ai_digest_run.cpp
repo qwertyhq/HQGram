@@ -3,6 +3,7 @@
 #include "ayu/ai/hq_ai_account.h"
 #include "ayu/ai/hq_ai_client.h"
 #include "ayu/ai/hq_ai_digest_run_logic.h"
+#include "ayu/ai/hq_ai_background.h"
 #include "ayu/ai/hq_ai_news.h"
 #include "ayu/ai/hq_ai_provider.h"
 #include "ayu/ai/hq_ai_schema.h"
@@ -202,6 +203,7 @@ private:
 			cancel();
 			return false;
 		}
+		if (!_stopReason.isEmpty()) return false;
 		if (DigestStopping(_session, _config)) {
 			publish(Text("Stopped", "Остановлено"));
 			return false;
@@ -318,6 +320,8 @@ private:
 				|| (!message.newsOrigin.isEmpty() && _newsOrigins.contains(message.newsOrigin))) continue;
 			_newsTexts.insert(text);
 			if (!message.newsOrigin.isEmpty()) _newsOrigins.insert(message.newsOrigin);
+			message.text = ToolMessageText(std::move(message.text));
+			message.author = ToolText(std::move(message.author));
 			_newsMessages[history].push_back(std::move(message));
 		}
 		++_newsFeed;
@@ -381,9 +385,23 @@ private:
 			}
 			_omittedMessages += selection.omitted;
 			_truncated |= !_missed && selection.droppedOlder;
-			_selection = std::move(selection.messages);
-			_offset = 0;
-			encode(history, topic.title);
+			InBackground(this, [messages = std::move(selection.messages),
+					since = _since, now = _now]() mutable {
+				for (auto &message : messages) {
+					message.text = ToolMessageText(std::move(message.text));
+					message.author = ToolText(std::move(message.author));
+				}
+				std::erase_if(messages, [&](const Message &message) {
+					const auto time = QDateTime::fromString(message.time, Qt::ISODate).toSecsSinceEpoch();
+					return message.text.isEmpty() || time <= since || time > now;
+				});
+				return std::move(messages);
+			}, [=](std::vector<Message> messages) {
+				if (!validate()) return;
+				_selection = std::move(messages);
+				_offset = 0;
+				encode(history, topic.title);
+			});
 		});
 	}
 
@@ -394,13 +412,10 @@ private:
 		for (; _offset < end; ++_offset) {
 			const auto &message = _selection[_offset];
 			const auto item = _session->data().message(history->peer, MsgId(message.id));
-			const auto date = QDateTime::fromString(message.time, Qt::ISODate).toSecsSinceEpoch();
-			if ((item && !Allowed(item)) || date <= _since || date > _now) continue;
-			const auto text = ToolMessageText(message.text);
-			if (text.isEmpty() || !_seen.emplace(history, message.id).second) continue;
+			if ((item && !Allowed(item)) || !_seen.emplace(history, message.id).second) continue;
 			_labels.messages.emplace_back(history, message.id);
-			messages.append(QJsonObject{ {"number", int(_labels.messages.size())}, {"text", text},
-				{"name", ToolText(message.author)}, {"mine", message.mine}, {"time", message.time} });
+			messages.append(QJsonObject{ {"number", int(_labels.messages.size())}, {"text", message.text},
+				{"name", message.author}, {"mine", message.mine}, {"time", message.time} });
 		}
 		if (!messages.empty()) {
 			_hasMessages = true;
@@ -408,10 +423,28 @@ private:
 			auto row = QJsonObject{{"chat", label}, {"topic", DigestTopicTitle(ToolText(topic))},
 				{"title", ToolText(ChatTitle(history, Ayu::UseRussian()))}, {"messages", messages}};
 			if (channel(history)) row["channel"] = true;
-			auto packed = PackDigestChats({row}, _budget);
-			_omittedMessages += packed.omittedMessages;
-			for (auto &part : packed.batches) append(part[0].toObject());
+			InBackground(this, [row = std::move(row), budget = _budget] {
+				auto packed = PackDigestChats({ row }, budget);
+				auto sizes = std::vector<qsizetype>();
+				for (const auto &part : packed.batches) {
+					sizes.push_back(DigestJsonSize(part) + kDigestPartNumber);
+				}
+				return std::pair(std::move(packed), std::move(sizes));
+			}, [=](auto result) {
+				if (!validate()) return;
+				auto &[packed, sizes] = result;
+				_omittedMessages += packed.omittedMessages;
+				for (auto i = 0; i < packed.batches.size(); ++i) {
+					append(packed.batches[i][0].toObject(), sizes[i]);
+				}
+				nextPart(history, topic);
+			});
+		} else {
+			nextPart(history, topic);
 		}
+	}
+
+	void nextPart(History *history, QString topic) {
 		InvokeQueued(this, [=] {
 			if (_offset < int(_selection.size())) encode(history, topic);
 			else if (_source == u"news"_q) readNewsChat();
@@ -419,8 +452,7 @@ private:
 		});
 	}
 
-	void append(QJsonObject row) {
-		const auto size = DigestJsonSize({row}) + kDigestPartNumber;
+	void append(QJsonObject row, qsizetype size) {
 		if (!_pending.empty() && _size + size <= _budget) {
 			auto &data = _pending.back().data;
 			auto last = data.last().toObject();
@@ -475,22 +507,42 @@ private:
 		DigestProgressUpdate(_session, _config, Text("Analyzing %1 of %2", "Разбираю %1 из %2")
 			.arg(_completed + _active.size()).arg(_total));
 		if (!guard || !validate()) return;
-		const auto content = QJsonDocument(QJsonObject{{"task", _task}, {"data", batch->data}})
-			.toJson(QJsonDocument::Compact);
-		batch->request = GenerateDigest(this, { QJsonObject{{"role", "user"},
-			{"content", QString::fromUtf8(content)}} }, _instructions,
-			[=](QString text) { batch->reply = std::move(text); },
-			[=](Failure failure) { resolve(batch, failure); },
-			[=] { resolve(batch, {}); },
-			[=] {
-				if (!guard) return false;
-				batch->rejected = !permitted(batch->data);
-				return !batch->rejected;
-			});
+		InBackground(this, [task = _task, data = batch->data] {
+			return QJsonDocument(QJsonObject{{"task", task}, {"data", data}})
+				.toJson(QJsonDocument::Compact);
+		}, [=](QByteArray content) {
+			if (!validate()) return;
+			batch->request = GenerateDigest(this, { QJsonObject{{"role", "user"},
+				{"content", QString::fromUtf8(content)}} }, _instructions,
+				[=](QString text) { batch->reply = std::move(text); },
+				[=](Failure failure) { resolve(batch, failure); },
+				[=] {
+					++_parsing;
+					InBackground(this, [reply = batch->reply, data = batch->data, retry = batch->retried] {
+						return ParseDigestRows(reply, data, !retry);
+					}, [=](QJsonArray rows) {
+						--_parsing;
+						if (_stopReason.isEmpty()) {
+							resolve(batch, {}, std::move(rows));
+						} else {
+							for (const auto &row : rows) {
+								const auto part = row.toObject()["part"].toInt() - 1;
+								accept(batch->data.at(part).toObject(), row.toObject());
+							}
+							if (!_parsing) publish(std::exchange(_stopReason, {}));
+						}
+					});
+				},
+				[=] {
+					if (!guard) return false;
+					batch->rejected = !permitted(batch->data);
+					return !batch->rejected;
+				});
+		});
 		InvokeQueued(this, [=] { pump(); });
 	}
 
-	void resolve(const std::shared_ptr<Batch> &batch, Failure failure) {
+	void resolve(const std::shared_ptr<Batch> &batch, Failure failure, QJsonArray rows = {}) {
 		if (!validate()) return;
 		std::erase(_active, batch);
 		if (failure.limit()) {
@@ -505,7 +557,6 @@ private:
 		}
 		auto rest = batch->data;
 		if (failure.code.isEmpty()) {
-			const auto rows = ParseDigestRows(batch->reply, batch->data, !batch->retried);
 			for (const auto &row : rows) {
 				const auto part = row.toObject()["part"].toInt() - 1;
 				accept(batch->data[part].toObject(), row.toObject());
@@ -555,6 +606,14 @@ private:
 	}
 
 	void publish(QString reason) {
+		if (_finished) return;
+		if (_parsing) {
+			_stopReason = std::move(reason);
+			for (const auto &batch : _active) {
+				if (batch->request) CancelRequest(batch->request);
+			}
+			return;
+		}
 		refreshMembers();
 		auto issue = DigestIssue();
 		const auto none = _summaries.empty();
@@ -644,6 +703,7 @@ private:
 		done(std::move(issue));
 	}
 
+	const std::shared_ptr<void> _activity = AssistantActivity();
 	Main::Session *_session;
 	const QJsonObject _config;
 	Fn<void(DigestIssue)> _done;
@@ -680,6 +740,8 @@ private:
 	int _offset = 0;
 	int _total = 0;
 	int _completed = 0;
+	int _parsing = 0;
+	QString _stopReason;
 	int _budget = 0;
 	int _size = 0;
 	int _omittedMessages = 0;

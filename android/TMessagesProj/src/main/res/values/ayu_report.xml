@@ -1,0 +1,17 @@
+<resources>
+    <string name="HqReportTitle">Report a problem</string>
+    <string name="HqReportCrash">HQGram crashed last time</string>
+    <string name="HqReportDetails">Details</string>
+    <string name="HqReportQuestion">What happened?</string>
+    <string name="HqReportHint">Optional. Your description will be the file caption.</string>
+    <string name="HqReportPreview">What will be sent</string>
+    <string name="HqReportPrivacy">The report contains no chats, names, phone numbers or keys. The HQGram group is public. Everyone in the group can see the report and your caption.</string>
+    <string name="HqReportSend">Send to the HQGram group</string>
+    <string name="HqReportCopy">Copy</string>
+    <string name="HqReportCopied">Report copied</string>
+    <string name="HqReportShare">Share</string>
+    <string name="HqReportDelete">Delete crash records</string>
+    <string name="HqReportConfirm">Delete all crash and freeze records from this device?</string>
+    <string name="HqReportError">Could not open the HQGram group or send the file. You can copy the report.</string>
+    <string name="HqReportFileError">Could not access the report. Try again.</string>
+</resources>

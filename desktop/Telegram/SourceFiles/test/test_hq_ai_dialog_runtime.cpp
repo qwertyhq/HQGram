@@ -1,4 +1,5 @@
 #include "ayu/ai/hq_ai_dialog.h"
+#include "ayu/ai/hq_ai_digest_notify.h"
 #include "ayu/ai/hq_ai_digest.h"
 #include "ayu/ai/hq_ai_provider.h"
 #include "ayu/ai/hq_ai_action.h"
@@ -36,6 +37,7 @@ bool AccountSignedIn = true;
 bool AccountSigningIn = false;
 bool CanSave = true;
 std::set<quint64> Permitted;
+std::map<QString, HqAi::DialogNotice> DialogNotices;
 int Requests = 0;
 int Reads = 0;
 int Cancelled = 0;
@@ -82,6 +84,7 @@ void Reset() {
 	HoldAction = false;
 	Submitted.clear();
 	ActionCallbacks.clear();
+	DialogNotices.clear();
 	Requests = Reads = Cancelled = 0;
 	AccountEnabled = AccountSignedIn = true;
 	AccountSigningIn = false;
@@ -432,6 +435,14 @@ bool SaveDigestData(quint64, QJsonArray data) {
 	if (CanSave) Schedules = std::move(data);
 	return CanSave;
 }
+QString ErrorText(const Failure &error) { return error.accessError; }
+QString ErrorCode(const Failure &error) { return error.code; }
+void NotifyDialog(Main::Session*, const QString &id, DialogNotice kind, QString, const ToolLabels&) {
+	DialogNotices[id] = kind;
+}
+void ClearDialogNotification(Main::Session*, const QString &id) {
+	DialogNotices.erase(id);
+}
 void NotifyDigest(Main::Session*, QString, QString id) {
 	++Notices;
 	SavedIssue = id;
@@ -517,11 +528,12 @@ void ToolReader::cancel() {}
 void ToolReader::setOverviewLimit(int) {}
 QObject *GenerateRound(QObject *context, QJsonArray input, QString instructions,
 		Snapshot snapshot, Failed failed, Completed completed,
-		std::function<void()> sent, Snapshot reasoning) {
+		std::function<void()> sent, Snapshot reasoning, std::function<bool()> allowed) {
 	Reasoning = reasoning;
 	assert(!instructions.contains(u"CHAT SECRET"_q));
 	auto request = new QObject(context);
 	QTimer::singleShot(0, request, [=] {
+		assert(!allowed || allowed());
 		++Requests;
 		LastInput = input;
 		if (sent) { sent(); }
@@ -546,6 +558,43 @@ int main(int argc, char **argv) {
 	{
 		auto fixture = Fixture();
 		auto dialog = Dialog(&fixture.session);
+		auto finish = Completed();
+		auto answer = Snapshot();
+		Respond = [&](QJsonArray, Snapshot snapshot, Failed, Completed done) {
+			finish = done;
+			answer = snapshot;
+		};
+		dialog.send("Background");
+		Pump();
+		const auto first = dialog.conversationId();
+		dialog.newConversation();
+		const auto second = dialog.conversationId();
+		answer("Ready");
+		finish({});
+		Pump();
+		assert(dialog.conversationId() == second && dialog.entries().empty());
+		assert(DialogNotices.at(first) == DialogNotice::Answer);
+		assert(Stored["current"] == second);
+		dialog.selectConversation(first);
+		assert(dialog.entries().back().text == "Ready");
+		dialog.newConversation();
+		Requests = 0;
+		FindThenActions({Call("send", "send_message", SendArgs())});
+		dialog.send("Decision");
+		Pump();
+		const auto waiting = dialog.conversationId();
+		assert(DialogNotices.at(waiting) == DialogNotice::Decision);
+		dialog.selectConversation(first);
+		assert(!dialog.busy());
+		dialog.selectConversation(waiting);
+		assert(dialog.waitingForActions() && !Submits);
+		dialog.stop();
+		assert(!DialogNotices.contains(waiting));
+	}
+	Reset();
+	{
+		auto fixture = Fixture();
+		auto dialog = Dialog(&fixture.session);
 		auto finished = 0;
 		auto lifetime = rpl::lifetime();
 		dialog.answerFinished() | rpl::on_next([&] { ++finished; }, lifetime);
@@ -562,6 +611,7 @@ int main(int argc, char **argv) {
 		assert(dialog.busy());
 		dialog.stop();
 		assert(!dialog.busy() && finished == 1);
+		assert(!DialogNotices.contains(dialog.conversationId()));
 		dialog.selectConversation(first);
 		assert(dialog.conversationId() == first && finished == 1);
 		Respond = [](QJsonArray, Snapshot, Failed fail, Completed) {
@@ -573,6 +623,7 @@ int main(int argc, char **argv) {
 		dialog.send("Third");
 		Pump();
 		assert(dialog.failed() && finished == 1);
+		assert(DialogNotices.at(dialog.conversationId()) == DialogNotice::Failure);
 	}
 	Reset();
 	{
@@ -582,6 +633,18 @@ int main(int argc, char **argv) {
 		const auto dialog = AssistantDialog(&fixture.session);
 		assert(!dialog->busy() && dialog->entries().size() == 2);
 		assert(dialog->entries().back().text == "Partial");
+		auto finish = std::function<void(DigestIssue)>();
+		HeldDigest = [&](QJsonObject, std::function<void(DigestIssue)> done) { finish = done; };
+		const auto previous = dialog->conversationId();
+		RunMissed(&controller, { &fixture.history });
+		dialog->selectConversation(previous);
+		const auto before = Notices;
+		finish({ u"Background recap"_q, {}, 0, {}, true });
+		assert(dialog->conversationId() == previous && Notices == before + 1);
+		dialog->selectConversation(SavedIssue);
+		assert(dialog->entries().back().text == u"Background recap"_q);
+		Notices = before;
+		HeldDigest = nullptr;
 	}
 	Reset();
 	{

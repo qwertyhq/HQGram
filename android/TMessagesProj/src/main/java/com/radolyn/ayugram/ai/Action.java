@@ -34,7 +34,25 @@ final class Action {
     transient Set<Long> peers=new LinkedHashSet<>();
     transient List<Source> sources=new ArrayList<>();
     transient boolean expanded,editing;
+    /** The owner has agreed and the note about it is being saved, nothing has been done yet. */
+    transient boolean noted;
+    /** Allowed in advance, it starts without a question. */
+    transient boolean automatic;
     transient java.util.function.Consumer<java.util.function.Consumer<String>> undo;
+    /** What the receipt saves. The owner may go on with a card while its copy is being written. */
+    Action copy() {
+        Action x=new Action();
+        x.state=state; x.kind=kind; x.setting=setting; x.folder=folder; x.text=text; x.reason=reason;
+        x.newName=newName; x.emoji=emoji; x.thread=thread;
+        for (Action row:folders) x.folders.add(row.copy());
+        x.excluded.addAll(excluded);
+        x.options.addAll(options);
+        x.selected.addAll(selected);
+        x.anonymous=anonymous; x.several=several; x.notify=notify;
+        x.dialog=dialog; x.as=as; x.date=date; x.finished=finished; x.count=count; x.local=local;
+        x.edited=edited; x.creating=creating; x.everyone=everyone; x.undone=undone;
+        return x;
+    }
     static boolean unchanged(int mode,int until,int current,int expires) {
         return mode==current && (mode!=3 || until==expires);
     }
@@ -195,7 +213,7 @@ final class Action {
     void restore() {
         for (Action row:folders) row.restore();
         if (waiting()) state=State.STALE;
-        else if (state==State.RUNNING) state=State.UNKNOWN;
+        else if (state==State.RUNNING) state=noted?State.STALE:State.UNKNOWN;
     }
     String result() {
         JsonObject out=new JsonObject();

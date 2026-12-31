@@ -17,10 +17,12 @@ public:
 	Manager(not_null<Window::Notifications::System*> system);
 	~Manager();
 
-protected:
+	void hideNotification(NotificationId id);
 	void doShowNativeNotification(
 		NotificationInfo &&info,
 		Ui::PeerUserpicView &userpicView) override;
+
+protected:
 	void doClearAllFast() override;
 	void doClearFromItem(not_null<HistoryItem*> item) override;
 	void doClearFromTopic(not_null<Data::ForumTopic*> topic) override;

@@ -5,13 +5,13 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class PromptQueueTest {
-    @Test public void shortWindowNeverSilentlyDropsFirstQueuedQuestion() {
+    @Test public void shortWindowNeverSilentlyDropsAQueuedQuestion() {
         var a=ReadTools.message("user","first");
         var b=ReadTools.message("user","second");
         var rows=new ArrayList<>(List.of(ReadTools.message("user","old"),a,b));
         assertThrows(IllegalArgumentException.class,()->ReadTools.fit(rows,b.toString().length()+3,a));
-        assertSame(a,rows.get(0));
-        assertEquals(2,rows.size());
+        assertSame(a,rows.get(1));
+        assertEquals(3,rows.size());
     }
 
     @Test public void capturesFilesAndTopicsAtSubmissionAndDrainsOnlyOnce() {

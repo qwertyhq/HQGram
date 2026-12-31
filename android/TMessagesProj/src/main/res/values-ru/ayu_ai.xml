@@ -167,6 +167,10 @@
     <string name="HqAiMore">Продолжить</string>
     <string name="HqAiRounds">Прочитал много, но ещё не закончил. Продолжить?</string>
     <string name="HqAiStopped">Остановлено</string>
+    <string name="HqAiNoticeWork">Помощник работает</string>
+    <string name="HqAiNoticeReady">Ответ готов</string>
+    <string name="HqAiNoticeDecision">Помощник ждёт вашего решения</string>
+    <string name="HqAiNoticeStopped">Помощник остановился</string>
     <string name="HqAiRemove">Удалить</string>
     <string name="HqAiRemoveAll">Удалить все</string>
     <string name="HqAiRevoke">Убрать разрешение</string>

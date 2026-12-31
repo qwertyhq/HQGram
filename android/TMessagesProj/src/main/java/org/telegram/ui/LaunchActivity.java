@@ -1548,6 +1548,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
 
     public void showPasscodeActivity(boolean fingerprint, boolean animated, int x, int y, Runnable onShow, Runnable onStart) {
         com.radolyn.ayugram.lock.LockScreen.background(true);
+        com.radolyn.ayugram.ai.AssistantNotice.lock();
         if (drawerLayoutContainer == null || isFinishing()) {
             return;
         }
@@ -1683,7 +1684,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 return false;
             }
         }
-        if (com.radolyn.ayugram.ai.DigestManager.notification(action) || com.radolyn.ayugram.updates.HqUpdates.openNotification(action)) {
+        if (com.radolyn.ayugram.ai.DigestManager.notification(action) || com.radolyn.ayugram.ai.AssistantNotice.open(action) || com.radolyn.ayugram.updates.HqUpdates.openNotification(action)) {
             intent.setAction(Intent.ACTION_MAIN);
             return true;
         }
@@ -6958,6 +6959,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         PipCoordinator.getInstance().onActivityPause(this);
         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.stopAllHeavyOperations, 4096);
         ApplicationLoader.mainInterfacePaused = true;
+        com.radolyn.ayugram.ai.AssistantWork.left();
         int account = currentAccount;
         Utilities.stageQueue.postRunnable(() -> {
             ApplicationLoader.mainInterfacePausedStageQueue = true;
@@ -7289,6 +7291,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         MediaController.getInstance().setFeedbackView(feedbackView = actionBarLayout.getView(), true);
         ApplicationLoader.mainInterfacePaused = false;
         com.radolyn.ayugram.ai.ChatSession.resume();
+        com.radolyn.ayugram.ai.AssistantWork.back();
+        com.radolyn.ayugram.ai.AssistantNotice.deliver();
         com.radolyn.ayugram.ai.DigestManager.restore();
         MessagesController.getInstance(currentAccount).sortDialogs(null);
         showLanguageAlert(false);

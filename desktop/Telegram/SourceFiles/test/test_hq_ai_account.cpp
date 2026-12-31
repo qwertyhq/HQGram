@@ -158,6 +158,10 @@ namespace HqAi {
 void CancelRequests() { ++cancelled; }
 namespace Local {
 QJsonObject Read() { return disk; }
+void SaveLater(QJsonObject record, std::function<void(bool)> done) {
+	done(Save(record));
+}
+
 bool Save(const QJsonObject &record) {
 	if (failWrite) return false;
 	disk = record;

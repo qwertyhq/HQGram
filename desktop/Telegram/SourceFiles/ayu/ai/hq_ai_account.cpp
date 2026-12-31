@@ -497,6 +497,16 @@ void Flush() {
 	a.dirty = !Local::Save(a.record);
 }
 
+void FlushLater(std::function<void()> failed = {}) {
+	const auto record = Current().record;
+	Local::SaveLater(record, [record, failed = std::move(failed)](bool ok) {
+		if (!ok && Current().record == record) {
+			Current().dirty = true;
+			if (failed) failed();
+		}
+	});
+}
+
 void CompleteRefresh(int status, const QJsonObject &tokens) {
 	auto &a = Current();
 	a.refresh = nullptr;
@@ -898,7 +908,7 @@ void SetModel(QString slug) {
 			recent.removeLast();
 		}
 		PutSetting("recent", recent);
-		Flush();
+		FlushLater();
 		Local::Changed();
 	}
 }
@@ -1010,6 +1020,14 @@ bool SaveChatData(quint64 selfId, QJsonObject data) {
 		return !Current().dirty;
 	}
 	return false;
+}
+
+void SaveChatDataLater(quint64 selfId, QJsonObject data, std::function<void()> failed) {
+	if (!Enabled()) return;
+	auto dialogs = SettingsRecord()["dialogs"].toObject();
+	dialogs[QString::number(selfId)] = std::move(data);
+	PutSetting("dialogs", dialogs);
+	FlushLater(std::move(failed));
 }
 
 bool ChatIntroduced(quint64 selfId) {

@@ -81,8 +81,8 @@ public final class HqUpdates {
     private static HttpURLConnection connect(URL url) throws IOException {
         HttpURLConnection c = (HttpURLConnection) url.openConnection();
         c.setInstanceFollowRedirects(false);
-        c.setConnectTimeout(15000);
-        c.setReadTimeout(30000);
+        c.setConnectTimeout(10000);
+        c.setReadTimeout(15000);
         c.setUseCaches(false);
         c.setRequestProperty("User-Agent", "Android");
         c.setRequestProperty("Accept-Encoding", "identity");
@@ -90,7 +90,9 @@ public final class HqUpdates {
     }
     private static String metadata(boolean fetch) throws Exception {
         String cached = prefs.getString("release", "");
-        if (!fetch) return cached;
+        return fetch ? ResumingFetch.retry(2000, () -> fetchMetadata(cached)) : cached;
+    }
+    private static String fetchMetadata(String cached) throws Exception {
         HttpURLConnection c = connect(new URL(API));
         c.setRequestProperty("Accept", "application/vnd.github+json");
         try {
@@ -240,39 +242,39 @@ public final class HqUpdates {
             Toast.makeText(context, LocaleController.formatString(R.string.HqUpdated, now), Toast.LENGTH_LONG).show();
         }
     }
-    static void download(TLRPC.TL_help_appUpdate item, File target) throws Exception {
-        HttpURLConnection c = connect(new URL(item.url));
+    private static HttpURLConnection open(URL url, long from) throws IOException {
+        HttpURLConnection c = connect(url);
+        if (from > 0) c.setRequestProperty("Range", "bytes=" + from + "-");
+        return c;
+    }
+    private static HttpURLConnection openFile(String url, long from) throws IOException {
+        HttpURLConnection c = open(new URL(url), from);
         try {
-            if (c.getResponseCode() == 302) {
-                URL redirect = new URL(c.getHeaderField("Location"));
-                if (!ReleasePolicy.allowed(redirect, true)) throw new IOException();
-                c.disconnect();
-                c = connect(redirect);
-            }
-            if (c.getResponseCode() != 200) throw new IOException();
-            try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(target)) {
-                byte[] buf = new byte[65536];
-                long total = 0, shown = 0;
-                for (int n; (n = in.read(buf)) != -1;) {
-                    total += n;
-                    if (total > item.document.size) throw new IOException();
-                    out.write(buf, 0, n);
-                    long now = android.os.SystemClock.elapsedRealtime();
-                    if (now - shown >= 100 || total == item.document.size) {
-                        shown = now;
-                        long done = total;
-                        AndroidUtilities.runOnUIThread(() -> {
-                            if (update != item || state != UpdateState.DOWNLOADING) return;
-                            loaded = done;
-                            percent = (int) (done * 100 / item.document.size);
-                            UpdateNotice.changed();
-                            notifyBar();
-                        });
-                    }
-                }
-                if (total != item.document.size) throw new IOException();
-            }
-        } finally { c.disconnect(); }
+            if (c.getResponseCode() != 302) return c;
+            URL redirect = new URL(c.getHeaderField("Location"));
+            if (!ReleasePolicy.allowed(redirect, true)) throw new IOException();
+            c.disconnect();
+            return open(redirect, from);
+        } catch (IOException e) {
+            c.disconnect();
+            throw e;
+        }
+    }
+    static void download(TLRPC.TL_help_appUpdate item, File target) throws Exception {
+        final long size = item.document.size;
+        final long[] shown = {0};
+        ResumingFetch.file(from -> openFile(item.url, from), target, size, 2000, total -> {
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (now - shown[0] < 100 && total != size) return;
+            shown[0] = now;
+            AndroidUtilities.runOnUIThread(() -> {
+                if (update != item || state != UpdateState.DOWNLOADING) return;
+                loaded = total;
+                percent = (int) (total * 100 / size);
+                UpdateNotice.changed();
+                notifyBar();
+            });
+        });
     }
     static boolean verified(File apk, String expected, int code) throws Exception {
         MessageDigest md = MessageDigest.getInstance("SHA-256");

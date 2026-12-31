@@ -29,6 +29,7 @@
 #include "ayu/hq_retention_lang.h"
 #include "ayu/ui/settings/hq_archive_settings.h"
 #include "ayu/hq_update_lang.h"
+#include "ayu/report/hq_report.h"
 #include "ayu/ui/settings/ayu_builder.h"
 #include "core/update_hq.h"
 #include "boxes/about_box.h"
@@ -225,6 +226,12 @@ void BuildLinks(SectionBuilder &builder) {
 		.onClick = [] {
 			QDesktopServices::openUrl(QUrl(u"https://github.com/qwertyhq/HQGram"_q));
 		},
+	});
+	builder.addButton({
+		.id = u"hq/report"_q,
+		.title = rpl::single(HqReport::Title()),
+		.icon = { &st::menuIconReport },
+		.onClick = [controller = builder.controller()] { HqReport::Show(controller); },
 	});
 	builder.addSkip();
 	builder.add([](const WidgetContext &ctx) -> SectionBuilder::WidgetToAdd {

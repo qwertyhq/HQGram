@@ -26,6 +26,9 @@ def main():
         endpoint = 'u"https://api.openai.com"_q'
         assert client.count(endpoint) == 1
         client = client.replace(endpoint, 'HqAi::TestApiBase()')
+        limit = 'constexpr auto kConnectTimeout = 30000;'
+        assert client.count(limit) == 1
+        client = client.replace(limit, 'constexpr auto kConnectTimeout = 700;')
         (work / 'hq_ai_client.cpp').write_text(client)
         stubs = work / 'stubs'
         (stubs / 'ayu/ai').mkdir(parents=True)

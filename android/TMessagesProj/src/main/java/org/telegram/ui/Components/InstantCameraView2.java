@@ -1119,7 +1119,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
             return false;
         }
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-            if (zoomResetAnimator != null) zoomResetAnimator.cancel();
+            // The return to 1× goes on: only another pinch or the lens strip may stop it.
             pinchZoomActive = false;
             zoomPointerId1 = event.getPointerId(0);
             zoomPointerId2 = -1;
@@ -1131,6 +1131,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         if (event.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN
                 && event.getPointerCount() == 2
                 && stateInfo.canControlCamera() && !cameraFlipInProgress) {
+            if (zoomResetAnimator != null) zoomResetAnimator.cancel();
             zoomPointerId1 = event.getPointerId(0);
             zoomPointerId2 = event.getPointerId(1);
             pinchStartDistance = pointerDistance(event, 0, 1);
@@ -1202,7 +1203,8 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
     private void animateZoomReset() {
         if (session == null) return;
         if (zoomResetAnimator != null) zoomResetAnimator.cancel();
-        zoomResetAnimator = ValueAnimator.ofFloat(zoomProgress, pinchStartProgress);
+        // As in the original camera, a pinch lasts while the fingers are down. A zoom chosen on the strip stays.
+        zoomResetAnimator = ValueAnimator.ofFloat(zoomProgress, boundLenses == null ? 0f : capabilities.progressForZoom(1f));
         zoomResetAnimator.setDuration(350L);
         zoomResetAnimator.addUpdateListener(animation -> {
             zoomProgress = (float) animation.getAnimatedValue();

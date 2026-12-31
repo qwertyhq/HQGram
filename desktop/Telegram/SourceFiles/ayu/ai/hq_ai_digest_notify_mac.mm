@@ -1,5 +1,6 @@
 #include "ayu/ai/hq_ai_digest_notify.h"
 
+#include "ayu/ai/hq_ai_background.h"
 #include "core/application.h"
 #include "crl/crl_on_main.h"
 #include "platform/mac/notifications_manager_mac.h"
@@ -21,6 +22,20 @@ NSString *Identifier(const QString &token) {
 
 } // namespace
 
+std::shared_ptr<void> AssistantActivity() {
+	@autoreleasepool {
+		auto token = [[[NSProcessInfo processInfo]
+			beginActivityWithOptions:NSActivityUserInitiated
+			reason:@"Assistant request"] retain];
+		return std::shared_ptr<void>(token, [](void *value) {
+			@autoreleasepool {
+				[[NSProcessInfo processInfo] endActivity:(id)value];
+				[(id)value release];
+			}
+		});
+	}
+}
+
 bool PostDigestNotification(
 		const QString &token,
 		const QString &text,
@@ -35,15 +50,13 @@ bool PostDigestNotification(
 						const auto allowed = settings.authorizationStatus == UNAuthorizationStatusAuthorized
 							|| settings.authorizationStatus == UNAuthorizationStatusProvisional;
 						crl::on_main([=] {
-							if (!allowed) {
-								failed();
-								return;
-							}
+							if (!allowed) return;
 							const auto body = DigestNotificationBody(token);
-							if (body.isEmpty()) return;
+							const auto title = DigestNotificationTitle(token);
+							if (title.isEmpty()) return;
 							@autoreleasepool {
 								auto content = [[[UNMutableNotificationContent alloc] init] autorelease];
-								content.title = @"HQGram";
+								content.title = title.toNSString();
 								content.body = body.toNSString();
 								content.userInfo = @{ @"hqgramDigest": token.toNSString() };
 								auto request = [UNNotificationRequest requestWithIdentifier:Identifier(token)
@@ -65,7 +78,7 @@ bool PostDigestNotification(
 		@autoreleasepool {
 			auto notification = [[[NSUserNotification alloc] init] autorelease];
 			notification.identifier = Identifier(token);
-			notification.title = @"HQGram";
+			notification.title = DigestNotificationTitle(token).toNSString();
 			notification.informativeText = text.toNSString();
 			notification.userInfo = @{ @"hqgramDigest": token.toNSString() };
 			[[NSUserNotificationCenter defaultUserNotificationCenter]

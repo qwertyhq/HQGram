@@ -141,8 +141,8 @@ public:
 	[[nodiscard]] bool canDetach(History *history) const;
 	void detach(History *history);
 	void beginMissed(QString key);
-	void updateMissed(QString text);
-	void finishMissed();
+	void updateMissed(const QString &key, QString text);
+	bool finishMissed(const QString &key);
 	bool saveDigest(QString id, QString title, QString text, const ToolLabels &labels);
 	void newConversation();
 	void selectConversation(QString id);
@@ -151,6 +151,10 @@ public:
 
 private:
 	class Impl;
+	struct State;
+	void switchConversation(const QJsonObject &conversation);
+
+	std::unique_ptr<State> _state;
 	std::unique_ptr<Impl> _impl;
 
 };

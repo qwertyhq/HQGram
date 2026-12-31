@@ -1,6 +1,7 @@
 #include "ayu/ai/hq_ai_sort.h"
 
 #include "ayu/ai/hq_ai_account.h"
+#include "ayu/ai/hq_ai_background.h"
 #include "ayu/ai/hq_ai_client.h"
 #include "ayu/ai/hq_ai_provider.h"
 #include "ayu/ai/hq_ai_text.h"
@@ -180,30 +181,40 @@ private:
 		}
 		++batch->attempts;
 		batch->response.clear();
-		const auto content = Json({{"looking_for", _lookingFor}, {"chats", data}});
-		const auto weak = QPointer<Sort>(this);
-		batch->request = GenerateSort(this, { QJsonObject{{"role", "user"}, {"content", content}} },
-			Instructions(),
-			[=](QString text) { batch->response = std::move(text); },
-			[=](Failure failure) {
-				const auto limit = failure.limit();
-				const auto tooLong = failure.tooLong();
-				QTimer::singleShot(0, this, [=] {
-					if (!_done) return;
-					if (tooLong) RememberLimit(int(content.size()) / 2);
-					if (tooLong && batch->divisions < 3 && batch->rows.size() > 1) {
-						split(batch);
-					} else {
-						resolve(batch, false, limit, tooLong);
-					}
+		InBackground(this, [query = _lookingFor, data] {
+			return Json({{"looking_for", query}, {"chats", data}});
+		}, [=](QString content) {
+			if (!_done) return;
+			const auto weak = QPointer<Sort>(this);
+			batch->request = GenerateSort(this, { QJsonObject{{"role", "user"}, {"content", content}} },
+				Instructions(),
+				[=](QString text) { batch->response = std::move(text); },
+				[=](Failure failure) {
+					const auto limit = failure.limit();
+					const auto tooLong = failure.tooLong();
+					QTimer::singleShot(0, this, [=] {
+						if (!_done) return;
+						if (tooLong) RememberLimit(int(content.size()) / 2);
+						if (tooLong && batch->divisions < 3 && batch->rows.size() > 1) {
+							split(batch);
+						} else {
+							resolve(batch, false, limit, tooLong);
+						}
+					});
+				}, [=] {
+					InBackground(this, [response = batch->response] {
+						// Some models wrap the answer in a code block or add a phrase before it.
+						const auto from = response.indexOf('{');
+						const auto till = response.lastIndexOf('}');
+						return (from < 0 || till < from) ? QJsonObject()
+							: QJsonDocument::fromJson(response.mid(from, till - from + 1).toUtf8()).object();
+					}, [=](QJsonObject answer) { resolve(batch, true, false, false, answer); });
+				}, [=] {
+					return weak && _done && ActiveProvider().id == _provider.id && ModelSlug() == _model
+						&& std::all_of(batch->rows.begin(), batch->rows.end(),
+							[&](const Row &row) { return allowed(row); });
 				});
-			}, [=] {
-				QTimer::singleShot(0, this, [=] { resolve(batch, true, false); });
-			}, [=] {
-				return weak && _done && ActiveProvider().id == _provider.id && ModelSlug() == _model
-					&& std::all_of(batch->rows.begin(), batch->rows.end(),
-						[&](const Row &row) { return allowed(row); });
-			});
+		});
 	}
 
 	void split(const std::shared_ptr<Batch> &batch) {
@@ -221,18 +232,14 @@ private:
 		settled(batch);
 	}
 
-	void resolve(const std::shared_ptr<Batch> &batch, bool success, bool limit, bool tooLong = false) {
+	void resolve(const std::shared_ptr<Batch> &batch, bool success,
+			bool limit, bool tooLong = false, const QJsonObject &answer = {}) {
 		if (!_done) return;
 		batch->request = nullptr;
 		if (limit) {
 			finish();
 			return;
 		}
-		// Some models wrap the answer in a code block or add a phrase before it.
-		const auto from = batch->response.indexOf('{');
-		const auto till = batch->response.lastIndexOf('}');
-		const auto answer = (from < 0 || till < from) ? QJsonObject()
-			: QJsonDocument::fromJson(batch->response.mid(from, till - from + 1).toUtf8()).object();
 		if (!success || !answer["yes"].isArray()) {
 			if (!tooLong && batch->attempts < 2) {
 				send(batch);
@@ -284,34 +291,41 @@ private:
 		}
 		const auto total = int(_chats.size());
 		const auto budget = RequestLimit(0) * 3 / 5;
-		auto length = 80;
-		auto compact = false;
-		while (true) {
-			result.output = Json({{"total", total}, {"looked", _looked},
-				{"complete", _complete && _looked == total}, {"not_looked", total - _looked},
-				{"matches", matches}, {"unsure", unsure}});
-			if (compact || (result.output.size() <= budget
-				&& result.output.size() + result.output.count('"') <= budget)) break;
-			if (length == 0 || 40 * (matches.size() + unsure.size()) > budget) {
+		InBackground(this, [matches = std::move(matches), unsure = std::move(unsure),
+				total, budget, looked = _looked, complete = _complete]() mutable {
+			auto output = QString();
+			auto length = 80;
+			auto compact = false;
+			while (true) {
+				output = Json({{"total", total}, {"looked", looked},
+					{"complete", complete && looked == total}, {"not_looked", total - looked},
+					{"matches", matches}, {"unsure", unsure}});
+				if (compact || (output.size() <= budget
+					&& output.size() + output.count('"') <= budget)) break;
+				if (length == 0 || 40 * (matches.size() + unsure.size()) > budget) {
+					for (auto list : { &matches, &unsure }) {
+						for (auto i = 0; i < list->size(); ++i) {
+							list->replace(i, list->at(i).toObject().value("chat"));
+						}
+					}
+					compact = true;
+					continue;
+				}
+				length /= 2;
 				for (auto list : { &matches, &unsure }) {
 					for (auto i = 0; i < list->size(); ++i) {
-						list->replace(i, list->at(i).toObject().value("chat"));
+						auto item = list->at(i).toObject();
+						item["title"] = item["title"].toString().left(length);
+						list->replace(i, item);
 					}
 				}
-				compact = true;
-				continue;
 			}
-			length /= 2;
-			for (auto list : { &matches, &unsure }) {
-				for (auto i = 0; i < list->size(); ++i) {
-					auto item = list->at(i).toObject();
-					item["title"] = item["title"].toString().left(length);
-					list->replace(i, item);
-				}
-			}
-		}
-		deleteLater();
-		done(std::move(result));
+			return output;
+		}, [this, done = std::move(done), result = std::move(result)](QString text) mutable {
+			result.output = std::move(text);
+			deleteLater();
+			done(std::move(result));
+		});
 	}
 
 	Main::Session *_session;

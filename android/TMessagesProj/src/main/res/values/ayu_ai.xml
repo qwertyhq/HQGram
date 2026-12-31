@@ -167,6 +167,10 @@
     <string name="HqAiMore">Continue</string>
     <string name="HqAiRounds">Read a lot but not finished yet. Continue?</string>
     <string name="HqAiStopped">Stopped</string>
+    <string name="HqAiNoticeWork">The assistant is working</string>
+    <string name="HqAiNoticeReady">Answer ready</string>
+    <string name="HqAiNoticeDecision">The assistant needs your decision</string>
+    <string name="HqAiNoticeStopped">The assistant stopped</string>
     <string name="HqAiRemove">Delete</string>
     <string name="HqAiRemoveAll">Delete all</string>
     <string name="HqAiRevoke">Revoke access</string>

@@ -214,14 +214,7 @@ final class ChatHistory {
         }),ConnectionsManager.RequestFlagFailOnServerErrors);
     }
 
-    JsonObject toolMessage(TLRPC.messages_Messages data,TLRPC.Message m) {
-        result=new Selection();
-        result.whole=true;
-        append(data,m);
-        return result.row(m.id);
-    }
-
-    // The digest owns this detached history and its page. Only the UI thread reads the forum cache.
+    // The caller owns this detached history and its page. Only the UI thread reads the forum cache.
     JsonObject digestMessage(TLRPC.messages_Messages data,TLRPC.Message m,boolean forum) {
         if (chat!=null) throw new IllegalStateException();
         result=new Selection();

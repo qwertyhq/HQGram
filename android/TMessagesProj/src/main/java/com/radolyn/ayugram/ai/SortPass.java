@@ -33,18 +33,9 @@ final class SortPass implements ChatSort.Backend {
     }
 
     void prepare(IntConsumer ready) {
-        List<Long> ids=tools.candidates(job);
-        collect(ids,0,ready);
-    }
-
-    private void collect(List<Long> ids,int index,IntConsumer ready) {
-        if (!live()) return;
-        long until=SystemClock.elapsedRealtime()+5;
-        do {
-            if (index==ids.size()) { ready.accept(rows.size()); return; }
-            long id=ids.get(index++);
+        tools.candidates(job,ids->Slices.each(ids,this::live,id->{
             JsonObject row=tools.describe(job,id);
-            if (row==null) continue;
+            if (row==null) return;
             TLRPC.ChatFull group=id<0?tools.mc.getChatFull(-id):null;
             if (group!=null && group.about!=null) row.addProperty("description",Conversation.safe(group.about));
             TLRPC.Dialog dialog=tools.mc.getDialog(id);
@@ -52,9 +43,7 @@ final class SortPass implements ChatSort.Backend {
             ChatSort.Row candidate=new ChatSort.Row(session.chat.label(id),Http.str(row,"title"),Http.str(row,"kind"),row);
             if(job.inside)candidate.pendingCharacters=3*166+16;
             rows.add(candidate);
-        } while (SystemClock.elapsedRealtime()<until);
-        int next=index;
-        AndroidUtilities.runOnUIThread(()->collect(ids,next,ready),1);
+        },()->ready.accept(rows.size())));
     }
 
     void start(boolean automatic,int context,BiConsumer<Integer,Integer> progress,Consumer<ChatSort.Result> done) {
@@ -63,13 +52,23 @@ final class SortPass implements ChatSort.Backend {
         Http request=account.request();
         String key=request.modelKey(model);
         String effort=ChatSort.lowest(Http.levels.getOrDefault(key,Collections.emptySet()));
-        engine=new ChatSort(rows,job.looking,provider!=null && provider.local(),context,effort,
-            ChatSort.Batch.instructions(job.looking).length(),key,tools.complete,this,progress,done);
-        engine.start();
+        boolean complete=tools.complete;
+        // Thousands of chats are measured there to make the parts.
+        Aside.make(()->new ChatSort(rows,job.looking,provider!=null && provider.local(),context,effort,
+            ChatSort.Batch.instructions(job.looking).length(),key,complete,this,progress,done),made->{
+            if (!live()) return;
+            if (made==null) {
+                done.accept(new ChatSort.Result(rows.size(),0,false,false,Collections.emptyList(),Collections.emptyList()));
+                return;
+            }
+            engine=made;
+            engine.start();
+        });
     }
 
     @Override public boolean live() {
-        return !cancelled && session.valid() && session.running() && model.equals(account.get("model"));
+        // Another model chosen in the meantime gets the next request, the sorting ends with its own one.
+        return !cancelled && session.valid() && session.running();
     }
 
     @Override public boolean allowed(ChatSort.Row row) {
@@ -95,11 +94,11 @@ final class SortPass implements ChatSort.Backend {
         long delay=waitUntil-SystemClock.elapsedRealtime();
         AndroidUtilities.cancelRunOnUIThread(resume);
         if (delay>0) { AndroidUtilities.runOnUIThread(resume,delay); return; }
-        long until=SystemClock.elapsedRealtime()+5;
-        while (pending<4 && !history.isEmpty()) {
+        Slices.walk(()->{
+            if (pending>=4 || history.isEmpty()) return false;
             history.remove().run();
-            if (SystemClock.elapsedRealtime()>=until) { AndroidUtilities.runOnUIThread(resume,1); break; }
-        }
+            return true;
+        });
     }
 
     private void load(ChatSort.Row row,Runnable done) {
@@ -153,7 +152,7 @@ final class SortPass implements ChatSort.Backend {
         request.beforeSend=()->ChatSession.verifyOnUi(()->live() && calls.contains(request)
             && batch.rows.stream().allMatch(this::allowed));
         calls.add(request);
-        new Thread(()->{
+        Aside.thread(()->{
             try {
                 String token=account.token(request);
                 AndroidUtilities.runOnUIThread(()->{
@@ -164,7 +163,7 @@ final class SortPass implements ChatSort.Backend {
                         done.accept(ChatSort.Reply.failed());
                         return;
                     }
-                    new Thread(()->send(request,token,batch,done),"Assistant sort").start();
+                    Aside.thread(()->send(request,token,batch,done),"Assistant sort").start();
                 });
             } catch (Exception error) { finish(request,done,failure(error)); }
         },"Assistant sort authorization").start();

@@ -1,0 +1,17 @@
+<resources>
+    <string name="HqReportTitle">Сообщить о проблеме</string>
+    <string name="HqReportCrash">HQGram в прошлый раз закрылся с ошибкой</string>
+    <string name="HqReportDetails">Подробнее</string>
+    <string name="HqReportQuestion">Что случилось?</string>
+    <string name="HqReportHint">Можно оставить пустым. Описание станет подписью к файлу.</string>
+    <string name="HqReportPreview">Что будет отправлено</string>
+    <string name="HqReportPrivacy">Переписки, имён, номеров и ключей в отчёте нет. Группа HQGram открытая: отчёт и подпись увидят все её участники.</string>
+    <string name="HqReportSend">Отправить в группу HQGram</string>
+    <string name="HqReportCopy">Скопировать</string>
+    <string name="HqReportCopied">Отчёт скопирован</string>
+    <string name="HqReportShare">Поделиться</string>
+    <string name="HqReportDelete">Удалить записи о сбоях</string>
+    <string name="HqReportConfirm">Удалить с устройства все записи о падениях и подвисаниях?</string>
+    <string name="HqReportError">Не удалось открыть группу HQGram или отправить файл. Вы можете скопировать отчёт.</string>
+    <string name="HqReportFileError">Не удалось открыть отчёт. Попробуйте ещё раз.</string>
+</resources>

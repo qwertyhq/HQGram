@@ -197,25 +197,31 @@ final class FolderBatch {
     }
 
     /** Folder metadata contains counts only for chats allowed by the same reading policy. */
-    static JsonArray state(ChatTools tools) {
-        JsonArray folders=new JsonArray();
-        for (DialogFilter f:tools.mc.getDialogFilters()) {
-            if (f.id<=1 || f.locked) continue;
-            int chats=0,unread=0,unreadChats=0;
-            for (TLRPC.Dialog dialog:tools.mc.getAllDialogs()) {
-                if (!tools.available(dialog.id) || !f.includesDialog(tools.host.getAccountInstance(),dialog.id,dialog)) continue;
-                chats++;
-                unread+=Math.max(0,dialog.unread_count);
-                if (dialog.unread_count>0 || dialog.unread_mark) unreadChats++;
+    static void state(ChatTools tools,java.util.function.BooleanSupplier live,java.util.function.Consumer<JsonArray> done) {
+        List<DialogFilter> filters=new ArrayList<>(tools.mc.getDialogFilters());
+        filters.removeIf(f->f.id<=1 || f.locked);
+        int[][] counts=new int[filters.size()][3];
+        Slices.each(tools.mc.getAllDialogs(),live,dialog->{
+            if (!tools.available(dialog.id)) return;
+            for (int i=0;i<counts.length;i++) {
+                if (!filters.get(i).includesDialog(tools.host.getAccountInstance(),dialog.id,dialog)) continue;
+                counts[i][0]++;
+                counts[i][1]+=Math.max(0,dialog.unread_count);
+                if (dialog.unread_count>0 || dialog.unread_mark) counts[i][2]++;
             }
-            JsonObject row=new JsonObject();
-            row.addProperty("name",Conversation.safe(f.name==null?"":f.name));
-            row.addProperty("chats",chats);
-            row.addProperty("unread",unread);
-            row.addProperty("unread_chats",unreadChats);
-            row.addProperty("shared",f.isChatlist());
-            folders.add(row);
-        }
-        return folders;
+        },()->{
+            JsonArray folders=new JsonArray();
+            for (int i=0;i<counts.length;i++) {
+                DialogFilter f=filters.get(i);
+                JsonObject row=new JsonObject();
+                row.addProperty("name",Conversation.safe(f.name==null?"":f.name));
+                row.addProperty("chats",counts[i][0]);
+                row.addProperty("unread",counts[i][1]);
+                row.addProperty("unread_chats",counts[i][2]);
+                row.addProperty("shared",f.isChatlist());
+                folders.add(row);
+            }
+            done.accept(folders);
+        });
     }
 }

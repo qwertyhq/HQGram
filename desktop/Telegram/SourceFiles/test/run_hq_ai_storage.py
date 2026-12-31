@@ -55,10 +55,10 @@ struct Domain {
     MTP::AuthKeyPtr _localKey;
     QString BaseGlobalPath() const { return directory.path() + '/'; }
     QByteArray readAssistant() const;
-    bool writeAssistant(const QByteArray &bytes) const;
+    Fn<bool(const QByteArray&)> assistantWriter() const;
 };
 ''' + function(domain, 'QByteArray Domain::readAssistant(') + function(
-    domain, 'bool Domain::writeAssistant(') + '''
+    domain, 'Fn<bool(const QByteArray&)> Domain::assistantWriter(') + '''
 int main() {
     Domain domain;
     if (!domain.directory.isValid()) return 1;
@@ -66,7 +66,7 @@ int main() {
     base::RandomFill(bytes.data(), bytes.size());
     domain._localKey = std::make_shared<MTP::AuthKey>(bytes);
     const auto token = QByteArray("synthetic-secret@example.invalid test-access test-refresh");
-    if (!domain.writeAssistant(token) || domain.readAssistant() != token) return 2;
+    if (!domain.assistantWriter()(token) || domain.readAssistant() != token) return 2;
     auto file = QFile(domain.BaseGlobalPath() + u"hq_ai_fixture"_q);
     if (!file.open(QIODevice::ReadOnly)) return 3;
     const auto data = file.readAll();
@@ -75,7 +75,7 @@ int main() {
     base::RandomFill(bytes.data(), bytes.size());
     domain._localKey = std::make_shared<MTP::AuthKey>(bytes);
     if (!domain.readAssistant().isEmpty()) return 5;
-    if (!domain.writeAssistant({}) || file.exists()) return 6;
+    if (!domain.assistantWriter()({}) || file.exists()) return 6;
 }
 '''
 qt = sorted((root.parent / 'Libraries/local').glob('Qt-*'))[-1]

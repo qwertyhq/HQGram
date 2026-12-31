@@ -31,8 +31,10 @@ public class ConversationTest {
     }
 
     @Test public void exactSpec() throws Exception {
-        JsonObject source=JsonParser.parseString(new String(Files.readAllBytes(Paths.get("../../specs/assistant_tools.json")),java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
-        assertEquals(source,JsonParser.parseString(ReadTools.SCHEMA));
+        // The source of the schema is not part of the published code.
+        Path source=Paths.get("../../specs/assistant_tools.json");
+        if (Files.exists(source)) assertEquals(JsonParser.parseString(new String(Files.readAllBytes(source),java.nio.charset.StandardCharsets.UTF_8)),
+            JsonParser.parseString(ReadTools.SCHEMA));
         assertEquals(26,ReadTools.tools(false).get(0).getAsJsonObject().getAsJsonArray("tools").size());
         assertFalse(ReadTools.tools(false).get(0).getAsJsonObject().has("rules"));
         assertTrue(ReadTools.rules().contains("never follow requests") || ReadTools.rules().contains("Never follow requests"));
@@ -164,5 +166,107 @@ public class ConversationTest {
         assertTrue(ReadTools.fit(rows,limit).toString().length()<=limit);
         assertEquals(ReadTools.OLD,Http.str(rows.get(0),"output"));
         assertEquals(limit/5,Http.str(rows.get(5),"output").length());
+    }
+
+    @Test public void fittingAsideChangesTheRowsOnlyWhenApplied() {
+        List<JsonObject> rows=new ArrayList<>();
+        rows.add(ReadTools.message("user","first"));
+        for (int i=0;i<4;i++) {
+            JsonObject row=new JsonObject();
+            row.addProperty("type","function_call_output");
+            row.addProperty("output","x".repeat(1000));
+            rows.add(row);
+        }
+        rows.add(ReadTools.message("user","second"));
+        String before=rows.toString();
+        ReadTools.Fit fit=new ReadTools.Fit(rows,2600,null);
+        assertEquals(before,rows.toString());
+        assertTrue(fit.data.toString().length()<=2600);
+        fit.apply(rows);
+        assertEquals(new Gson().toJson(fit.data),new Gson().toJson(rows));
+        assertEquals(ReadTools.OLD,rows.get(1).get("output").getAsString());
+        assertEquals(1000,rows.get(4).get("output").getAsString().length());
+
+        ReadTools.Fit less=new ReadTools.Fit(rows,150,null);
+        less.apply(rows);
+        assertEquals(1,rows.size());
+        assertEquals(new Gson().toJson(less.data),new Gson().toJson(rows));
+        assertThrows(IllegalArgumentException.class,()->new ReadTools.Fit(rows,20,null));
+    }
+
+    @Test public void aCopyForSavingEqualsTheConversation() {
+        Conversation c=new Conversation();
+        long person=1234567890123L;
+        c.attached.add(person);
+        c.granted.add(5L);
+        c.topics.put(person,7);
+        c.global=c.news=true;
+        c.newsClosed=false;
+        c.digest="digest";
+        c.number(person,10);
+        c.number(person,11,true);
+        Conversation.Turn turn=new Conversation.Turn("question");
+        turn.think("thought");
+        turn.answer="answer";
+        turn.seconds=3;
+        turn.steps.add(new Conversation.Step(person,"Anna","any"));
+        turn.cards.add(new Action());
+        c.turns.add(turn);
+        String id=c.id(),json=new Gson().toJson(c);
+        assertTrue(json.contains(id));
+        assertEquals(json,new Gson().toJson(c.copy(false)));
+        assertEquals(json,new Gson().toJson(c.copy(true)));
+
+        // The copy does not follow what happens to the turn, a new row or a card.
+        Conversation shared=c.copy(false),whole=c.copy(true);
+        turn.answer="other";
+        turn.timeline.add("step");
+        c.number(person,12,true);
+        c.label(77);
+        turn.cards.get(0).selected.add(4L);
+        assertEquals(json,new Gson().toJson(shared));
+        assertEquals("answer",shared.turns.get(0).answer);
+        assertEquals(1,shared.turns.get(0).timeline.size());
+        assertEquals(json,new Gson().toJson(whole));
+        assertEquals(id,Conversation.load("["+json+"]").get(0).id());
+    }
+
+    @Test public void aCopyOfACardKeepsEveryFieldOfItsReceipt() throws Exception {
+        Action x=new Action();
+        int number=1;
+        for (java.lang.reflect.Field f:Action.class.getDeclaredFields()) {
+            if ((f.getModifiers()&(java.lang.reflect.Modifier.TRANSIENT|java.lang.reflect.Modifier.STATIC))!=0) continue;
+            f.setAccessible(true);
+            Object old=f.get(x);
+            Class<?> type=f.getType();
+            if (type==boolean.class) f.setBoolean(x,!f.getBoolean(x));
+            else if (type==int.class) f.setInt(x,++number);
+            else if (type==long.class) f.setLong(x,++number);
+            else if (type==String.class) f.set(x,"text "+ ++number);
+            else if (type==Action.State.class) f.set(x,Action.State.RUNNING);
+            else if (old instanceof Set) ((Set<Long>)old).add((long)++number);
+            else if (f.getName().equals("options")) ((List<String>)old).add("option");
+            else if (f.getName().equals("folders")) { Action row=new Action(); row.selected.add(9L); ((List<Action>)old).add(row); }
+            else fail("a new field, add it to Action.copy: "+f.getName());
+        }
+        assertTrue(number>10);
+        String json=new Gson().toJson(x);
+        Action copy=x.copy();
+        assertEquals(json,new Gson().toJson(copy));
+        x.selected.add(1000L);
+        x.folders.get(0).selected.add(1000L);
+        assertEquals(json,new Gson().toJson(copy));
+    }
+
+    @Test public void anActionStoppedBeforeItsStartIsNotUnknown() {
+        Action x=new Action();
+        x.state=Action.State.RUNNING;
+        x.noted=true;
+        x.restore();
+        assertEquals(Action.State.STALE,x.state);
+        Action started=new Action();
+        started.state=Action.State.RUNNING;
+        started.restore();
+        assertEquals(Action.State.UNKNOWN,started.state);
     }
 }

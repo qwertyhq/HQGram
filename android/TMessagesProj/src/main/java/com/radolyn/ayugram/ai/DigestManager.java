@@ -78,7 +78,7 @@ public final class DigestManager {
         java.util.function.BiConsumer<String,Integer> done=(text,number)->{
             if (!unread.remove(d.id,reader)) return;
             progress.remove(d.id);
-            if (!session.valid() || !session.history.contains(c)) return;
+            if (!session.valid() || !session.history.contains(c)) { AssistantWork.changed(); return; }
             turn.answer=text==null?getString(number>0?number:R.string.HqAiDigestFailed):remap(text,d.links,c);
             if (text!=null && reader.partialError!=0) turn.answer+="\n\n"+getString(reader.partialError);
             session.save();
@@ -86,9 +86,26 @@ public final class DigestManager {
             boolean visible=session.chat==c && !ApplicationLoader.mainInterfacePaused && session.listener!=null;
             if (!visible && number!=R.string.HqAiStopped && reader.partialError!=R.string.HqAiStopped)
                 notifyReady(d,text!=null,number);
+            // Only now: a question that waited for this digest may already be at work.
+            AssistantWork.changed();
         };
         try { reader.start(done); }
         catch (RuntimeException error) { done.accept(null,R.string.HqAiError); }
+    }
+
+    /** Reading that goes on by the owner's own tap or by schedule. */
+    static boolean working() { return !unread.isEmpty() || !live.isEmpty() || next; }
+    /** The next one or another try starts in a moment. */
+    private static boolean next;
+    static Set<Integer> workingSlots() {
+        Set<Integer> slots=new HashSet<>();
+        for (DigestReader reader:unread.values()) slots.add(reader.tools.account);
+        for (DigestReader reader:live.values()) slots.add(reader.tools.account);
+        return slots;
+    }
+    static void stopAll() {
+        for (DigestReader reader:new ArrayList<>(unread.values())) reader.stopWithPartial();
+        for (DigestReader reader:new ArrayList<>(live.values())) reader.stopWithPartial();
     }
 
     static void discard(Conversation c) {
@@ -96,6 +113,7 @@ public final class DigestManager {
         if (reader!=null) {
             progress.remove(c.digest);
             reader.cancel();
+            AssistantWork.changed();
         }
     }
 
@@ -386,6 +404,7 @@ public final class DigestManager {
         progress.keySet().retainAll(unread.keySet());
         live.clear();
         jobs.clear();
+        AssistantWork.changed();
         restore();
     }
 
@@ -395,6 +414,7 @@ public final class DigestManager {
     }
 
     private static void runNext() {
+        next=false;
         if (account.enabled()) {
             List<Digest> items=all();
             long now=now();
@@ -443,12 +463,14 @@ public final class DigestManager {
         List<Runnable> ready=new ArrayList<>(jobs);
         jobs.clear();
         for (Runnable done:ready) done.run();
+        AssistantWork.changed();
         AndroidUtilities.runOnUIThread(DigestManager::restore,1000);
     }
 
     private static void finish(Digest d,DigestReader reader,String text,int number) {
         if (!live.remove(d.id,reader)) return;
         clearDeadline(d.id);
+        next=true;
         List<Digest> items=all();
         Digest saved=items.stream().filter(v->v.id.equals(d.id)).findFirst().orElse(null);
         if (saved!=null && saved.running && saved.revision==d.revision && owns(d) && account.enabled() && account.identity().equals(d.provider)) {

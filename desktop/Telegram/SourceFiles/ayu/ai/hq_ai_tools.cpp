@@ -1,5 +1,6 @@
 #include "ayu/ai/hq_ai_tools.h"
 
+#include "ayu/ai/hq_ai_background.h"
 #include "ayu/ai/hq_ai_chat_list.h"
 #include "ayu/ai/hq_ai_chat_list_logic.h"
 #include "ayu/ai/hq_ai_text.h"
@@ -359,7 +360,7 @@ std::pair<History*, std::int64_t> ToolLabels::scheduledMessage(int number) const
 	return found == scheduled.end() ? std::pair<History*, std::int64_t>() : found->second;
 }
 
-class ToolReader::Impl final {
+class ToolReader::Impl final : public QObject {
 public:
 	Impl(Main::Session *session, bool russian);
 	void execute(
@@ -544,7 +545,7 @@ std::vector<History*> AvailableChats(Main::Session *session, bool contacts) {
 	auto result = std::vector<History*>();
 	auto seen = std::set<History*>();
 	const auto append = [&](History *history) {
-		if (Allowed(history) && seen.insert(history).second && result.size() < kMaxChats) {
+		if (result.size() < kMaxChats && seen.insert(history).second && Allowed(history)) {
 			result.push_back(history);
 		}
 	};
@@ -558,7 +559,7 @@ std::vector<History*> AvailableChats(Main::Session *session, bool contacts) {
 	}
 	if (contacts) {
 		session->data().enumerateUsers([&](not_null<UserData*> user) {
-			if (user->isContact()) {
+			if (result.size() < kMaxChats && user->isContact()) {
 				append(session->data().history(user).get());
 			}
 		});
@@ -841,74 +842,90 @@ void ToolReader::Impl::previewsFinished() {
 	if (_previewScheduling || _previewFinished != int(_previews.size())) {
 		return;
 	}
-	auto result = ToolResult();
-	auto chats = QJsonArray();
-	auto size = qsizetype(kResultFrame);
+	const auto valid = [=](const Preview &preview, const Message &message) {
+		const auto item = _session->data().message(preview.history->peer, MsgId(message.id));
+		if (item && !Allowed(item)) return false;
+		const auto original = preview.originals.find(message.id);
+		return original == preview.originals.end() || (item && PreviewStamp(item) == original->second);
+	};
+	std::erase_if(_previews, [](const Preview &preview) { return !Allowed(preview.history); });
 	for (auto &preview : _previews) {
-		const auto history = preview.history;
-		if (!Allowed(history)) {
-			continue;
-		}
-		auto entries = QJsonArray();
-		auto group = QJsonObject{
-			{ u"chat"_q, _labels->chatLabel(history) },
-			{ u"messages"_q, entries },
-			{ u"error"_q, preview.selection.error },
-		};
-		size += JsonSize(group);
-		if (size > _overviewLimit) {
-			result.selection.droppedOlder = true;
-			break;
-		}
-		for (auto &message : preview.selection.messages) {
-			const auto item = _session->data().message(history->peer, MsgId(message.id));
-			if (item && !Allowed(item)) {
-				continue;
-			}
-			const auto original = preview.originals.find(message.id);
-			if (original != preview.originals.end()
-				&& (!item || PreviewStamp(item) != original->second)) {
-				continue;
-			}
-			message.text = ToolPreviewText(std::move(message.text));
-			message.author = ToolText(std::move(message.author));
-			message.links = {};
-			if (message.text.isEmpty()) {
-				continue;
-			}
-			const auto previous = _labels->messages.size();
-			message.chat = int(std::find(_labels->chats.begin(), _labels->chats.end(), history)
-				- _labels->chats.begin() + 1);
-			const auto number = _labels->messageNumber(history, message.id);
-			const auto entry = QJsonObject{
-				{ u"number"_q, number },
-				{ u"chat"_q, _labels->chatLabel(history) },
-				{ u"name"_q, message.author },
-				{ u"time"_q, message.time },
-				{ u"text"_q, message.text },
+		std::erase_if(preview.selection.messages, [&](const Message &message) {
+			return !valid(preview, message);
+		});
+	}
+	const auto generation = _generation;
+	InBackground(this, [previews = _previews, labels = *_labels, maximum = _overviewLimit]() mutable {
+		auto result = ToolResult();
+		auto chats = QJsonArray();
+		auto size = qsizetype(kResultFrame);
+		for (auto &preview : previews) {
+			const auto history = preview.history;
+			auto entries = QJsonArray();
+			auto group = QJsonObject{
+				{ u"chat"_q, labels.chatLabel(history) },
+				{ u"messages"_q, entries },
+				{ u"error"_q, preview.selection.error },
 			};
-			size += JsonSize(entry);
-			if (size > _overviewLimit) {
-				_labels->messages.resize(previous);
+			size += JsonSize(group);
+			if (size > maximum) {
 				result.selection.droppedOlder = true;
 				break;
 			}
-			entries.append(entry);
-			result.selection.messages.push_back(std::move(message));
+			for (auto &message : preview.selection.messages) {
+				message.text = ToolPreviewText(std::move(message.text));
+				message.author = ToolText(std::move(message.author));
+				message.links = {};
+				if (message.text.isEmpty()) {
+					continue;
+				}
+				const auto previous = labels.messages.size();
+				message.chat = int(std::find(labels.chats.begin(), labels.chats.end(), history)
+					- labels.chats.begin() + 1);
+				const auto number = labels.messageNumber(history, message.id);
+				const auto entry = QJsonObject{
+					{ u"number"_q, number },
+					{ u"chat"_q, labels.chatLabel(history) },
+					{ u"name"_q, message.author },
+					{ u"time"_q, message.time },
+					{ u"text"_q, message.text },
+				};
+				size += JsonSize(entry);
+				if (size > maximum) {
+					labels.messages.resize(previous);
+					result.selection.droppedOlder = true;
+					break;
+				}
+				entries.append(entry);
+				result.selection.messages.push_back(std::move(message));
+			}
+			group[u"messages"_q] = entries;
+			chats.append(group);
+			result.chats.push_back(history);
+			if (result.selection.droppedOlder) {
+				break;
+			}
 		}
-		group[u"messages"_q] = entries;
-		chats.append(group);
-		result.chats.push_back(history);
-		if (result.selection.droppedOlder) {
-			break;
+		result.selection.chats = labels.chats;
+		result.output = QString::fromUtf8(QJsonDocument(QJsonObject{
+			{ u"chats"_q, chats },
+			{ u"truncated"_q, result.selection.droppedOlder },
+		}).toJson(QJsonDocument::Compact));
+		return std::pair(std::move(labels.messages), std::move(result));
+	}, [=](auto prepared) {
+		if (generation != _generation) return;
+		for (const auto &preview : _previews) {
+			if (!Allowed(preview.history) || !std::all_of(preview.selection.messages.begin(),
+					preview.selection.messages.end(), [&](const Message &message) {
+						return valid(preview, message);
+					})) {
+				finish({ u"Source no longer available."_q });
+				return;
+			}
 		}
-	}
-	result.selection.chats = _labels->chats;
-	result.output = QString::fromUtf8(QJsonDocument(QJsonObject{
-		{ u"chats"_q, chats },
-		{ u"truncated"_q, result.selection.droppedOlder },
-	}).toJson(QJsonDocument::Compact));
-	finish(std::move(result));
+		_labels->messages = std::move(prepared.first);
+		finish(std::move(prepared.second));
+	});
 }
 
 void ToolReader::Impl::find() {
@@ -1036,19 +1053,12 @@ bool ToolReader::Impl::matches(History *history) const {
 }
 
 void ToolReader::Impl::found(std::vector<History*> chats) {
-	std::stable_sort(chats.begin(), chats.end(), [](const auto a, const auto b) {
-		return a->chatListTimeId() > b->chatListTimeId();
-	});
-	auto seen = std::set<History*>();
-	std::erase_if(chats, [&](History *history) {
-		return !seen.insert(history).second || !matches(history);
-	});
-	auto result = ToolResult();
-	auto entries = QJsonArray();
-	auto size = qsizetype(kResultFrame);
+	std::erase_if(chats, [&](History *history) { return !matches(history); });
+	auto labels = ToolLabels{ _labels->chats };
+	auto page = QJsonArray();
 	const auto total = int(chats.size());
 	const auto first = std::min(_arguments.skip, total);
-	for (auto index = first; index < total; ++index) {
+	for (auto index = first; index < total && page.size() < _arguments.limit; ++index) {
 		const auto history = chats[index];
 		const auto title = ToolText(ChatTitle(history, _russian));
 		const auto user = history->peer->asUser();
@@ -1056,15 +1066,14 @@ void ToolReader::Impl::found(std::vector<History*> chats) {
 			? (user->isBot() ? u"bot"_q : u"person"_q)
 			: history->peer->isBroadcast() ? u"channel"_q : u"group"_q;
 		const auto last = history->chatListMessage();
-		const auto previous = _labels->chats.size();
 		auto folders = QJsonArray();
 		for (const auto &filter : _session->data().chatsFilters().list()) {
 			if (filter.id() && filter.contains(history)) {
 				folders.append(ToolText(filter.titleText().text));
 			}
 		}
-		auto entry = QJsonObject{
-			{ u"chat"_q, _labels->chatLabel(history) },
+		page.append(QJsonObject{
+			{ u"chat"_q, labels.chatLabel(history) },
 			{ u"folders"_q, folders },
 			{ u"archived"_q, history->folder() != nullptr },
 			{ u"title"_q, title },
@@ -1076,26 +1085,40 @@ void ToolReader::Impl::found(std::vector<History*> chats) {
 			{ u"last_author"_q, last
 				? (last->author()->isSelf() ? u"me"_q : u"other"_q)
 				: QString() },
-		};
-		size += JsonSize(entry);
-		if (size > _overviewLimit) {
-			_labels->chats.resize(previous);
-			break;
-		}
-		entries.push_back(entry);
-		result.chats.push_back(history);
-		if (entries.size() >= _arguments.limit) {
-			break;
-		}
+		});
 	}
-	result.output = QString::fromUtf8(
-		QJsonDocument(QJsonObject{
+	chats = std::vector<History*>(chats.begin() + first, chats.begin() + first + page.size());
+	const auto generation = _generation;
+	const auto count = _labels->chats.size();
+	InBackground(this, [page = std::move(page), maximum = _overviewLimit,
+			first, total, complete = ChatListComplete(_session)] {
+		auto entries = QJsonArray();
+		auto size = qsizetype(kResultFrame);
+		for (const auto &entry : page) {
+			size += JsonSize(entry.toObject());
+			if (size > maximum) break;
+			entries.append(entry);
+		}
+		auto output = QString::fromUtf8(QJsonDocument(QJsonObject{
 			{ "chats", entries },
 			{ "total", total },
 			{ "more", first + entries.size() < total },
-			{ "complete", ChatListComplete(_session) },
+			{ "complete", complete },
 		}).toJson(QJsonDocument::Compact));
-	finish(std::move(result));
+		return std::pair(std::move(output), entries.size());
+	}, [=, chats = std::move(chats)](auto page) mutable {
+		if (generation != _generation) return;
+		chats.resize(page.second);
+		if (count != _labels->chats.size() || !std::all_of(
+				chats.begin(), chats.end(), [&](History *history) { return matches(history); })) {
+			finish({ u"Chat selection changed."_q });
+			return;
+		}
+		for (const auto history : chats) {
+			if (!ranges::contains(_labels->chats, history)) _labels->chats.push_back(history);
+		}
+		finish({ std::move(page.first), {}, std::move(chats) });
+	});
 }
 
 void ToolReader::Impl::messages(MessageSelection selection, bool scheduled) {
@@ -1103,65 +1126,106 @@ void ToolReader::Impl::messages(MessageSelection selection, bool scheduled) {
 		finish({ selection.error });
 		return;
 	}
-	auto result = ToolResult();
-	auto entries = QJsonArray();
-	auto size = qsizetype(kResultFrame);
-	result.selection.droppedOlder = selection.droppedOlder;
-	for (auto i = selection.messages.rbegin(); i != selection.messages.rend(); ++i) {
-		auto &message = *i;
-		const auto history = message.chat ? selection.chats[message.chat - 1] : _history;
-		if (!history || !Allowed(history)) {
-			continue;
-		}
+	const auto current = _history;
+	const auto allowed = [=](const Message &message, const auto &chats) {
+		const auto history = message.chat ? chats[message.chat - 1] : current;
+		if (!Allowed(history)) return false;
 		const auto item = _session->data().message(history->peer, MsgId(message.id));
-		if (scheduled ? !ScheduledAllowed(item) : item && !Allowed(item)) {
-			continue;
-		}
-		message.text = ToolMessageText(std::move(message.text));
-		message.author = ToolText(std::move(message.author));
-		if (message.text.isEmpty()) {
-			continue;
-		}
-		const auto chats = _labels->chats.size();
-		const auto messages = _labels->messages.size();
-		const auto label = _labels->chatLabel(history);
-		message.chat = int(ranges::find(_labels->chats, history) - _labels->chats.begin() + 1);
-		const auto number = scheduled ? _labels->scheduledNumber(history, message.id)
-			: _labels->messageNumber(history, message.id);
-		const auto entry = QJsonObject{
-			{ u"number"_q, number },
-			{ u"chat"_q, label },
-			{ u"name"_q, message.author },
-			{ u"time"_q, message.time },
-			{ u"text"_q, message.text },
-		};
-		size += JsonSize(entry);
-		if (size > _overviewLimit) {
-			_labels->chats.resize(chats);
-			_labels->messages.resize(messages);
-			std::erase_if(_labels->scheduled, [&](const auto &entry) {
-				return entry.first > messages;
-			});
-			result.selection.droppedOlder = true;
-			break;
-		}
-		entries.insert(0, entry);
-		result.selection.messages.insert(
-			result.selection.messages.begin(), std::move(message));
-		if (!ranges::contains(result.chats, history)) {
-			result.chats.push_back(history);
-		}
-	}
-	result.selection.chats = _labels->chats;
-	auto output = QJsonObject{
-		{ u"messages"_q, entries },
-		{ u"truncated"_q, result.selection.droppedOlder },
+		if (scheduled) return ScheduledAllowed(item);
+		return !(item && !Allowed(item));
 	};
-	if (scheduled) {
-		output[u"scheduled"_q] = true;
-	}
-	result.output = QString::fromUtf8(QJsonDocument(output).toJson(QJsonDocument::Compact));
-	finish(std::move(result));
+	std::erase_if(selection.messages, [&](const Message &message) {
+		return !allowed(message, selection.chats);
+	});
+	const auto generation = _generation;
+	const auto chatCount = _labels->chats.size();
+	InBackground(this, [selection = std::move(selection), current, scheduled,
+			labels = *_labels, maximum = _overviewLimit]() mutable {
+		auto result = ToolResult();
+		auto entries = QJsonArray();
+		auto size = qsizetype(kResultFrame);
+		result.selection.droppedOlder = selection.droppedOlder;
+		auto numbers = std::map<std::int64_t, int>();
+		if (current && !scheduled) {
+			for (auto i = 0; i < int(labels.messages.size()); ++i) {
+				const auto &[history, id] = labels.messages[i];
+				if (history == current) numbers.emplace(id, i + 1);
+			}
+		}
+		const auto messageNumber = [&](History *history, std::int64_t id) {
+			if (!current) return labels.messageNumber(history, id);
+			const auto [i, added] = numbers.emplace(id, int(labels.messages.size() + 1));
+			if (added) labels.messages.emplace_back(history, id);
+			return i->second;
+		};
+		for (auto i = selection.messages.rbegin(); i != selection.messages.rend(); ++i) {
+			auto &message = *i;
+			const auto history = message.chat ? selection.chats[message.chat - 1] : current;
+			message.text = ToolMessageText(std::move(message.text));
+			message.author = ToolText(std::move(message.author));
+			if (message.text.isEmpty()) {
+				continue;
+			}
+			const auto chats = labels.chats.size();
+			const auto messages = labels.messages.size();
+			const auto label = labels.chatLabel(history);
+			message.chat = int(ranges::find(labels.chats, history) - labels.chats.begin() + 1);
+			const auto number = scheduled
+				? labels.scheduledNumber(history, message.id)
+				: messageNumber(history, message.id);
+			const auto entry = QJsonObject{
+				{ u"number"_q, number },
+				{ u"chat"_q, label },
+				{ u"name"_q, message.author },
+				{ u"time"_q, message.time },
+				{ u"text"_q, message.text },
+			};
+			size += JsonSize(entry);
+			if (size > maximum) {
+				labels.chats.resize(chats);
+				labels.messages.resize(messages);
+				std::erase_if(labels.scheduled, [&](const auto &entry) {
+					return entry.first > messages;
+				});
+				result.selection.droppedOlder = true;
+				break;
+			}
+			entries.insert(0, entry);
+			result.selection.messages.insert(
+				result.selection.messages.begin(), std::move(message));
+			if (!ranges::contains(result.chats, history)) {
+				result.chats.push_back(history);
+			}
+		}
+		result.selection.chats = labels.chats;
+		auto output = QJsonObject{
+			{ u"messages"_q, entries },
+			{ u"truncated"_q, result.selection.droppedOlder },
+		};
+		if (scheduled) {
+			output[u"scheduled"_q] = true;
+		}
+		result.output = QString::fromUtf8(QJsonDocument(output).toJson(QJsonDocument::Compact));
+		return std::pair(std::move(labels), std::move(result));
+	}, [=](auto prepared) {
+		if (generation != _generation) return;
+		auto &[labels, result] = prepared;
+		if (chatCount != _labels->chats.size()) {
+			if (labels.chats.size() != chatCount) {
+				finish({ u"Chat selection changed."_q });
+				return;
+			}
+			labels.chats = _labels->chats;
+		}
+		for (const auto &message : result.selection.messages) {
+			if (!allowed(message, result.selection.chats)) {
+				finish({ u"Source no longer available."_q });
+				return;
+			}
+		}
+		*_labels = std::move(labels);
+		finish(std::move(result));
+	});
 }
 
 void ToolReader::Impl::finish(ToolResult result) {

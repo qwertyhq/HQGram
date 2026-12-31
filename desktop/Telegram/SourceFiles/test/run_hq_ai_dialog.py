@@ -28,6 +28,8 @@ def main():
             path = stubs / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text('#pragma once\n#include "test_hq_ai_dialog_fakes.h"\n')
+        (stubs / 'ayu/ai/hq_ai_background.h').write_text(
+            (source / 'test/test_hq_ai_background_fakes.h').read_text())
         (work / 'CMakeLists.txt').write_text(f'''
 cmake_minimum_required(VERSION 3.24)
 project(hq_ai_dialog LANGUAGES CXX)

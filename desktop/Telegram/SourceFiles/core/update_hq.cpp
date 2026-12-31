@@ -61,6 +61,11 @@ namespace {
 constexpr auto kEnabled = std::string_view("hq.updates.enabled");
 constexpr auto kLast = std::string_view("hq.updates.last");
 constexpr auto kDay = 86400;
+constexpr auto kHour = 3600;
+constexpr auto kAttempts = 5;
+constexpr auto kCheckTimeout = 10000;
+constexpr auto kDownloadTimeout = 15000;
+constexpr auto kRetryDelay = crl::time(2000);
 constexpr auto kProgressRefresh = crl::time(100);
 constexpr auto kLoadingPeriod = crl::time(1400);
 constexpr auto kResultDuration = crl::time(4000);
@@ -274,6 +279,10 @@ public:
 	void check(bool manual);
 
 private:
+	void requestManifest();
+	void requestFile();
+	[[nodiscard]] bool retry();
+	[[nodiscard]] bool acceptPart(QNetworkReply *reply);
 	void restore(bool restoreOnly);
 	void ready(const HQManifest &manifest, bool prompt);
 	void download();
@@ -309,6 +318,9 @@ private:
 #endif // HQGRAM_PORTABLE_LINUX
 	HQAsset _asset;
 	int _build = 0;
+	int _attempt = 0;
+	int64 _from = 0; // Where the current reply continues the file.
+	int64 _best = 0; // The furthest place any attempt has reached.
 	QByteArray _envelope;
 	QSaveFile _file;
 	QCryptographicHash _hash{ QCryptographicHash::Sha256 };
@@ -426,12 +438,7 @@ void Download::restore(bool restoreOnly) {
 		} else if (restoreOnly && !_manual) {
 			release();
 		} else {
-			const auto url = QUrl(ReleaseUrl()
-				+ u"latest/download/hqgram-desktop.json"_q);
-			if (!ValidHQSource(url)) {
-				return fail();
-			}
-			request(url, 0);
+			requestManifest();
 		}
 	});
 	crl::async([=] {
@@ -459,12 +466,7 @@ void Download::download() {
 	_manual = true;
 	Current = Progress{ Phase::Downloading, 0, _asset.size };
 	showProgress();
-	const auto url = QUrl(ReleaseUrl()
-		+ u"download/"_q + _tag + u"/"_q + _asset.name);
 	const auto dir = CacheDirectory();
-	if (!ValidHQRedirect(url, 0, _asset.name)) {
-		return fail();
-	}
 	_file.setFileName(dir + u"/"_q + _asset.name);
 	if (!HQCacheDetails::Directory(dir, true)
 		|| QFileInfo(_file.fileName()).isSymLink()
@@ -472,7 +474,72 @@ void Download::download() {
 		_error = Ayu::UpdateSaveErrorText();
 		return fail();
 	}
+	_attempt = 0;
+	requestFile();
+}
+
+void Download::requestFile() {
+	const auto url = QUrl(ReleaseUrl()
+		+ u"download/"_q + _tag + u"/"_q + _asset.name);
+	if (!ValidHQRedirect(url, 0, _asset.name)) {
+		return fail();
+	}
+	++_attempt;
+	_from = _file.pos();
 	request(url, 1);
+}
+
+// A VPN may swallow one connection, a fresh one usually works.
+bool Download::retry() {
+	if (!_tag.isEmpty() && _file.pos() > _best) {
+		_best = _file.pos();
+		_attempt = 0;
+	}
+	if (!_error.isEmpty() || _attempt >= kAttempts) {
+		return false;
+	}
+	QTimer::singleShot(kRetryDelay, this, [=, this] {
+		if (Active != this) {
+			return;
+		}
+		_network.clearConnectionCache();
+		if (_tag.isEmpty()) {
+			requestManifest();
+		} else {
+			requestFile();
+		}
+	});
+	return true;
+}
+
+// The server may continue the file or send it from the beginning.
+bool Download::acceptPart(QNetworkReply *reply) {
+	const auto status = reply->attribute(
+		QNetworkRequest::HttpStatusCodeAttribute).toInt();
+	if (!_from || _tag.isEmpty()) {
+		return (status == 200);
+	} else if (status == 206) {
+		return reply->rawHeader("Content-Range")
+			== "bytes " + QByteArray::number(_from)
+				+ '-' + QByteArray::number(_asset.size - 1)
+				+ '/' + QByteArray::number(_asset.size);
+	} else if (status != 200 || !_file.seek(0)) {
+		return false;
+	}
+	_hash.reset();
+	_from = 0;
+	return true;
+}
+
+void Download::requestManifest() {
+	const auto url = QUrl(ReleaseUrl()
+		+ u"latest/download/hqgram-desktop.json"_q);
+	if (!ValidHQSource(url)) {
+		return fail();
+	}
+	++_attempt;
+	_envelope.clear();
+	request(url, 0);
 }
 
 void Download::request(const QUrl &url, int redirects) {
@@ -480,7 +547,11 @@ void Download::request(const QUrl &url, int redirects) {
 	req.setAttribute(
 		QNetworkRequest::RedirectPolicyAttribute,
 		QNetworkRequest::ManualRedirectPolicy);
-	req.setTransferTimeout(60000);
+	req.setTransferTimeout(_tag.isEmpty() ? kCheckTimeout : kDownloadTimeout);
+	if (!_tag.isEmpty() && _from) {
+		req.setRawHeader("Range", "bytes=" + QByteArray::number(_from) + '-');
+		req.setRawHeader("Accept-Encoding", "identity");
+	}
 	auto reply = _network.get(req);
 	_reply = reply;
 	reply->setReadBufferSize(512 * 1024);
@@ -495,8 +566,7 @@ void Download::request(const QUrl &url, int redirects) {
 
 void Download::consume(QNetworkReply *reply) {
 	const auto data = reply->readAll();
-	if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()
-			!= 200) {
+	if (!acceptPart(reply)) {
 		return;
 	}
 	if (_tag.isEmpty()) {
@@ -526,7 +596,10 @@ void Download::consume(QNetworkReply *reply) {
 
 void Download::finish(QNetworkReply *reply, int redirects) {
 	if (reply->error() != QNetworkReply::NoError) {
-		return fail();
+		if (!retry()) {
+			fail();
+		}
+		return;
 	}
 	const auto status = reply->attribute(
 		QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -542,7 +615,7 @@ void Download::finish(QNetworkReply *reply, int redirects) {
 		request(target, redirects + 1);
 		return;
 	}
-	if (status != 200 || redirects != 2) {
+	if (!acceptPart(reply) || redirects != 2) {
 		return fail();
 	}
 	if (_tag.isEmpty()) {
@@ -554,6 +627,12 @@ void Download::finish(QNetworkReply *reply, int redirects) {
 
 void Download::fail() {
 	closeProgress();
+	if (_tag.isEmpty()) {
+		// The check did not happen, try again in an hour and not in a day.
+		App().settings().writePref<quint64>(
+			kLast,
+			quint64(QDateTime::currentSecsSinceEpoch() - kDay + kHour));
+	}
 	if (_cached && _tag.isEmpty()) {
 		return ready(*_cached, _manual);
 	}

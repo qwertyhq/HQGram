@@ -111,6 +111,9 @@ namespace HqAi {
 QString ModelSlug();
 QJsonObject ChatData(quint64 selfId);
 bool SaveChatData(quint64 selfId, QJsonObject data);
+inline void SaveChatDataLater(quint64 selfId, QJsonObject data, std::function<void()> failed) {
+	if (!SaveChatData(selfId, std::move(data)) && failed) failed();
+}
 bool Enabled();
 bool SignedIn();
 bool SigningIn();

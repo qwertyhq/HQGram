@@ -57,6 +57,7 @@ struct DialogFlow {
 		|| (!status && code == "request_rejected")
 		|| code == "network_error" || code == "stream_interrupted"
 		|| code == "response_empty"
+		|| code == "sort_changed" // A message has gone while the round was on its way.
 		|| code == "server_error" || code == "response_failed"
 		|| code == "response_error" || code == "rate_limit_exceeded"
 		|| code == "server_is_overloaded" || code == "slow_down";

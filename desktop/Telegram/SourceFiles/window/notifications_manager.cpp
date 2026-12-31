@@ -56,6 +56,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #endif // __has_include(<gio/gio.hpp>)
 
 // AyuGram includes
+#include "ayu/ai/hq_ai_digest_notify.h"
 #include "ayu/hq_lock.h"
 #include "ayu/hq_notifications_lang.h"
 #include "ayu/ayu_settings.h"
@@ -277,6 +278,10 @@ void System::createManager() {
 }
 
 void System::setManager(Fn<std::unique_ptr<Manager>()> create) {
+#ifndef Q_OS_MACOS
+	_createNative = create;
+	_native.reset();
+#endif // !Q_OS_MACOS
 	Expects(_manager != nullptr);
 	const auto oldManager = _manager.get();
 	const auto guard = gsl::finally([&] {
@@ -307,6 +312,16 @@ void System::setManager(Fn<std::unique_ptr<Manager>()> create) {
 		_manager = std::make_unique<Default::Manager>(this);
 	}
 }
+
+#ifndef Q_OS_MACOS
+Manager *System::nativeManager() {
+	if (_manager->type() == ManagerType::Native) return _manager.get();
+	if (!_native && _createNative && Platform::Notifications::Supported()) {
+		_native = _createNative();
+	}
+	return _native.get();
+}
+#endif // !Q_OS_MACOS
 
 Manager &System::manager() const {
 	Expects(_manager != nullptr);
@@ -1628,6 +1643,12 @@ QString Manager::accountNameSeparator() {
 void Manager::notificationActivated(
 		NotificationId id,
 		ActivateOptions &&options) {
+#ifndef Q_OS_MACOS
+	if (id.msgId < 0 && HqAi::ActivateAssistantNotification(
+			id.contextId.sessionId, id.msgId.bare)) {
+		return;
+	}
+#endif // !Q_OS_MACOS
 	onBeforeNotificationActivated(id);
 	if (const auto session = system()->findSession(id.contextId.sessionId)) {
 		const auto history = session->data().history(

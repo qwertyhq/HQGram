@@ -1,6 +1,7 @@
 #include "ayu/ai/hq_ai_local.h"
 
 #include "ayu/ai/hq_ai_account.h"
+#include "ayu/ai/hq_ai_background.h"
 #include "ayu/ai/hq_ai_text.h"
 #include "core/application.h"
 #include "core/core_settings.h"
@@ -47,10 +48,25 @@ QJsonObject Read() {
 		Core::App().domain().local().readAssistant()).object();
 }
 
+auto WriteTask(QJsonObject record) {
+	return [write = Core::App().domain().local().assistantWriter(),
+			record = std::move(record)] {
+		return write(record.isEmpty()
+			? QByteArray()
+			: QJsonDocument(record).toJson(QJsonDocument::Compact));
+	};
+}
+
 bool Save(const QJsonObject &record) {
-	return Core::App().domain().local().writeAssistant(record.isEmpty()
-		? QByteArray()
-		: QJsonDocument(record).toJson(QJsonDocument::Compact));
+	auto result = false;
+	QMetaObject::invokeMethod(Background::worker(), WriteTask(record),
+		Qt::BlockingQueuedConnection, &result);
+	return result;
+}
+
+void SaveLater(QJsonObject record, std::function<void(bool)> done) {
+	InBackground(QCoreApplication::instance(),
+		WriteTask(std::move(record)), std::move(done));
 }
 
 QString Host() {

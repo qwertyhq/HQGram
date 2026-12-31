@@ -42,6 +42,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <private/qdnd_p.h>
 #endif // !DESKTOP_APP_DISABLE_PRIVATE_QT_API
 
+// AyuGram includes
+#include "ayu/report/hq_report.h"
+
+
 namespace Core {
 namespace {
 
@@ -273,6 +277,7 @@ void Sandbox::launchApplication() {
 				: nullptr;
 		}, _lifetime);
 
+		HqReport::Start();
 		_application = std::make_unique<Application>(_activation);
 
 		// Ideally this should go to constructor.
@@ -282,6 +287,7 @@ void Sandbox::launchApplication() {
 		installNativeEventFilter(this);
 
 		_application->run();
+		HqReport::Watch();
 	});
 }
 
@@ -796,6 +802,7 @@ void Sandbox::closeApplication() {
 	}
 	SetLaunchState(LaunchState::QuitProcessed);
 
+	HqReport::Finish();
 	_application = nullptr;
 
 	_localServer.close();

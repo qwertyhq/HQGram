@@ -32,6 +32,8 @@ def main():
         (work / 'text.cpp').write_text('#include "ayu/ai/hq_ai_tools.h"\n'
                                        '#include <QtCore/QRegularExpression>\n'
                                        'namespace HqAi {\n' + text + '}\n')
+        (stubs / 'ayu/ai/hq_ai_background.h').write_text(
+            (source / 'test/test_hq_ai_background_fakes.h').read_text())
         (work / 'CMakeLists.txt').write_text(f'''
 cmake_minimum_required(VERSION 3.24)
 project(hq_ai_sort LANGUAGES CXX)

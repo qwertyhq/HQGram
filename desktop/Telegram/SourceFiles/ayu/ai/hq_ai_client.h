@@ -77,7 +77,8 @@ QObject *GenerateRound(
 	std::function<void(Failure)> error,
 	std::function<void(QJsonArray)> done,
 	std::function<void()> sent = {},
-	std::function<void(QString)> reasoning = {});
+	std::function<void(QString)> reasoning = {},
+	std::function<bool()> allowed = {});
 [[nodiscard]] std::vector<QString> SupportedEfforts();
 [[nodiscard]] QString DefaultEffort();
 [[nodiscard]] bool EffortsGuessed();
