@@ -13,6 +13,9 @@ public final class SharedSettings {
     public static final EnumSetting<AudioRecordingSession.NoiseSuppression> audioRecorderNoiseSuppression =
         EnumSetting.of("audio_recorder_noise_suppression", AudioRecordingSession.NoiseSuppression.DISABLED);
 
+    public static final BooleanSetting cameraLenses =
+        BooleanSetting.of("hq_camera_lenses", true);
+
     public static final EnumSetting<RoundVideoSession.OutputResolution> roundVideoOutputResolution =
         EnumSetting.of("round_video_output_resolution", RoundVideoSession.OutputResolution.P480);
 

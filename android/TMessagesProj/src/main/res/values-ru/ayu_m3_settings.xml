@@ -2,6 +2,8 @@
 <resources>
     <string name="AyuArchiveSection">Архив</string>
     <string name="AyuAppearanceSection">Оформление и функции</string>
+    <string name="HqCameraLenses">Объективы в камере</string>
+    <string name="HqCameraLensesInfo">Линейка зума в кружках, в камере из меню вложений и в историях: тяните её или нажмите на число. Появляется, если телефон даёт приложениям больше одного объектива. Если камера работает с ошибками, выключите, и вернётся прежняя.</string>
     <string name="AyuDisplayGhostStatus">Значок в заголовке</string>
     <string name="AyuDisplayGhostHelp">Показывать значок рядом с заголовком списка чатов, пока включён режим призрака.</string>
     <string name="AyuSuggestGhostMode">Запрос перед историями</string>

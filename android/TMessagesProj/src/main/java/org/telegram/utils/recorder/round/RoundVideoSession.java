@@ -16,6 +16,9 @@ import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.exoplayer.ExoPlayer;
+
+import com.radolyn.ayugram.camera.Lenses;
+
 import org.telegram.ui.Components.VideoPlayer;
 
 import java.io.File;
@@ -416,7 +419,7 @@ public final class RoundVideoSession {
         private final FrameRate requestedFrameRate;
         private final FrameRate activeFrameRate;
         private final FlashType flashType;
-        private final float maximumZoomRatio;
+        private final RoundVideoCameraController.Zoom zoom;
 
         private CameraCapabilities(
                 CameraFacing requestedFacing,
@@ -426,7 +429,7 @@ public final class RoundVideoSession {
                 FrameRate requestedFrameRate,
                 FrameRate activeFrameRate,
                 FlashType flashType,
-                float maximumZoomRatio
+                RoundVideoCameraController.Zoom zoom
         ) {
             this.requestedFacing = requestedFacing;
             this.activeFacing = activeFacing;
@@ -435,7 +438,7 @@ public final class RoundVideoSession {
             this.requestedFrameRate = requestedFrameRate;
             this.activeFrameRate = activeFrameRate;
             this.flashType = flashType;
-            this.maximumZoomRatio = maximumZoomRatio;
+            this.zoom = zoom;
         }
 
         /** Returns the camera requested for the current or next segment. */
@@ -460,10 +463,17 @@ public final class RoundVideoSession {
         public @NonNull FlashType getFlashType() { return flashType; }
 
         /** Returns the maximum zoom ratio exposed by the normalized zoom control. */
-        public float getMaximumZoomRatio() { return maximumZoomRatio; }
+        public float getMaximumZoomRatio() { return zoom.max; }
+
+        /** Null for the original single-camera zoom controls. */
+        public @Nullable Lenses getLenses() { return zoom.lenses; }
+
+        public float progressForZoom(float ratio) { return zoom.progress(ratio); }
+
+        public float zoomForProgress(float progress) { return zoom.ratio(progress); }
 
         /** Returns whether the configured camera supports zoom. */
-        public boolean isZoomSupported() { return maximumZoomRatio > 1f; }
+        public boolean isZoomSupported() { return zoom.max > zoom.min; }
     }
 
     /** Immutable description of the completed output file. */
@@ -539,7 +549,7 @@ public final class RoundVideoSession {
     private CameraResolution activeCameraResolution;
     private FrameRate activeFrameRate;
     private FlashType flashType = FlashType.NONE;
-    private float maximumZoomRatio = 1f;
+    private RoundVideoCameraController.Zoom zoom = new RoundVideoCameraController.Zoom(null, 1f);
     private float zoomProgress;
     private boolean flashEnabled;
     private boolean screenFlashEnabled;
@@ -763,9 +773,9 @@ public final class RoundVideoSession {
     @MainThread
     public boolean setZoom(float progress) {
         requireMainThread();
-        if (state != State.RECORDING || cameraSwitching) return false;
+        if (state != State.RECORDING || cameraSwitching || Float.isNaN(progress)) return false;
         zoomProgress = clamp(progress, 0f, 1f);
-        return cameraController.setZoom(zoomProgress);
+        return cameraController.setZoom(zoom.ratio(zoomProgress), zoom.lenses);
     }
 
     /** Enables the rear torch or requests front-camera screen flash. */
@@ -928,6 +938,7 @@ public final class RoundVideoSession {
                 @Override
                 public void onCameraSwitchStarted(@NonNull CameraFacing facing) {
                     mainHandler.post(() -> {
+                        if (state != State.RECORDING && state != State.STARTING) return;
                         cameraSwitchCount++;
                         cameraSwitching = true;
                         diagnostics.log("camera switch started: target=" + facing);
@@ -961,25 +972,32 @@ public final class RoundVideoSession {
             @NonNull RoundVideoCameraController.CameraInfo info,
             boolean cameraSwitch
     ) {
-        if (isTerminalState()) return;
+        if (isTerminalState() || state == State.PAUSING || state == State.PREVIEWING) return;
+        boolean resetZoom = state == State.STARTING || activeFacing != info.facing
+                || zoom.lenses != info.zoom.lenses;
         activeFacing = info.facing;
         activeCameraResolution = info.cameraResolution;
         activeFrameRate = info.frameRate;
-        maximumZoomRatio = info.maximumZoomRatio;
+        zoom = info.zoom;
+        if (resetZoom) zoomProgress = zoom.progress(1f);
         flashType = info.facing == CameraFacing.FRONT
                 ? screenFlashController == null ? FlashType.NONE : FlashType.SCREEN
                 : info.torchAvailable ? FlashType.TORCH : FlashType.NONE;
+        boolean lostFlash = flashEnabled && flashType == FlashType.NONE;
+        if (lostFlash) flashEnabled = false;
         notifyCapabilities();
         diagnostics.log("camera configured: facing=" + info.facing
                 + ", mode=" + info.cameraResolution
                 + ", recording=" + info.recordingSize
                 + ", fps=" + info.frameRate.getValue()
-                + ", maxZoom=" + maximumZoomRatio
+                + ", maxZoom=" + zoom.max
                 + ", flash=" + flashType
                 + ", switch=" + cameraSwitch);
-        if (cameraSwitch || cameraSwitching) {
+        if ((cameraSwitch || cameraSwitching) && activeFacing == requestedFacing) {
             cameraSwitching = false;
             listener.onCameraSwitchCompleted(info.facing);
+            notifyState();
+        } else if (resetZoom || lostFlash) {
             notifyState();
         }
     }
@@ -1451,14 +1469,15 @@ public final class RoundVideoSession {
                 requestedFrameRate,
                 activeFrameRate,
                 flashType,
-                maximumZoomRatio
+                zoom
         ));
     }
 
     private void disableCameraEffects() {
-        zoomProgress = 0f;
+        cameraSwitching = false;
+        zoomProgress = zoom.progress(1f);
         flashEnabled = false;
-        cameraController.setZoom(0f);
+        cameraController.resetZoom();
         cameraController.setTorchEnabled(false);
         setScreenFlashEnabled(false);
     }

@@ -2,6 +2,8 @@
 <resources>
     <string name="AyuArchiveSection">Archive</string>
     <string name="AyuAppearanceSection">Appearance and local features</string>
+    <string name="HqCameraLenses">Camera lenses</string>
+    <string name="HqCameraLensesInfo">A zoom ruler in round videos, in the camera of the attachment menu and in stories: drag it or tap a number. It appears when the phone gives apps more than one lens. If the camera misbehaves, turn this off to return to the previous one.</string>
     <string name="AyuDisplayGhostStatus">Ghost icon in title</string>
     <string name="AyuDisplayGhostHelp">Show the ghost icon beside the chat list title while ghost mode is on.</string>
     <string name="AyuSuggestGhostMode">Ask before viewing stories</string>

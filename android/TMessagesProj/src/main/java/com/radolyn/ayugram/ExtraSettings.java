@@ -7,9 +7,11 @@ import com.radolyn.ayugram.ui.AyuSettingsPage;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
+import org.telegram.messenger.camera.CameraView;
 import com.radolyn.ayugram.notifications.AccountNotifications;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
+import org.telegram.utils.settings.SharedSettings;
 
 public final class ExtraSettings extends AyuSettingsPage {
     private static final String[] KEYS={"quick","swipe","forward","search","message_image","pdf","vpn"};
@@ -27,6 +29,8 @@ public final class ExtraSettings extends AyuSettingsPage {
             if (KEYS[i].equals("swipe") && enabled) items.add(UItem.asButton(21,getString(R.string.HqSwipeOrder)));
         }
         items.add(UItem.asShadow(getString(R.string.HqGestureHelp)));
+        items.add(UItem.asCheck(24,getString(R.string.HqCameraLenses)).setChecked(SharedSettings.cameraLenses.get()));
+        items.add(UItem.asShadow(getString(R.string.HqCameraLensesInfo)));
         items.add(UItem.asCheck(22,getString(R.string.HqFolderCountUnmuted)).setChecked(
             com.radolyn.ayugram.folders.FolderCounters.isUnmutedOnly(currentAccount)));
         items.add(UItem.asShadow(getString(R.string.HqFolderCountUnmutedInfo)));
@@ -53,6 +57,11 @@ public final class ExtraSettings extends AyuSettingsPage {
             return;
         }
         if (item.id==23) { com.radolyn.ayugram.translator.ChatTranslation.show(this); return; }
+        if (item.id==24) {
+            if (SharedSettings.cameraLenses.toggle()) CameraView.forgetLensFailures();
+            listView.adapter.update(true);
+            return;
+        }
         if (item.id==22) {
             com.radolyn.ayugram.folders.FolderCounters.setUnmutedOnly(currentAccount,
                 !com.radolyn.ayugram.folders.FolderCounters.isUnmutedOnly(currentAccount));

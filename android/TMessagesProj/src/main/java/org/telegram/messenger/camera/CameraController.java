@@ -50,6 +50,9 @@ import java.util.concurrent.TimeUnit;
 
 public class CameraController implements MediaRecorder.OnInfoListener {
 
+    // -1 is already used for a valid JPEG without an EXIF orientation.
+    public static final int PICTURE_FAILED = -2;
+
     private static final int CORE_POOL_SIZE = 1;
     private static final int MAX_POOL_SIZE = 1;
     private static final int KEEP_ALIVE_SECONDS = 60;
@@ -65,6 +68,7 @@ public class CameraController implements MediaRecorder.OnInfoListener {
 
     private ArrayList<Runnable> onFinishCameraInitRunnables = new ArrayList<>();
     ICameraView recordingCurrentCameraView;
+    private int recordingGeneration;
 
     public interface ICameraView {
         void stopRecording();
@@ -399,8 +403,16 @@ public class CameraController implements MediaRecorder.OnInfoListener {
     }
 
     public boolean takePicture(final File path, final boolean ignoreOrientation, final Object sessionObject, final Utilities.Callback<Integer> callback) {
-        if (sessionObject == null) {
+        if (sessionObject == null || path == null) {
             return false;
+        }
+        if (sessionObject instanceof Camera2Session) {
+            Camera2Session session = (Camera2Session) sessionObject;
+            boolean mirror = session.shouldMirrorPhoto();
+            return session.takePicture(data -> Utilities.globalQueue.postRunnable(() -> {
+                int orientation = data == null ? PICTURE_FAILED : saveCamera2Photo(path, data, mirror);
+                if (callback != null) AndroidUtilities.runOnUIThread(() -> callback.run(orientation));
+            }));
         }
         if (sessionObject instanceof CameraSession) {
             CameraSession session = (CameraSession) sessionObject;
@@ -485,7 +497,36 @@ public class CameraController implements MediaRecorder.OnInfoListener {
         }
     }
 
+    private static int saveCamera2Photo(File path, byte[] jpeg, boolean mirror) {
+        // The HAL may rotate the pixels or leave the rotation in EXIF. Only the latter
+        // still needs to be applied by the viewer, or before mirroring a selfie.
+        Bitmap original = null, flipped = null;
+        try (FileOutputStream stream = new FileOutputStream(path)) {
+            int rotation = Math.max(0, getOrientation(jpeg));
+            if (!mirror) {
+                stream.write(jpeg);
+                return rotation;
+            }
+            original = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length);
+            if (original != null) {
+                Matrix matrix = new Matrix();
+                matrix.setRotate(rotation);
+                matrix.postScale(-1, 1);
+                flipped = Bitmap.createBitmap(original, 0, 0, original.getWidth(), original.getHeight(), matrix, true);
+                if (flipped.compress(Bitmap.CompressFormat.JPEG, 100, stream)) return 0;
+            }
+        } catch (Exception | OutOfMemoryError ignored) {
+            // Report the failure without logging the file or image.
+        } finally {
+            if (flipped != null && flipped != original) flipped.recycle();
+            if (original != null) original.recycle();
+        }
+        path.delete();
+        return PICTURE_FAILED;
+    }
+
     public void startPreview(final Object sessionObject) {
+        if (setCamera2Preview(sessionObject, true)) return;
         if (sessionObject == null || !(sessionObject instanceof CameraSession)) {
             return;
         }
@@ -509,6 +550,7 @@ public class CameraController implements MediaRecorder.OnInfoListener {
     }
 
     public void stopPreview(final Object sessionObject) {
+        if (setCamera2Preview(sessionObject, false)) return;
         if (sessionObject == null || !(sessionObject instanceof CameraSession)) {
             return;
         }
@@ -531,6 +573,13 @@ public class CameraController implements MediaRecorder.OnInfoListener {
         });
     }
 
+
+    private static boolean setCamera2Preview(Object session, boolean enabled) {
+        if (session instanceof CameraSessionWrapper) session = ((CameraSessionWrapper) session).getObject();
+        if (!(session instanceof Camera2Session)) return false;
+        ((Camera2Session) session).setPreview(enabled);
+        return true;
+    }
 
     public void openRound(final CameraSession session, final SurfaceTexture texture, final Runnable callback, final Runnable configureCallback) {
         if (session == null || texture == null) {
@@ -642,13 +691,29 @@ public class CameraController implements MediaRecorder.OnInfoListener {
     }
 
     public void recordVideo(final Object sessionObject, final File path, boolean mirror, final VideoTakeCallback callback, final Runnable onVideoStartRecord, ICameraView cameraView, boolean createThumbnail) {
-        if (sessionObject == null) {
+        if (sessionObject == null || path == null) {
             return;
         }
         if (cameraView != null) {
             recordingCurrentCameraView = cameraView;
-            onVideoTakeCallback = callback;
-            recordedFile = path.getAbsolutePath();
+            int generation = ++recordingGeneration;
+            Runnable start = () -> {
+                // A cancelled Camera1 start can return after another recording starts in the same view.
+                if (recordingCurrentCameraView != cameraView || generation != recordingGeneration) return;
+                if (!cameraView.startRecording(path, () -> Utilities.globalQueue.postRunnable(() ->
+                        finishRecordingVideo(path.getAbsolutePath(), false, createThumbnail, callback)))) {
+                    recordingCurrentCameraView = null;
+                    if (sessionObject instanceof CameraSession) threadPool.execute(((CameraSession) sessionObject)::stopVideoRecording);
+                    if (callback != null) AndroidUtilities.runOnUIThread(() -> callback.onFinishVideoRecording(null, 0));
+                    return;
+                }
+                if (sessionObject instanceof Camera2Session) ((Camera2Session) sessionObject).setRecordingVideo(true);
+                if (onVideoStartRecord != null) onVideoStartRecord.run();
+            };
+            if (sessionObject instanceof Camera2Session) {
+                start.run();
+                return;
+            }
             threadPool.execute(() -> {
                 try {
                     if (sessionObject instanceof CameraSession) {
@@ -666,12 +731,7 @@ public class CameraController implements MediaRecorder.OnInfoListener {
                             }
                         }
                     }
-                    AndroidUtilities.runOnUIThread(() -> {
-                        cameraView.startRecording(path, () -> finishRecordingVideo(createThumbnail));
-                        if (onVideoStartRecord != null) {
-                            onVideoStartRecord.run();
-                        }
-                    });
+                    AndroidUtilities.runOnUIThread(start);
                 } catch (Exception e) {
                     FileLog.e(e);
                 }
@@ -743,6 +803,12 @@ public class CameraController implements MediaRecorder.OnInfoListener {
     }
 
     private void finishRecordingVideo(boolean createThumbnail) {
+        VideoTakeCallback callback = onVideoTakeCallback;
+        onVideoTakeCallback = null;
+        finishRecordingVideo(recordedFile, mirrorRecorderVideo, createThumbnail, callback);
+    }
+
+    private void finishRecordingVideo(String recordedFile, boolean mirrorRecorderVideo, boolean createThumbnail, VideoTakeCallback callback) {
         MediaMetadataRetriever mediaMetadataRetriever = null;
         long duration = 0;
         try {
@@ -764,9 +830,8 @@ public class CameraController implements MediaRecorder.OnInfoListener {
             }
         }
         final File cacheFile;
-        Bitmap bitmap = null;
-        if (createThumbnail) {
-            bitmap = SendMessagesHelper.createVideoThumbnail(recordedFile, MediaStore.Video.Thumbnails.MINI_KIND);
+        Bitmap bitmap = createThumbnail ? SendMessagesHelper.createVideoThumbnail(recordedFile, MediaStore.Video.Thumbnails.MINI_KIND) : null;
+        if (bitmap != null) {
             if (mirrorRecorderVideo) {
                 Bitmap b = Bitmap.createBitmap(bitmap.getWidth(), bitmap.getHeight(), Bitmap.Config.ARGB_8888);
                 Canvas canvas = new Canvas(b);
@@ -797,7 +862,7 @@ public class CameraController implements MediaRecorder.OnInfoListener {
         final long durationFinal = duration;
         final Bitmap bitmapFinal = bitmap;
         AndroidUtilities.runOnUIThread(() -> {
-            if (onVideoTakeCallback != null) {
+            if (callback != null) {
                 String path = null;
                 if (cacheFile != null) {
                     path = cacheFile.getAbsolutePath();
@@ -805,8 +870,7 @@ public class CameraController implements MediaRecorder.OnInfoListener {
                         ImageLoader.getInstance().putImageToCache(new BitmapDrawable(bitmapFinal), Utilities.MD5(path), false);
                     }
                 }
-                onVideoTakeCallback.onFinishVideoRecording(path, durationFinal);
-                onVideoTakeCallback = null;
+                callback.onFinishVideoRecording(path, durationFinal);
             }
         });
     }

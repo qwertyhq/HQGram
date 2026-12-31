@@ -31,6 +31,9 @@ import android.widget.LinearLayout;
 
 import androidx.annotation.NonNull;
 
+import com.radolyn.ayugram.camera.LensBar;
+import com.radolyn.ayugram.camera.Lenses;
+
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.FileLog;
@@ -76,6 +79,8 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
     private final FrameLayout previewContainer;
     private final TextureView textureView;
     private final BackupImageView textureOverlayView;
+    private final LensBar lensBar;
+    private Lenses boundLenses;
     private final LinearLayout buttonsLayout;
     private final FlashViews.ImageViewInvertable switchCameraButton;
     private final FlashViews.ImageViewInvertable flashButton;
@@ -125,6 +130,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
     private float panTranslationY;
     private float animationTranslationY;
     private float pinchStartDistance;
+    private float pinchStartProgress;
     private float zoomProgress;
     private int zoomPointerId1 = -1;
     private int zoomPointerId2 = -1;
@@ -207,6 +213,10 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
                 LayoutHelper.MATCH_PARENT,
                 Gravity.FILL
         ));
+        lensBar = new LensBar(context);
+        previewContainer.addView(lensBar, LayoutHelper.createFrame(
+                LayoutHelper.WRAP_CONTENT, 56, Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM
+        ));
         progressView.addView(previewContainer, LayoutHelper.createFrame(
                 LayoutHelper.MATCH_PARENT,
                 LayoutHelper.MATCH_PARENT,
@@ -284,6 +294,14 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         addView(muteImageView, LayoutHelper.createFrame(48, 48, Gravity.CENTER));
 
         textureView.setOnTouchListener(this::handleZoomTouch);
+        lensBar.setOnTouchListener((view, event) -> {
+            // A pinch can start on a button. LensBar still needs the second down to cancel its tap.
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN || pinchZoomActive) {
+                handleZoomTouch(view, event);
+            }
+            return false;
+        });
         super.setVisibility(INVISIBLE);
     }
 
@@ -331,7 +349,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
     public void destroy(boolean async) {
         setRecordingUiFrameClockActive(false);
         cancelCameraFlipAnimation();
-        if (zoomResetAnimator != null) zoomResetAnimator.cancel();
+        clearZoomControls();
         if (session != null && isSendFinishing()) {
             // The output is still being produced: the session keeps finishing on its own and
             // the message is sent from onCompleted, so neither the session nor the upload goes.
@@ -376,6 +394,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
     @Override
     public void showCamera(boolean fromPaused) {
         if (session != null) return;
+        capabilities = null;
         setVisibilityFromPause = fromPaused;
         setVisibility(VISIBLE);
         progressView.getPaint().setAlpha(255);
@@ -671,6 +690,15 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
             cameraContainer.getLayoutParams().height = newSize + dp(28);
             ((LayoutParams) muteImageView.getLayoutParams()).topMargin = newSize / 2 - dp(24);
         }
+        if (boundLenses != null) {
+            // Fit the row inside the lower arc and above the switch/flash controls in short windows.
+            LayoutParams bar = (LayoutParams) lensBar.getLayoutParams();
+            int height = MeasureSpec.getSize(heightMeasureSpec) - getPaddingBottom();
+            int width = Math.min(newSize, MeasureSpec.getSize(widthMeasureSpec));
+            bar.height = Math.min(dp(56), newSize / 3);
+            bar.leftMargin = bar.rightMargin = (newSize - width) / 2 + width / 7;
+            bar.bottomMargin = Math.max(newSize / 5 - bar.height / 2, dp(56) - (height - newSize) / 2);
+        }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
         int width = MeasureSpec.makeMeasureSpec(getMeasuredWidth(), MeasureSpec.EXACTLY);
         int height = MeasureSpec.makeMeasureSpec(getMeasuredHeight(), MeasureSpec.EXACTLY);
@@ -719,6 +747,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
             stateInfo = info;
             if (previous == RoundVideoSession.State.RECORDING
                     && info.getState() != RoundVideoSession.State.RECORDING) {
+                cancelCameraFlipAnimation();
                 saveLastCameraBitmap(true);
             }
             lastVisibleDurationMs = Math.max(lastVisibleDurationMs, info.getRecordedDurationMs());
@@ -1042,7 +1071,35 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         flashButton.setEnabled(cameraControls
                 && capabilities != null
                 && capabilities.getFlashType() != RoundVideoSession.FlashType.NONE);
+        Lenses lenses = cameraControls && capabilities != null
+                && capabilities.getRequestedFacing() == capabilities.getActiveFacing()
+                ? capabilities.getLenses() : null;
+        if (lenses != boundLenses) {
+            clearZoomControls();
+            if (lenses != null) {
+                boundLenses = lenses;
+                zoomProgress = capabilities.progressForZoom(1f);
+                previewContainer.setMotionEventSplittingEnabled(false);
+                lensBar.bind(lenses, this::onLensZoom);
+            }
+        }
         updateFlashIcon();
+    }
+
+    private void clearZoomControls() {
+        if (zoomResetAnimator != null) zoomResetAnimator.cancel();
+        pinchZoomActive = false;
+        zoomProgress = 0f;
+        boundLenses = null;
+        lensBar.bind(null, null);
+        previewContainer.setMotionEventSplittingEnabled(true);
+    }
+
+    private void onLensZoom(float ratio, boolean dragging) {
+        if (boundLenses == null || session == null || capabilities == null) return;
+        if (zoomResetAnimator != null) zoomResetAnimator.cancel();
+        zoomProgress = capabilities.progressForZoom(ratio);
+        session.setZoom(zoomProgress);
     }
 
     private void togglePreviewMuted() {
@@ -1073,12 +1130,13 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         }
         if (event.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN
                 && event.getPointerCount() == 2
-                && stateInfo.canControlCamera()) {
+                && stateInfo.canControlCamera() && !cameraFlipInProgress) {
             zoomPointerId1 = event.getPointerId(0);
             zoomPointerId2 = event.getPointerId(1);
             pinchStartDistance = pointerDistance(event, 0, 1);
             pinchZoomActive = pinchStartDistance > 0f;
-            zoomProgress = 0f;
+            pinchStartProgress = boundLenses == null ? 0f : zoomProgress;
+            zoomProgress = pinchStartProgress;
             return true;
         }
         if (event.getActionMasked() == MotionEvent.ACTION_MOVE && pinchZoomActive) {
@@ -1089,6 +1147,13 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
                 return true;
             }
             float scale = pointerDistance(event, index1, index2) / pinchStartDistance;
+            if (boundLenses != null) {
+                float start = capabilities.zoomForProgress(pinchStartProgress);
+                zoomProgress = capabilities.progressForZoom(start * scale);
+                session.setZoom(zoomProgress);
+                lensBar.setZoom(capabilities.zoomForProgress(zoomProgress), false);
+                return true;
+            }
             float maximumZoomRatio = capabilities == null
                     ? 1f
                     : capabilities.getMaximumZoomRatio();
@@ -1137,11 +1202,12 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
     private void animateZoomReset() {
         if (session == null) return;
         if (zoomResetAnimator != null) zoomResetAnimator.cancel();
-        zoomResetAnimator = ValueAnimator.ofFloat(zoomProgress, 0f);
+        zoomResetAnimator = ValueAnimator.ofFloat(zoomProgress, pinchStartProgress);
         zoomResetAnimator.setDuration(350L);
         zoomResetAnimator.addUpdateListener(animation -> {
             zoomProgress = (float) animation.getAnimatedValue();
             if (session != null) session.setZoom(zoomProgress);
+            if (boundLenses != null) lensBar.setZoom(capabilities.zoomForProgress(zoomProgress), false);
         });
         zoomResetAnimator.start();
     }

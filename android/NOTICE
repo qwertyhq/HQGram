@@ -29,3 +29,7 @@ https://github.com/exteraSquad/exteraGram at b4d852f4. Copyright @exteraGram,
 2022-2026. GPL-3.0-or-later with the additional terms reproduced in
 EXTERAGRAM-ADDITIONAL_TERMS.md. HQGram changes pane bounds, orientation-scoped
 preferences, the touch target and default-width behavior.
+
+Lens discovery in Lenses.java adapts the focal length and active sensor area
+calculations from exteraGram CameraLensStops.java at the same revision and
+under the same terms. HQGram also maps zoom across separate public camera ids.
