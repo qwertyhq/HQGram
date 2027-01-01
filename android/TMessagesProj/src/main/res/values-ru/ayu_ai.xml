@@ -1,6 +1,6 @@
 <resources>
     <string name="HqAiTitle">ИИ-помощник</string>
-    <string name="HqAiInfo">Узнайте, о чём чат, или получите помощь с ответом за счёт своей подписки ChatGPT. Только по вашему нажатию имена, время и текст сообщений этого чата уходят в OpenAI. В разговоре с помощником также уходят прикреплённые вами фото и файлы. Номера телефонов из профилей не отправляются.</string>
+    <string name="HqAiInfo">Узнайте, о чём чат, или получите помощь с ответом через свой аккаунт ChatGPT. Только по вашему нажатию имена, время и текст сообщений этого чата уходят в OpenAI. В разговоре с помощником также уходят прикреплённые вами фото и файлы. Номера телефонов из профилей не отправляются.</string>
     <string name="HqAiContinue">Продолжить с ChatGPT</string>
     <string name="HqAiWait">Завершите вход в браузере</string>
     <string name="HqAiReturn">Вернитесь в HQGram.</string>
@@ -9,19 +9,19 @@
     <string name="HqAiLoginError">Не удалось войти. Повторите попытку.</string>
     <string name="HqAiDeclined">Вход отклонён.</string>
     <string name="HqAiSave">Не удалось сохранить вход. Проверьте свободное место на устройстве.</string>
-    <string name="HqAiPermission">ChatGPT не разрешил приложению использовать вашу подписку. Войдите ещё раз и разрешите доступ, чтобы включить помощника.</string>
+    <string name="HqAiPermission">Вход выполнен, но ChatGPT не разрешил HQGram отвечать через этот аккаунт. Нажмите «Продолжить с ChatGPT» и подтвердите доступ. Если страница входа его не предлагает, подключите другой сервис или свою модель.</string>
     <string name="HqAiOther">Войти в другой аккаунт</string>
     <string name="HqAiUsage">Управлять расходом</string>
     <string name="HqAiReset">Сбросить разрешения чатов</string>
     <string name="HqAiResetDone">Помощник снова спросит разрешение в каждом чате.</string>
     <string name="HqAiOut">Выйти</string>
     <string name="HqAiLocal">Вы вышли на этом устройстве. Завершите отключение HQGram в настройках ChatGPT.</string>
-    <string name="HqAiIntro">Вы используете свою подписку ChatGPT</string>
-    <string name="HqAiDetails">Помощник расходует вашу подписку ChatGPT. Посмотреть расход и лимиты можно в настройках ChatGPT.</string>
+    <string name="HqAiIntro">Вы используете свой тариф ChatGPT</string>
+    <string name="HqAiDetails">Помощник расходует лимиты вашего тарифа ChatGPT. Посмотреть их можно в настройках ChatGPT.</string>
     <string name="HqAiGot">Понятно</string>
     <string name="HqAiModel">Модель</string>
     <string name="HqAiChoose">Выбрать модель</string>
-    <string name="HqAiNone">Для этого аккаунта ChatGPT нет доступных моделей.</string>
+    <string name="HqAiNone">Для этого аккаунта ChatGPT нет доступных моделей. Подключите другой сервис или свою модель.</string>
     <string name="HqAiTest">Проверить связь</string>
     <string name="HqAiWorks">Работает</string>
     <string name="HqAiLimit">Лимит ChatGPT исчерпан</string>
@@ -32,6 +32,10 @@
     <string name="HqAiErrorCode">Код: %1$s</string>
     <string name="HqAiIncomplete">ChatGPT не закончил ответ. Попробуйте ещё раз.</string>
     <string name="HqAiUnavailable">Помощник недоступен для этого аккаунта ChatGPT или в вашей стране.</string>
+    <string name="HqAiElse">Подключить другой сервис</string>
+    <string name="HqAiNotEligible">OpenAI не разрешает этому аккаунту ChatGPT отвечать в других приложениях. Причина может быть в тарифе или в запрете администратора. Подключите другой сервис или свою модель.</string>
+    <string name="HqAiRegion">OpenAI не принимает запросы из сети, через которую работает HQGram. Так бывает в странах, где нет ChatGPT. Если включён VPN, проверьте, что HQGram тоже работает через него.</string>
+    <string name="HqAiOtherAccount">Это другой аккаунт ChatGPT. Чтобы сменить аккаунт, нажмите «Войти в другой аккаунт».</string>
     <string name="HqAiAgain">Войдите в ChatGPT ещё раз.</string>
     <string name="HqAiRenew">Не удалось продлить доступ. Повторите попытку позже.</string>
     <string name="HqAiError">ChatGPT временно недоступен. Попробуйте позже.</string>
@@ -64,7 +68,7 @@
     <string name="HqAiWarmPrompt">Сделай выбранный вариант теплее.</string>
     <string name="HqAiFormalPrompt">Сделай выбранный вариант официальнее.</string>
     <string name="HqAiFailed">Не удалось подготовить три ответа. Попробуйте ещё раз.</string>
-    <string name="HqAiCost">Расходуется подписка ChatGPT</string>
+    <string name="HqAiCost">Расходуются лимиты ChatGPT</string>
     <string name="HqAiMe">Я</string>
     <string name="HqAiParticipant">Участник</string>
     <string name="HqAiPhoto">[фото]</string>
@@ -304,8 +308,8 @@
     <string name="HqAiShowChats">Показать чаты</string>
 
     <string name="HqAiProviderTitle">Чем отвечает</string>
-    <string name="HqAiProviderChatGPT">ChatGPT (подписка)</string>
-    <string name="HqAiProviderSubscription">Расходуется ваша подписка ChatGPT</string>
+    <string name="HqAiProviderChatGPT">ChatGPT</string>
+    <string name="HqAiProviderSubscription">Вход в аккаунт, ключ не нужен</string>
     <string name="HqAiProviderManage">Настроить %1$s</string>
     <string name="HqAiProviderByKey">По ключу</string>
     <string name="HqAiProviderLocal">Локальная модель</string>

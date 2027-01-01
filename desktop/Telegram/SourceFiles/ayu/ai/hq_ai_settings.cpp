@@ -117,7 +117,7 @@ void SyncProvider(State *state) {
 QString ProviderName() {
 	const auto provider = ActiveProvider();
 	return provider.subscription()
-		? Text("ChatGPT (subscription)", "ChatGPT (подписка)") : provider.name;
+		? u"ChatGPT"_q : provider.name;
 }
 
 QString Privacy() {
@@ -250,12 +250,12 @@ void StartSignIn(
 		if (first && Enabled()) {
 			controller->show(Ui::MakeInformBox({
 				.text = Value(
-					"The assistant uses your ChatGPT plan. You can review usage and limits in ChatGPT settings.",
-					"Помощник расходует вашу подписку ChatGPT. Посмотреть расход и лимиты можно в настройках ChatGPT."),
+					"The assistant uses the limits of your ChatGPT plan. You can check them in ChatGPT settings.",
+					"Помощник расходует лимиты вашего тарифа ChatGPT. Посмотреть их можно в настройках ChatGPT."),
 				.confirmText = Value("Got it", "Понятно"),
 				.title = Value(
 					"You’re using your ChatGPT plan",
-					"Вы используете свою подписку ChatGPT"),
+					"Вы используете свой тариф ChatGPT"),
 			}), Ui::LayerOption::KeepOther);
 		}
 	}), different);
@@ -279,7 +279,9 @@ void CheckAssistant(
 		}
 		state->checking = false;
 		if (!failure.code.isEmpty()) {
-			state->notice = ErrorText(failure);
+			const auto code = failure.limit() ? QString() : ErrorCode(failure);
+			state->notice = code.isEmpty() ? ErrorText(failure)
+				: ErrorText(failure) + '\n' + Text("Code: %1", "Код: %1").arg(code);
 			ShowFailure(controller, failure);
 		} else {
 			state->notice = Text("The assistant is ready", "Помощник готов");
@@ -321,14 +323,18 @@ void FillAccount(
 			state->catalogRequested = false;
 			++state->generation;
 		} else if (!Enabled()) {
-			AddParagraph(rows, Text("ChatGPT has not allowed this app to use your plan. Sign in again and allow access to enable the assistant.",
-				"ChatGPT не разрешил приложению использовать вашу подписку. Войдите ещё раз и разрешите доступ, чтобы включить помощника."));
+			AddParagraph(rows, Text("You are signed in, but ChatGPT did not let HQGram answer with this account. Click “Continue with ChatGPT” and confirm access. If the sign-in page does not offer it, connect another service or your own model.",
+				"Вход выполнен, но ChatGPT не разрешил HQGram отвечать через этот аккаунт. Нажмите «Продолжить с ChatGPT» и подтвердите доступ. Если страница входа его не предлагает, подключите другой сервис или свою модель."));
 		}
 		if (!SignedIn() || !Enabled()) {
 			const auto signIn = AddMainButton(rows, Text("Continue with ChatGPT", "Продолжить с ChatGPT"),
 				[=] { StartSignIn(box, controller, state, false); });
 			signIn->setBrushOverride(QBrush(Qt::black));
 			signIn->setTextFgOverride(QColor(Qt::white));
+			if (SignedIn()) {
+				AddLine(rows, Text("Connect another service", "Подключить другой сервис"),
+					&st::menuIconBot, [=] { ShowProviders(controller); });
+			}
 		}
 		if (!SignedIn()) {
 			if (Returning()) {
@@ -604,6 +610,17 @@ void ShowFailure(
 				OpenUsage();
 			},
 			.confirmText = Value("Manage usage", "Управлять расходом"),
+			.cancelText = Value("Close", "Закрыть"),
+		}), Ui::LayerOption::KeepOther);
+	} else if (error.refused()) {
+		controller->show(Ui::MakeConfirmBox({
+			.text = rpl::single(ErrorText(error)
+				+ u"\n\n"_q + Text("Code: %1", "Код: %1").arg(ErrorCode(error))),
+			.confirmed = crl::guard(controller, [=](Fn<void()> close) {
+				close();
+				ShowProviders(controller);
+			}),
+			.confirmText = Value("Connect another service", "Подключить другой сервис"),
 			.cancelText = Value("Close", "Закрыть"),
 		}), Ui::LayerOption::KeepOther);
 	} else {

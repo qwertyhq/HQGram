@@ -18,7 +18,8 @@ public final class AiSettings extends AyuSettingsPage {
     static final Account account = new Account(new Vault());
     private static AiSettings visible;
     private static int pending;
-    private static final int PROVIDER=11, MASCOT=12;
+    private static String pendingCode="";
+    private static final int PROVIDER=11, MASCOT=12, ELSE=13;
     private static String probeResult="";
 
     static String destination(String value) {
@@ -58,8 +59,12 @@ public final class AiSettings extends AyuSettingsPage {
         super.onPause();
     }
 
-    static void changed(int message) {
+    static void changed(int message) { changed(message,""); }
+
+    /** The code goes under the text, so that a person can pass it on. */
+    static void changed(int message,String code) {
         pending = message;
+        pendingCode = code;
         if (visible != null) visible.refresh();
     }
 
@@ -69,8 +74,13 @@ public final class AiSettings extends AyuSettingsPage {
         if (pending != 0) {
             int message = pending;
             pending = 0;
+            String text = getString(message);
+            if (!pendingCode.isEmpty()) text += "\n\n" + LocaleController.formatString(R.string.HqAiErrorCode,pendingCode);
+            pendingCode = "";
             AlertDialog.Builder dialog = new AlertDialog.Builder(getParentActivity())
-                .setMessage(getString(message)).setPositiveButton(getString(R.string.OK),null);
+                .setMessage(text).setPositiveButton(getString(R.string.OK),null);
+            if (refused(message)) dialog.setPositiveButton(getString(R.string.HqAiElse),(d,i) -> AndroidUtilities.runOnUIThread(() -> providers(this,this::refresh)))
+                .setNegativeButton(getString(R.string.Close),null);
             if (message == R.string.HqAiLimit) dialog.setPositiveButton(getString(R.string.HqAiUsage),(d,i) -> usage())
                 .setNegativeButton(getString(R.string.Close),null);
             showDialog(dialog.create());
@@ -216,6 +226,7 @@ public final class AiSettings extends AyuSettingsPage {
             button.setOnClickListener(v -> SignInService.start(getParentActivity(),false));
             box.addView(button,LayoutHelper.createFrame(-1,-2,Gravity.CENTER,16,10,16,10));
             items.add(UItem.asCustom(box));
+            if (provider==null && account.signedIn()) items.add(UItem.asButton(ELSE,getString(R.string.HqAiElse)));
         } else {
             String model = account.get("model");
             items.add(UItem.asButton(MODEL,getString(R.string.HqAiModel),model.isEmpty()?getString(R.string.HqAiChoose):model));
@@ -376,7 +387,8 @@ public final class AiSettings extends AyuSettingsPage {
     @Override protected void onClick(UItem item, View view, int position, float x, float y) {
         if (item.id>=COMMAND) { commandMenu(item.id-COMMAND); return; }
         switch (item.id) {
-            case PROVIDER: providers(this,this::refresh); break;
+            case PROVIDER:
+            case ELSE: providers(this,this::refresh); break;
             case STYLE: editor(true,-1); break;
             case MASCOT: MascotPicker.show(this,()->{ if (listView!=null && listView.adapter!=null) listView.adapter.update(false); }); break;
             case ADD: editor(false,-1); break;
@@ -494,21 +506,28 @@ public final class AiSettings extends AyuSettingsPage {
                         try { account.flush(); } catch (Http.Failure ignored) { }
                     },"HQGram save").start(),5000);
                 }
-                complete(call,null,e instanceof Http.Failure f ? error(f) : R.string.HqAiError);
+                int message = e instanceof Http.Failure f ? error(f) : R.string.HqAiError;
+                complete(call,null,message,message==R.string.HqAiLimit ? "" : Http.detail(e));
             }
         },"HQGram assistant").start();
     }
 
-    private static void complete(Http call, Map<String,String> models, int result) {
+    private static void complete(Http call, Map<String,String> models, int result) { complete(call,models,result,""); }
+    private static void complete(Http call, Map<String,String> models, int result, String why) {
         AndroidUtilities.runOnUIThread(() -> {
             if (call != request || !account.identity().equals(call.identity)) return;
             request = null;
             choices = models;
-            changed(result);
+            changed(result,why);
         });
     }
 
     static String cap(Boolean value) { return getString(value==null?R.string.HqAiUnknownCapability:value?R.string.HqAiYes:R.string.HqAiDeny); }
+
+    /** Signing in again will not help here, another service will. */
+    static boolean refused(int message) {
+        return account.active().isEmpty() && (message==R.string.HqAiNotEligible || message==R.string.HqAiRegion || message==R.string.HqAiNone);
+    }
 
     static int error(Http.Failure failure) {
         if (failure.status!=0 && !account.active().isEmpty()) return switch(failure.status) {
@@ -529,13 +548,11 @@ public final class AiSettings extends AyuSettingsPage {
             case "stream_interrupted": return R.string.HqAiInterrupted;
             case "response_empty":
             case "response_incomplete": return R.string.HqAiIncomplete;
-            case "subscription_sharing_user_not_eligible":
-            case "chatpass_v2_scope_not_authorized":
-            case "chatpass_v2_invalid_authorization_context": return R.string.HqAiUnavailable;
             case "sign_in_required":
             case "subscription_sharing_invalid_user": return R.string.HqAiAgain;
-            default: return failure.status == 403 ? R.string.HqAiUnavailable
-                : failure.status == 401 ? R.string.HqAiAgain : R.string.HqAiError;
+            default:
+                int refusal = Account.refusal(failure);
+                return refusal != 0 ? refusal : failure.status == 401 ? R.string.HqAiAgain : R.string.HqAiError;
         }
     }
 }

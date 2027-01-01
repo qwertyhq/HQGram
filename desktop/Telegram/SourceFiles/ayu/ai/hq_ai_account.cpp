@@ -41,6 +41,30 @@ QString LoginError() {
 	return Translate("Could not sign in. Try again.", "Не удалось войти. Повторите попытку.");
 }
 
+// The name the service gave to the trouble, so that a person can pass it on.
+QString WithCode(QString text, const QString &name, int status = 0) {
+	auto failure = Failure();
+	failure.code = name;
+	failure.status = status;
+	const auto code = ErrorCode(failure);
+	return code.isEmpty() ? text
+		: text + '\n' + Translate("Code: %1", "Код: %1").arg(code);
+}
+
+QString ServerCode(const QJsonObject &data) {
+	return data["error"].toString(data["error"].toObject()["code"].toString());
+}
+
+// An answer of the sign-in server that is not a success.
+QString AnswerError(int status, const QJsonObject &data) {
+	auto failure = Failure();
+	failure.status = status;
+	return WithCode(
+		(status == 403) ? ErrorText(failure) : LoginError(),
+		ServerCode(data),
+		status);
+}
+
 QString SaveError() {
 	return Translate("Could not save your sign-in. Check free disk space.",
 		"Не удалось сохранить вход. Проверьте свободное место на диске.");
@@ -362,7 +386,7 @@ void LoginRequest(
 			if (!attempt->returning && data["error"] == "invalid_grant") {
 				Current().retryClient = fields["client_id"].toString();
 			}
-			Finish(LoginError());
+			Finish(AnswerError(status, data));
 		}
 	});
 	QObject::connect(attempt, &QObject::destroyed, reply, &QNetworkReply::abort);
@@ -412,7 +436,10 @@ void Exchange(Attempt *attempt, const QString &code, const QString &client) {
 			const auto mismatch = attempt->returning && (SignedIn()
 				? Current().record.value("sub") != sub
 				: !Local::Matches(sub));
-			if (sub.isEmpty() || mismatch || !ApplyTokens(record, tokens)) {
+			if (!sub.isEmpty() && mismatch) {
+				Finish(Translate("This is a different ChatGPT account. To switch, choose “Use another ChatGPT account”.",
+					"Это другой аккаунт ChatGPT. Чтобы сменить аккаунт, нажмите «Войти в другой аккаунт»."));
+			} else if (sub.isEmpty() || !ApplyTokens(record, tokens)) {
 				Finish(LoginError());
 			} else if (!Local::Save(record)) {
 				Finish(SaveError());
@@ -483,7 +510,8 @@ void Callback(Attempt *attempt, QTcpSocket *socket) {
 		? query.queryItemValue("client_id", QUrl::FullyDecoded)
 		: attempt->client;
 	if (query.hasQueryItem("error")) {
-		Finish(Translate("Sign-in was declined.", "Вход отклонён."));
+		Finish(WithCode(Translate("Sign-in was declined.", "Вход отклонён."),
+			query.queryItemValue("error", QUrl::FullyDecoded)));
 	} else if (code.isEmpty() || client.isEmpty() || client == kDynamic
 		|| (!attempt->client.isEmpty() && client != attempt->client)) {
 		Finish(LoginError());
@@ -511,8 +539,7 @@ void CompleteRefresh(int status, const QJsonObject &tokens) {
 	auto &a = Current();
 	a.refresh = nullptr;
 	auto error = QString();
-	const auto code = tokens["error"].toString(
-		tokens["error"].toObject()["code"].toString());
+	const auto code = ServerCode(tokens);
 	if (status == 200 && ApplyTokens(a.record, tokens)) {
 		Flush();
 		if (a.dirty) {
@@ -647,9 +674,21 @@ void SignIn(LoginDone done, bool different) {
 	auto url = Local::AuthUrl("/api/accounts/authorize");
 	url.setQuery(QString::fromLatin1(Form(fields)), QUrl::StrictMode);
 	Local::Changed();
-	if (Current().attempt == attempt && !Local::Open(url)) {
-		Finish(LoginError());
+	if (Current().attempt != attempt) {
+		return;
 	}
+	// The browser may go through a VPN while the app does not,
+	// so the way is tried before the person signs in.
+	const auto reply = Request("/.well-known/jwks.json", {}, [=](int status, QJsonObject data) {
+		if (Current().attempt != attempt) {
+			return;
+		} else if (status == 403) {
+			Finish(AnswerError(status, data));
+		} else if (!Local::Open(url)) {
+			Finish(LoginError());
+		}
+	});
+	QObject::connect(attempt, &QObject::destroyed, reply, &QNetworkReply::abort);
 }
 
 void CancelSignIn() {

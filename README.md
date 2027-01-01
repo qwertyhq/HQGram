@@ -99,7 +99,7 @@ HQGram ставится рядом с официальным Telegram и не з
 - **Не заставляет ждать.** Приложение можно свернуть: помощник доделает работу в фоне и пришлёт уведомление. Пока он думает, можно дописать уточнение. Видны шаги и краткий пересказ размышлений, глубину размышлений выбираете вы.
 - **С характером.** Шесть маскотов на выбор: Орби, Байт, Космо, Бу, Сова и Капи. Они здороваются, думают, радуются готовому ответу и грустят при ошибке. Можно и без маскота.
 
-**Чем отвечает.** Ваша подписка ChatGPT без отдельного ключа и доплаты, ключ OpenAI, Anthropic, Google Gemini, OpenRouter, DeepSeek, Mistral, Groq или xAI, любой совместимый адрес или своя модель в Ollama и LM Studio. Уровень размышлений выбирается у каждой модели, которая его поддерживает.
+**Чем отвечает.** Ваш аккаунт ChatGPT без отдельного ключа и доплаты, ключ OpenAI, Anthropic, Google Gemini, OpenRouter, DeepSeek, Mistral, Groq или xAI, любой совместимый адрес или своя модель в Ollama и LM Studio. Уровень размышлений выбирается у каждой модели, которая его поддерживает. Пускать ли аккаунт ChatGPT в другие приложения, решает OpenAI. Если он отказал, помощник назовёт причину и предложит подключить другой сервис.
 
 Помощник выключен, пока вы сами его не подключите в «Настройки → HQGram → ИИ-помощник». Перед чтением чатов он спрашивает разрешение. Секретные чаты, чаты под паролем и чаты с запретом копирования ему недоступны. Подробнее: [какие данные уходят](PRIVACY.md) и [как пользоваться](desktop/docs/hqgram-ai.md).
 
@@ -119,7 +119,7 @@ HQGram ставится рядом с официальным Telegram и не з
 
 ### 📷 Съёмка на все объективы
 
-На Android в кружках, в камере из меню вложений и в историях есть линейка зума, как в обычной камере. Тяните её или нажмите на число: телефон сам перейдёт на сверхширокий, основной или телеобъектив, в том числе во время записи. Доступны те камеры, которые телефон открывает приложениям. Выключается в «Настройки → HQGram → Жесты и функции чата».
+На Android в кружках, в камере из меню вложений и в историях есть линейка зума, как в обычной камере. Тяните её или нажмите на число: телефон сам перейдёт на сверхширокий, основной или телеобъектив, в том числе во время записи. В кружке приближение держится, пока вы ведёте пальцем, потом зум возвращается на 1×, а выбранный нажатием объектив остаётся. Доступны те камеры, которые телефон открывает приложениям. Выключается в «Настройки → HQGram → Жесты и функции чата».
 
 ### 📖 Складные экраны
 
@@ -273,7 +273,7 @@ HQGram не связан с Telegram и командой AyuGram. Код рас�
 - ghost mode with per-chat rules: hide read receipts, story views, online and typing status;
 - chats locked with the app passcode or a fingerprint;
 - a local archive of deleted messages and edit history with search, a size limit and encrypted backups;
-- an AI assistant you can chat with: it finds and reads chats you allow, recaps what you missed and the News tab, sends scheduled digests, drafts replies, and sends, forwards, deletes or sorts chats into folders only after you confirm a card. It works with your ChatGPT subscription, an API key (OpenAI, Anthropic, Gemini, OpenRouter and others) or a local model in Ollama or LM Studio. Dictation runs on the device. Pick one of six mascots for it, or none;
+- an AI assistant you can chat with: it finds and reads chats you allow, recaps what you missed and the News tab, sends scheduled digests, drafts replies, and sends, forwards, deletes or sorts chats into folders only after you confirm a card. It works with your ChatGPT account, an API key (OpenAI, Anthropic, Gemini, OpenRouter and others) or a local model in Ollama or LM Studio. Dictation runs on the device. Pick one of six mascots for it, or none;
 - whole-chat translation on Android with Google or the assistant model, without Premium;
 - swipe actions, forwarding without the author, search by message type, messages as a picture and a built-in PDF viewer on Android;
 - chat export to ZIP (HTML and JSON) on Android;

@@ -169,7 +169,7 @@ QString Disclosure(Provider provider) {
 
 QString Cost(Provider provider) {
 	return provider.local ? QString() : provider.subscription()
-		? Text("Uses your ChatGPT plan.", "Расходуется подписка ChatGPT.")
+		? Text("Uses your ChatGPT limits.", "Расходуются лимиты ChatGPT.")
 		: Text("Uses funds from your %1 account.", "Расходуются деньги на счёте %1.")
 			.arg(Recipient(provider));
 }

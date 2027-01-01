@@ -75,6 +75,13 @@ final class Login implements Closeable {
             + (client.isEmpty() ? "&agent_name_hint=HQGram" : consent ? "&prompt=consent" : "");
     }
 
+    /** The browser may go through a VPN while the app does not, so the way is tried before the person signs in. */
+    void reach() throws IOException {
+        try { http.auth("/.well-known/jwks.json"); }
+        catch (Http.Failure e) { if (e.status == 403 || "cancelled".equals(e.code)) throw e; }
+        catch (IOException later) { }
+    }
+
     private Map<String,String> parse(String headers) throws Exception {
         String[] lines = headers.split("\r\n");
         String[] request = lines[0].split(" ", -1);
@@ -134,7 +141,7 @@ final class Login implements Closeable {
     }
 
     String issued(Map<String,String> fields) throws Http.Failure {
-        if (fields.containsKey("error")) throw new Http.Failure("declined");
+        if (fields.containsKey("error")) throw new Http.Failure("declined").because(fields.get("error"));
         String id = fields.getOrDefault("client_id", client);
         if (id.isEmpty() || DYNAMIC.equals(id) || (!client.isEmpty() && !client.equals(id))
                 || fields.getOrDefault("code", "").isEmpty()) throw new Http.Failure("login");
@@ -170,7 +177,10 @@ final class Login implements Closeable {
                     && (!body.has("azp") || id.equals(Http.str(body,"azp")))
                     && body.getAsJsonPrimitive("exp").isNumber()
                     && body.get("exp").getAsBigDecimal().longValueExact() > System.currentTimeMillis()/1000
-                    && !sub.isEmpty() && (subject.isEmpty() || subject.equals(digest(sub)))) return body;
+                    && !sub.isEmpty()) {
+                if (subject.isEmpty() || subject.equals(digest(sub))) return body;
+                throw new Http.Failure("other_account");
+            }
         }
         throw new GeneralSecurityException();
     }

@@ -252,7 +252,7 @@ public class LensBar extends View {
                 return true;
             case MotionEvent.ACTION_POINTER_DOWN:
             case MotionEvent.ACTION_CANCEL:
-                model.cancel();
+                model.drop();
                 disallowParentIntercept(false);
                 invalidate();
                 return true;
@@ -589,6 +589,13 @@ final class LensBarModel {
         dragging = false;
         animating = false;
         snapped = -1;
+    }
+
+    /** The finger is taken away: a listener that waits for the end of a drag hears of it too. */
+    void drop() {
+        boolean moved = dragging;
+        cancel();
+        if (moved && sink != null) sink.onZoom(zoom, false);
     }
 
     void setZoom(float value) {

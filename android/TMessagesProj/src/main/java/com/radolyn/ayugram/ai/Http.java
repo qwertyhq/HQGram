@@ -20,8 +20,11 @@ class Http {
         final String code;
         final int status;
         int retryAfter;
+        /** What the service itself called the trouble, when our own code says less. */
+        String reason = "";
         Failure(String code) { this(code, 0); }
         Failure(String code, int status) { this.code = code; this.status = status; }
+        Failure because(String why) { reason = why == null ? "" : why; return this; }
     }
 
     /** The transport of the own servers has its own failure with the same fields. */
@@ -52,7 +55,8 @@ class Http {
         e = common(e);
         if (!(e instanceof Failure)) return e.getClass().getSimpleName();
         Failure f = (Failure)e;
-        String code = f.code.matches("[A-Za-z0-9_.-]{1,64}") ? f.code : "unknown";
+        String code = f.reason.isEmpty() ? f.code : f.reason;
+        if (!code.matches("[A-Za-z0-9_.-]{1,64}")) code = "unknown";
         return f.status==0 ? code : code+", "+f.status;
     }
 

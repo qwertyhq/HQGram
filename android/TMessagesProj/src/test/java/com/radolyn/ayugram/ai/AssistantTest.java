@@ -117,7 +117,8 @@ public class AssistantTest {
                 JsonObject invalid = data.deepCopy();
                 if (field.equals("exp")) invalid.addProperty(field,1);
                 else invalid.addProperty(field,"other");
-                assertThrows(GeneralSecurityException.class,() -> login.identity(token(invalid),keys,"issued"));
+                Class<? extends Exception> expected = field.equals("sub") ? Http.Failure.class : GeneralSecurityException.class;
+                assertThrows(expected,() -> login.identity(token(invalid),keys,"issued"));
             }
             String jwt = token(data);
             int i = jwt.lastIndexOf('.')+1;
@@ -152,8 +153,11 @@ public class AssistantTest {
             assertTrue(response.endsWith("Return"));
             assertFalse(response.contains("secret"));
             assertEquals("issued",login.issued(fields.get(2,TimeUnit.SECONDS)));
-            assertEquals("declined",assertThrows(Http.Failure.class,
-                () -> login.issued(Map.of("error","access_denied"))).code);
+            Http.Failure declined = assertThrows(Http.Failure.class,() -> login.issued(Map.of("error","access_denied")));
+            assertEquals("declined",declined.code);
+            assertEquals("access_denied",Http.detail(declined));
+            assertEquals("unknown",Http.detail(assertThrows(Http.Failure.class,
+                () -> login.issued(Map.of("error","<b>name@example.com</b>")))));
         }
     }
 
@@ -192,6 +196,58 @@ public class AssistantTest {
             assertEquals("",other.client);
             assertTrue(account.get("host").startsWith("urn:uuid:"));
         }
+    }
+
+    @Test public void anotherAccountIsNamedAsSuch() throws Exception {
+        Memory memory = new Memory();
+        Account account = signIn(memory,Login.DIRECT);
+        try (Login login = new Login("issued",Login.digest("somebody else"),client())) {
+            body = "{\"id_token\":\""+token(claims(login))+"\",\"access_token\":\"access\",\"expires_in\":60}";
+            Http.Failure other = assertThrows(Http.Failure.class,
+                () -> account.exchange(login,Map.of("code","one","client_id","issued")));
+            assertEquals("other_account",other.code);
+        }
+        assertTrue(account.enabled());
+    }
+
+    @Test public void blockedNetworkIsNoticedBeforeAndAfterTheBrowser() throws Exception {
+        status = 403;
+        body = "{\"error\":{\"code\":\"unsupported_country_region_territory\",\"message\":\"no\"}}";
+        try (Login login = new Login("","",client())) {
+            assertEquals(403,assertThrows(Http.Failure.class,login::reach).status);
+            Http.Failure late = assertThrows(Http.Failure.class,
+                () -> new Account(new Memory()).exchange(login,Map.of("code","one","client_id","issued")));
+            assertEquals(403,late.status);
+            assertEquals("unsupported_country_region_territory, 403",Http.detail(late));
+        }
+        status = 503;
+        try (Login login = new Login("","",client())) { login.reach(); }
+    }
+
+    @Test public void lostConnectionRepeatsTheExchange() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        Http shaky = new Http() {
+            @Override HttpURLConnection open(URL url) throws IOException {
+                if (calls.getAndIncrement() == 0) throw new SocketException("Software caused connection abort");
+                return client().open(url);
+            }
+        };
+        Account account = new Account(new Memory());
+        try (Login login = new Login("","",shaky)) {
+            body = "{\"id_token\":\""+token(claims(login))+"\",\"access_token\":\"access\",\"expires_in\":60,\"scope\":\""+Login.DIRECT+"\"}";
+            account.exchange(login,Map.of("code","one","client_id","issued"));
+        }
+        assertTrue(account.enabled());
+        assertEquals(3,calls.get());
+    }
+
+    @Test public void refusalsTellWhatToDo() {
+        for (String code : List.of("subscription_sharing_user_not_eligible","chatpass_v2_scope_not_authorized"))
+            assertEquals(org.telegram.messenger.R.string.HqAiNotEligible,Account.refusal(new Http.Failure(code,403)));
+        assertEquals(org.telegram.messenger.R.string.HqAiRegion,
+            Account.refusal(new Http.Failure("unsupported_country_region_territory",403)));
+        assertEquals(0,Account.refusal(new Http.Failure("expired",401)));
+        assertEquals(0,Account.refusal(new Http.Failure("server_error",503)));
     }
 
     @Test public void sharedRefresh() throws Exception {

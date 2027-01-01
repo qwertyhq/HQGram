@@ -132,6 +132,15 @@ final class Account {
         if (!history.get(0).turns.isEmpty() || !history.get(0).attached.isEmpty()) Conversation.select(history,new Conversation());
         set(key,null);
     }
+    /** Why OpenAI does not answer this account at all, 0 when the trouble is another one. */
+    static int refusal(Http.Failure failure) {
+        return switch (failure.code) {
+            case "subscription_sharing_user_not_eligible", "chatpass_v2_scope_not_authorized",
+                "chatpass_v2_invalid_authorization_context" -> org.telegram.messenger.R.string.HqAiNotEligible;
+            default -> failure.status == 403 ? org.telegram.messenger.R.string.HqAiRegion : 0;
+        };
+    }
+
     boolean subscription() { return subscription(record); }
     private static boolean subscription(JsonObject from) {
         return !get(from,"access_token").isEmpty() && Arrays.asList(get(from,"scope").split(" ")).contains(Login.DIRECT);
@@ -203,16 +212,25 @@ final class Account {
 
     void exchange(Login login, Map<String,String> fields) throws Exception {
         String client = login.issued(fields);
-        JsonObject tokens;
+        JsonObject tokens = null;
         try {
-            tokens = login.http.grant(client,"grant_type","authorization_code",
-                "code",fields.get("code"),"code_verifier",login.verifier,"redirect_uri",login.redirect);
+            // The phone often changes its network on the way back from the browser.
+            for (int i = 0; tokens == null; i++) try {
+                tokens = login.http.grant(client,"grant_type","authorization_code",
+                    "code",fields.get("code"),"code_verifier",login.verifier,"redirect_uri",login.redirect);
+            } catch (Http.Failure answered) {
+                throw answered;
+            } catch (IOException lost) {
+                login.http.check();
+                if (i == 2) throw lost;
+                Thread.sleep(1000);
+            }
         } catch (Http.Failure failure) {
             synchronized (this) {
                 login.http.check();
                 if (login.subject.isEmpty() && "invalid_grant".equals(failure.code)) retry = client;
             }
-            throw new Http.Failure("login");
+            throw new Http.Failure("login",failure.status).because(failure.code);
         }
         JsonObject jwks = login.http.auth("/.well-known/jwks.json");
         JsonObject identity = login.identity(str(tokens,"id_token"),jwks.getAsJsonArray("keys"),client);

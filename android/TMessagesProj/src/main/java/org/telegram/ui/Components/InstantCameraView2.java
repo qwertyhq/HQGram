@@ -136,6 +136,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
     private int zoomPointerId2 = -1;
 
     private boolean pinchZoomActive;
+    private boolean lensDragActive;
     private boolean heavyOperationsStopped;
     private float previousWindowBrightness = Float.NaN;
     private int textureViewSize;
@@ -1089,6 +1090,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
     private void clearZoomControls() {
         if (zoomResetAnimator != null) zoomResetAnimator.cancel();
         pinchZoomActive = false;
+        lensDragActive = false;
         zoomProgress = 0f;
         boundLenses = null;
         lensBar.bind(null, null);
@@ -1096,10 +1098,15 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
     }
 
     private void onLensZoom(float ratio, boolean dragging) {
+        boolean released = lensDragActive && !dragging;
+        lensDragActive = dragging;
         if (boundLenses == null || session == null || capabilities == null) return;
+        // A second finger has turned the drag into a pinch, that one returns by itself.
+        if (released && pinchZoomActive) return;
         if (zoomResetAnimator != null) zoomResetAnimator.cancel();
         zoomProgress = capabilities.progressForZoom(ratio);
         session.setZoom(zoomProgress);
+        if (released) animateZoomReset();
     }
 
     private void togglePreviewMuted() {
@@ -1203,7 +1210,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
     private void animateZoomReset() {
         if (session == null) return;
         if (zoomResetAnimator != null) zoomResetAnimator.cancel();
-        // As in the original camera, a pinch lasts while the fingers are down. A zoom chosen on the strip stays.
+        // As in the original camera, the zoom lasts while the fingers are down. Only a lens tapped on the strip stays.
         zoomResetAnimator = ValueAnimator.ofFloat(zoomProgress, boundLenses == null ? 0f : capabilities.progressForZoom(1f));
         zoomResetAnimator.setDuration(350L);
         zoomResetAnimator.addUpdateListener(animation -> {

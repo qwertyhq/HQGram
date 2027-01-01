@@ -935,6 +935,14 @@ bool Failure::limit() const {
 	return code == u"subscription_sharing_usage_limit_exceeded"_q;
 }
 
+bool Failure::refused() const {
+	return ActiveProvider().subscription() && accessError.isEmpty()
+		&& (status == 403
+			|| code == u"subscription_sharing_user_not_eligible"_q
+			|| code == u"chatpass_v2_scope_not_authorized"_q
+			|| code == u"chatpass_v2_invalid_authorization_context"_q);
+}
+
 QString ErrorText(const Failure &failure) {
 	if (failure.code == u"invalid_endpoint"_q) {
 		return Text("Use HTTPS or a private network address.",
@@ -978,11 +986,20 @@ QString ErrorText(const Failure &failure) {
 			.arg(Recipient(ActiveProvider()));
 	} else if (failure.code == u"subscription_sharing_user_not_eligible"_q
 		|| failure.code == u"chatpass_v2_scope_not_authorized"_q
-		|| failure.code == u"chatpass_v2_invalid_authorization_context"_q
-		|| failure.status == 403) {
-		return Text("The assistant is not available for this ChatGPT account "
-			"or in your country.",
-			"Помощник недоступен для этого аккаунта ChatGPT или в вашей стране.");
+		|| failure.code == u"chatpass_v2_invalid_authorization_context"_q) {
+		return Text("OpenAI does not let this ChatGPT account answer in other apps. "
+			"The reason may be its plan or a workspace administrator. "
+			"Connect another service or your own model.",
+			"OpenAI не разрешает этому аккаунту ChatGPT отвечать в других приложениях. "
+			"Причина может быть в тарифе или в запрете администратора. "
+			"Подключите другой сервис или свою модель.");
+	} else if (failure.status == 403) {
+		return Text("OpenAI does not accept requests from the network HQGram is using. "
+			"This happens in countries without ChatGPT. "
+			"If a VPN is on, check that HQGram goes through it too.",
+			"OpenAI не принимает запросы из сети, через которую работает HQGram. "
+			"Так бывает в странах, где нет ChatGPT. "
+			"Если включён VPN, проверьте, что HQGram тоже работает через него.");
 	} else if (failure.code == u"sign_in_required"_q
 		|| failure.code == u"subscription_sharing_invalid_user"_q
 		|| failure.status == 401) {

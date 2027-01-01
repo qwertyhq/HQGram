@@ -343,9 +343,9 @@ void Fill(
 		Check(box, controller, state);
 	});
 	AddLine(rows, {
-		.title = Text("ChatGPT (subscription)", "ChatGPT (подписка)"),
+		.title = u"ChatGPT"_q,
 		.detail = SignedIn() ? Email()
-			: Text("Sign in to use your plan", "Войдите, чтобы пользоваться подпиской"),
+			: Text("Sign in with your account, no key needed", "Вход в аккаунт, ключ не нужен"),
 		.radio = active.subscription(),
 	}, [=] {
 		StopCheck(state);

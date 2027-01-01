@@ -78,6 +78,23 @@ public class LensBarTest {
         assertFalse(events.dragging.get(events.dragging.size() - 1));
     }
 
+    @Test public void aDragTakenAwayStillEndsForTheListener() {
+        Events events = new Events();
+        LensBarModel model = model(events);
+        assertTrue(model.down(200f, 28f));
+        model.drop();
+        assertTrue("A touch without a drag has nothing to end", events.values.isEmpty());
+        assertTrue(model.down(200f, 28f));
+        model.move(150f, 28f, 4f);
+        int count = events.values.size();
+        model.drop();
+        assertEquals(count + 1, events.values.size());
+        assertEquals(model.zoom, events.values.get(count), EPSILON);
+        assertFalse(events.dragging.get(count));
+        model.drop();
+        assertEquals(count + 1, events.values.size());
+    }
+
     @Test public void theFirstMoveDoesNotJumpByTheTouchSlop() {
         LensBarModel model = model(new Events());
         model.setZoom(2f);

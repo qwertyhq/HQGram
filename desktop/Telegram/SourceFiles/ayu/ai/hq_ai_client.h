@@ -34,6 +34,8 @@ struct Failure {
 	QByteArray body;
 
 	[[nodiscard]] bool limit() const;
+	// Signing in again will not help, another service will.
+	[[nodiscard]] bool refused() const;
 	[[nodiscard]] bool tooLong() const {
 		return status == 413 || code == "context_length_exceeded";
 	}

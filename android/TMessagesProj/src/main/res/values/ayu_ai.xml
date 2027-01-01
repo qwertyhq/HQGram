@@ -1,6 +1,6 @@
 <resources>
     <string name="HqAiTitle">AI assistant</string>
-    <string name="HqAiInfo">Find out what a chat is about or get help replying with your ChatGPT subscription. Only when you ask, names, times and message text from this chat are sent to OpenAI. The assistant also sends photos and files you attach to the conversation. Phone numbers from profiles are never sent.</string>
+    <string name="HqAiInfo">Find out what a chat is about or get help replying with your ChatGPT account. Only when you ask, names, times and message text from this chat are sent to OpenAI. The assistant also sends photos and files you attach to the conversation. Phone numbers from profiles are never sent.</string>
     <string name="HqAiContinue">Continue with ChatGPT</string>
     <string name="HqAiWait">Complete sign-in in your browser</string>
     <string name="HqAiReturn">Return to HQGram.</string>
@@ -9,19 +9,19 @@
     <string name="HqAiLoginError">Could not sign in. Try again.</string>
     <string name="HqAiDeclined">Sign-in was declined.</string>
     <string name="HqAiSave">Could not save your sign-in. Check free space on your device.</string>
-    <string name="HqAiPermission">ChatGPT did not allow this app to use your subscription. Sign in again and grant access to enable the assistant.</string>
+    <string name="HqAiPermission">You are signed in, but ChatGPT did not let HQGram answer with this account. Tap “Continue with ChatGPT” and confirm access. If the sign-in page does not offer it, connect another service or your own model.</string>
     <string name="HqAiOther">Use another ChatGPT account</string>
     <string name="HqAiUsage">Manage usage</string>
     <string name="HqAiReset">Reset chat permissions</string>
     <string name="HqAiResetDone">The assistant will ask for permission in each chat again.</string>
     <string name="HqAiOut">Sign out</string>
     <string name="HqAiLocal">Signed out locally. Disconnect HQGram in ChatGPT settings to finish.</string>
-    <string name="HqAiIntro">You are using your own ChatGPT subscription</string>
-    <string name="HqAiDetails">The assistant uses your ChatGPT subscription. You can check usage and limits in ChatGPT settings.</string>
+    <string name="HqAiIntro">You’re using your ChatGPT plan</string>
+    <string name="HqAiDetails">The assistant uses the limits of your ChatGPT plan. You can check them in ChatGPT settings.</string>
     <string name="HqAiGot">Got it</string>
     <string name="HqAiModel">Model</string>
     <string name="HqAiChoose">Choose a model</string>
-    <string name="HqAiNone">No models available for this ChatGPT account.</string>
+    <string name="HqAiNone">No models are available to this ChatGPT account. Connect another service or your own model.</string>
     <string name="HqAiTest">Check connection</string>
     <string name="HqAiWorks">It works</string>
     <string name="HqAiLimit">ChatGPT limit reached</string>
@@ -32,6 +32,10 @@
     <string name="HqAiErrorCode">Code: %1$s</string>
     <string name="HqAiIncomplete">ChatGPT could not finish the answer. Try again.</string>
     <string name="HqAiUnavailable">The assistant is not available for this ChatGPT account or in your country.</string>
+    <string name="HqAiElse">Connect another service</string>
+    <string name="HqAiNotEligible">OpenAI does not let this ChatGPT account answer in other apps. The reason may be its plan or a workspace administrator. Connect another service or your own model.</string>
+    <string name="HqAiRegion">OpenAI does not accept requests from the network HQGram is using. This happens in countries without ChatGPT. If a VPN is on, check that HQGram goes through it too.</string>
+    <string name="HqAiOtherAccount">This is a different ChatGPT account. To switch, tap “Use another ChatGPT account”.</string>
     <string name="HqAiAgain">Please sign in to ChatGPT again.</string>
     <string name="HqAiRenew">Could not renew access. Try again later.</string>
     <string name="HqAiError">ChatGPT is temporarily unavailable. Try again later.</string>
@@ -64,7 +68,7 @@
     <string name="HqAiWarmPrompt">Make the selected draft warmer.</string>
     <string name="HqAiFormalPrompt">Make the selected draft more formal.</string>
     <string name="HqAiFailed">Could not prepare three replies. Try again.</string>
-    <string name="HqAiCost">Uses your ChatGPT subscription</string>
+    <string name="HqAiCost">Uses your ChatGPT limits</string>
     <string name="HqAiMe">Me</string>
     <string name="HqAiParticipant">Participant</string>
     <string name="HqAiPhoto">[photo]</string>
@@ -304,8 +308,8 @@
     <string name="HqAiShowChats">Show chats</string>
 
     <string name="HqAiProviderTitle">Response provider</string>
-    <string name="HqAiProviderChatGPT">ChatGPT (subscription)</string>
-    <string name="HqAiProviderSubscription">Uses your ChatGPT subscription</string>
+    <string name="HqAiProviderChatGPT">ChatGPT</string>
+    <string name="HqAiProviderSubscription">Sign in with your account, no key needed</string>
     <string name="HqAiProviderManage">Manage %1$s</string>
     <string name="HqAiProviderByKey">API key</string>
     <string name="HqAiProviderLocal">Local model</string>

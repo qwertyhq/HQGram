@@ -108,7 +108,9 @@ public final class SignInService extends Service {
 
     private void runLogin(boolean different) {
         int result = R.string.HqAiLoginError;
+        String why = "";
         try (Login attempt = AiSettings.account.begin(different)) {
+            attempt.reach();
             String url = attempt.url(AiSettings.account.get("host"),!different &&
                 AiSettings.account.signedIn() && !AiSettings.account.enabled());
             AndroidUtilities.runOnUIThread(() -> {
@@ -129,21 +131,26 @@ public final class SignInService extends Service {
         } catch (Http.Failure e) {
             if ("declined".equals(e.code)) result = R.string.HqAiDeclined;
             if ("save".equals(e.code)) result = R.string.HqAiSave;
-        } catch (Exception ignored) { }
+            if (e.status == 403) result = R.string.HqAiRegion;
+            if ("other_account".equals(e.code)) result = R.string.HqAiOtherAccount;
+            else why = Http.detail(e);
+        } catch (Exception e) { why = Http.detail(e); }
         int message = result;
+        String code = why;
         AndroidUtilities.runOnUIThread(() -> {
-            if (active == this) finish(message);
+            if (active == this) finish(message,code);
         });
     }
 
-    private void finish(int message) {
+    private void finish(int message) { finish(message,""); }
+    private void finish(int message,String why) {
         AndroidUtilities.cancelRunOnUIThread(timeout);
         if (login != null) login.close();
         if (active == this) active = null;
         stopForeground(true);
         stopSelf();
         if (message==0) ChatSession.clear();
-        AiSettings.changed(message);
+        AiSettings.changed(message,why);
     }
 
     @Override public void onDestroy() {
