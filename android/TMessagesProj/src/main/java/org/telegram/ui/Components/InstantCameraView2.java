@@ -51,13 +51,14 @@ import android.view.animation.OvershootInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.RequiresApi;
 import androidx.core.graphics.ColorUtils;
 
-import com.radolyn.ayugram.camera.LensBar;
 import com.radolyn.ayugram.camera.Lenses;
+import com.radolyn.ayugram.camera.RoundZoomSlider;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
@@ -104,15 +105,20 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
     private final int recordingGuid;
     private final boolean secretChat;
     /** Only the circle and one camera, no display metadata: a secret chat, or the server hasn't enabled them. Read once per recording. */
-    private boolean plainRound;
+    private boolean plainRound, dualAllowed, shapesLocked;
     private final View parentView;
     private final CameraContainer cameraContainer;
     private final RoundVideoProgressView progressView;
     private final FrameLayout previewContainer;
     private final TextureView textureView;
     private final BackupImageView textureOverlayView;
-    private final LensBar lensBar;
+    private final RoundZoomSlider zoomSlider;
+    private BlurredBackgroundDrawable zoomGlass;
     private Lenses boundLenses;
+    private RoundVideoSession.CameraFacing boundFacing; // null: the zoom has no controls now
+    private float boundMin, boundMax;
+    /** The chosen lens, or where a drag has left the zoom: it stays, a pinch comes back to it. */
+    private float keptZoom = 1f;
     private final LinearLayout buttonsLayout;
     private final FlashViews.ImageViewInvertable switchCameraButton;
     private final FlashViews.ImageViewInvertable flashButton;
@@ -165,7 +171,6 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
     private int zoomPointerId2 = -1;
 
     private boolean pinchZoomActive;
-    private boolean lensDragActive;
     private boolean zoomDragActive;
     private boolean holdZoomActive;
     private float zoomDragStartX, zoomDragStartRatio;
@@ -293,10 +298,6 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
                 LayoutHelper.MATCH_PARENT,
                 Gravity.FILL
         ));
-        lensBar = new LensBar(context);
-        previewContainer.addView(lensBar, LayoutHelper.createFrame(
-                LayoutHelper.WRAP_CONTENT, 56, Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM
-        ));
         // room for the arc under the circle
         progressView.addView(previewContainer, LayoutHelper.createFrame(
                 LayoutHelper.MATCH_PARENT,
@@ -324,6 +325,10 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         // cancelled by the slide: the mouth stays where the button was let go, while the composer springs back
         genieView.mouthShift = () -> !Float.isNaN(closeMouthShift) ? closeMouthShift : delegate != null ? delegate.getRecordButtonSlide() : 0f;
         addView(genieView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
+
+        // the lenses under the circle; the row comes after it, so that it gets its touches first
+        zoomSlider = new RoundZoomSlider(context, resourcesProvider);
+        addView(zoomSlider, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
 
         buttonsLayout = new LinearLayout(context) {
             @Override
@@ -387,8 +392,12 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         shapeIsland.setListener(new VideoMessageShapeIsland.Listener() {
             @Override
             public void onShapeSelected(int shape) {
+                if (shapesLocked && shape != RoundVideoShapes.CIRCLE) {
+                    shapeIsland.setSelected(RoundVideoShapes.CIRCLE);
+                    Toast.makeText(ApplicationLoader.applicationContext, LocaleController.getString(R.string.HqRoundShapesPremium), Toast.LENGTH_LONG).show();
+                    return;
+                }
                 currentShape = shape;
-                if (boundLenses != null) lensBar.requestLayout();
                 if (session != null) session.setDisplayShape(shape);
                 MessagesController.getGlobalMainSettings().edit().putInt("vm_last_shape", shape).apply();
                 startShapeMorph();
@@ -425,14 +434,6 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         addView(muteImageView, LayoutHelper.createFrame(48, 48, Gravity.CENTER));
 
         textureView.setOnTouchListener(this::handleZoomTouch);
-        lensBar.setOnTouchListener((view, event) -> {
-            // A pinch can start on a button. LensBar still needs the second down to cancel its tap.
-            int action = event.getActionMasked();
-            if (action == MotionEvent.ACTION_POINTER_DOWN || pinchZoomActive) {
-                handleZoomTouch(view, event);
-            }
-            return false;
-        });
         super.setVisibility(INVISIBLE);
     }
 
@@ -457,6 +458,9 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         shapeGlass = factory.create(shapeIsland, colorProvider);
         shapeGlass.setPadding(0);
         shapeIsland.setGlass(shapeGlass);
+        zoomGlass = factory.create(zoomSlider, colorProvider);
+        zoomGlass.setPadding(0);
+        zoomSlider.setGlass(zoomGlass);
         for (View button : new View[]{flashButton, switchCameraButton, dualButton}) {
             BlurredBackgroundDrawable island = factory.create(button, colorProvider);
             island.setPadding(dp(3));
@@ -632,6 +636,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
             if (session != null) return;
         }
         capabilities = null;
+        keptZoom = 1f;
         closing = false;
         decidedSize = 0;
         genieLayoutWaited = false;
@@ -661,7 +666,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
                 .setFrameRate(SharedSettings.roundVideoFrameRate.get())
                 .setCompositionEnabled(SharedSettings.roundVideoComposition.get())
                 .setAppendOnlyOutput(secretChat)
-                .setDisplayMetadataEnabled(!plainRound)
+                .setDisplayMetadataEnabled(!plainRound && !shapesLocked)
                 .setListener(sessionListener)
                 .setOutputListener(upload)
                 .setScreenFlashController(this::setScreenFlashEnabled)
@@ -675,7 +680,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         cameraContainer.setTranslationX(0f);
         cameraContainer.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
         resetDual();
-        if (plainRound) {
+        if (plainRound || shapesLocked) {
             currentShape = RoundVideoShapes.CIRCLE;
         }
         session.setDisplayShape(currentShape);
@@ -902,6 +907,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         // Refused once the result was delivered: the recording is being sent.
         final boolean fromPreview = isPaused(); // deleted from the preview (the trash), not cancelled
         if (session == null || !session.cancel()) return;
+        clearZoomControls();
         closing = true;
         cancelledFromPreview = fromPreview;
         cancelledBySlide = byGesture && !fromPreview;
@@ -1047,13 +1053,13 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         }
     }
 
-    private int circleTop, controlsRowTop;
+    private int circleTop, controlsRowTop, controlsColumnLeft;
 
     /** The circle's size for a width × height view (its top in {@link #circleTop}). */
     private int measureCircle(int width, int height) {
         final int roomTop = AndroidUtilities.statusBarHeight + dp(24);
         int controlsTop = height - dp(CONTROLS_ROOM);
-        int rowTop = height - getPaddingBottom() - dp(ISLAND + 6 + 40), columnLeft = 0;
+        int rowTop = height - getPaddingBottom() - dp(ISLAND + 6 + 40), columnLeft = width - dp(16 + ISLAND);
         final boolean anchored = delegate.getRecordControlsAnchor(anchorLoc);
         if (anchored) {
             final int lockCx = anchorLoc[0], lockCy = anchorLoc[1];
@@ -1077,6 +1083,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         }
         circleTop = top;
         controlsRowTop = rowTop;
+        controlsColumnLeft = columnLeft;
         return newSize;
     }
 
@@ -1106,17 +1113,13 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
             cameraContainer.getLayoutParams().width = newSize + inset * 2;
             cameraContainer.getLayoutParams().height = newSize + inset * 2;
         }
-        if (boundLenses != null) {
-            // The heart narrows towards the bottom. Keep the labels above its tip and the camera controls.
-            LayoutParams bar = (LayoutParams) lensBar.getLayoutParams();
-            int width = Math.min(newSize, MeasureSpec.getSize(widthMeasureSpec));
-            bar.height = Math.min(dp(56), newSize / 3);
-            bar.leftMargin = bar.rightMargin = (newSize - width) / 2 + width / 7;
-            float labelInset = currentShape == RoundVideoShapes.HEART ? 0.30f
-                    : currentShape == RoundVideoShapes.CIRCLE ? 0.17f : 0.22f;
-            int margin = Math.round(newSize * labelInset) - bar.height / 6;
-            bar.bottomMargin = Math.min(newSize - bar.height, Math.max(margin, top + newSize - controlsRowTop + dp(8)));
-        }
+        // the lenses: under the arc when the row leaves room for them, else over the circle's bottom
+        final LayoutParams lenses = (LayoutParams) zoomSlider.getLayoutParams();
+        final int pillTop = Math.min(top + newSize + dp(32), controlsRowTop - dp(8 + RoundZoomSlider.PILL_DP));
+        zoomSlider.measure(0, 0);
+        lenses.topMargin = pillTop + dp(RoundZoomSlider.PILL_DP + RoundZoomSlider.PILL_BOTTOM_DP) - zoomSlider.getMeasuredHeight();
+        // between the edges of the stop's column and its mirror: the play-once button is beside the pill
+        lenses.width = Math.max(dp(160), Math.min(zoomSlider.getMeasuredWidth(), 2 * controlsColumnLeft - MeasureSpec.getSize(widthMeasureSpec)));
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
     }
 
@@ -1196,7 +1199,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
     }
 
     private void setDualEnabled(boolean enabled, boolean animated) {
-        dualButton.setVisibility(plainRound || isDualRuledOut() ? GONE : VISIBLE);
+        dualButton.setVisibility(!dualAllowed || isDualRuledOut() ? GONE : VISIBLE);
         dualButton.setEnabled(enabled);
         dualButton.setClickable(enabled);
         dualButton.animate().cancel();
@@ -1212,7 +1215,12 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
     }
 
     private void updatePlainRound() {
-        plainRound = secretChat || !MessagesController.getInstance(currentAccount).config.roundVideoEffectsEnabled.get();
+        // Telegram opens the shapes and the second camera to an account with a switch on its server. The shapes come
+        // with Premium: Telegram Desktop gives them by that alone, so do we. The second camera waits for the switch.
+        final boolean opened = MessagesController.getInstance(currentAccount).config.roundVideoEffectsEnabled.get();
+        plainRound = secretChat;
+        dualAllowed = !secretChat && opened;
+        shapesLocked = !opened && !UserConfig.getInstance(currentAccount).isPremium();
     }
 
     /** A dimmed island says "not now"; where both cameras cannot be had at all there is no island. */
@@ -1222,7 +1230,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
 
     private void updateDualAvailability() {
         if (dualButton == null || session == null) return;
-        final boolean available = !plainRound && session.isDualPipAvailable();
+        final boolean available = dualAllowed && session.isDualPipAvailable();
         if (available == dualButton.isEnabled()) {
             if (!available && dualButton.getVisibility() == VISIBLE && isDualRuledOut()) setDualEnabled(false, false);
             return;
@@ -1256,7 +1264,10 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         if (session == null || stateInfo == null || !stateInfo.canControlCamera()
                 || cameraFlipInProgress || !session.isDualPipAvailable()) return;
         dualOn = !dualOn;
-        if (dualOn) clearZoomControls();
+        if (dualOn) {
+            keptZoom = 1f;
+            clearZoomControls();
+        }
         else cancelPipTouch();
         if (!dualOn && !dualSwapped && pipK > 0.95f && swapK < 0.001f) startPipExit();
         if (!dualOn && dualSwapped) startSwap(); // tucked away: the main camera is the main picture again
@@ -1667,7 +1678,10 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
     /** The record button held and slid up beside the lock: k 0..1 → 1×..max in log scale. */
     public void vmHoldZoom(float k) {
         if (!canZoom() || capabilities.getMaximumZoomRatio() <= 1f) return;
-        holdZoomActive = true;
+        if (!holdZoomActive) {
+            holdZoomActive = true;
+            updateZoomSlider();
+        }
         final float max = Math.min(10f, capabilities.getMaximumZoomRatio());
         setGestureZoom((float) Math.exp(k * Math.log(max)));
     }
@@ -1684,6 +1698,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
     public void vmHoldZoomEnd() {
         if (!holdZoomActive) return;
         holdZoomActive = false;
+        updateZoomSlider();
         animateZoomReset();
     }
 
@@ -2012,6 +2027,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         if (sentHidden) return; // sent: they stay gone through the flight
         if (show == rowShown) return;
         rowShown = show;
+        updateZoomSlider();
         animateArcFade(show);
         if (!show && lastBitmap != null && !lastBitmap.isRecycled()) {
             // the preview strip shows this frame, blurred, until the file's own thumbnails are ready: never an empty strip
@@ -2053,6 +2069,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         final float to = on ? 1f : 0f;
         if (lockGateK == to) return;
         lockGateK = to;
+        updateZoomSlider();
         if (!rowShown) return;
         final int n = buttonsLayout.getChildCount();
         for (int i = 0; i < n; i++) {
@@ -2669,6 +2686,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
             }
             if (shapeGlass != null) shapeGlass.updateColors();
             shapeIsland.invalidate();
+            zoomSlider.updateColors();
             Activity activity = delegate.getParentActivity();
             if (activity == null) return;
             WindowManager.LayoutParams at = activity.getWindow().getAttributes();
@@ -2705,16 +2723,38 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
                 && capabilities.getFlashType() != RoundVideoSession.FlashType.NONE);
         if (!canZoom()) {
             clearZoomControls();
-        } else if (capabilities.getLenses() != boundLenses) {
-            clearZoomControls();
-            boundLenses = capabilities.getLenses();
-            if (boundLenses != null) {
-                zoomProgress = capabilities.progressForZoom(1f);
-                previewContainer.setMotionEventSplittingEnabled(false);
-                lensBar.bind(boundLenses, this::onLensZoom);
-            }
+        } else if (boundFacing != capabilities.getActiveFacing() || boundLenses != capabilities.getLenses()
+                || boundMin != capabilities.zoomForProgress(0f) || boundMax != capabilities.zoomForProgress(1f)) {
+            bindZoomControls();
         }
         updateFlashIcon();
+    }
+
+    private void bindZoomControls() {
+        final RoundVideoSession.CameraFacing facing = capabilities.getActiveFacing();
+        if (lastFacing != facing) keptZoom = 1f; // the other camera has its own lenses
+        clearZoomControls();
+        lastFacing = boundFacing = facing;
+        boundLenses = capabilities.getLenses();
+        boundMin = capabilities.zoomForProgress(0f);
+        boundMax = capabilities.zoomForProgress(1f);
+        keptZoom = Math.max(boundMin, Math.min(boundMax, keptZoom));
+        zoomProgress = capabilities.progressForZoom(keptZoom);
+        // after a pause the camera starts at 1× again
+        if (keptZoom != 1f) session.setZoom(zoomProgress);
+        sliderBound = SharedSettings.cameraLenses.get() && zoomSlider.bind(boundLenses, facing == RoundVideoSession.CameraFacing.FRONT,
+                boundMin, boundMax, keptZoom, this::onSliderZoom);
+        updateZoomSlider();
+    }
+
+    private RoundVideoSession.CameraFacing lastFacing;
+    private boolean sliderBound;
+
+    /** With the row of buttons, and while a gesture zooms: the held button's too, when the row is still hidden. */
+    private void updateZoomSlider() {
+        final boolean gesture = pinchZoomActive || zoomDragActive || holdZoomActive;
+        zoomSlider.setShown(sliderBound && rowShown && !sentHidden && (lockGateK > 0f || gesture));
+        if (sliderBound) zoomSlider.setExternalZoomGestureActive(gesture);
     }
 
     private boolean canZoom() {
@@ -2730,26 +2770,23 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         zoomResetAnimator = null;
         pinchZoomActive = false;
         zoomPointerId1 = zoomPointerId2 = -1;
-        lensDragActive = false;
         zoomDragActive = false;
         holdZoomActive = false;
         zoomProgress = 0f;
-        if (boundLenses != null) {
-            boundLenses = null;
-            lensBar.bind(null, null);
-            previewContainer.setMotionEventSplittingEnabled(true);
+        boundFacing = null;
+        boundLenses = null;
+        if (sliderBound) {
+            sliderBound = false;
+            zoomSlider.unbind();
         }
     }
 
-    private void onLensZoom(float ratio, boolean dragging) {
-        boolean released = lensDragActive && !dragging;
-        lensDragActive = dragging;
-        // A second finger has turned the drag into a pinch, that one returns by itself.
-        if (boundLenses == null || !canZoom() || pinchZoomActive || zoomDragActive || holdZoomActive) return;
+    private void onSliderZoom(float ratio) {
+        if (!canZoom() || pinchZoomActive || zoomDragActive || holdZoomActive) return;
         if (zoomResetAnimator != null) zoomResetAnimator.cancel();
+        keptZoom = ratio;
         zoomProgress = capabilities.progressForZoom(ratio);
         session.setZoom(zoomProgress);
-        if (released) animateZoomReset();
     }
 
     private void setGestureZoom(float ratio) {
@@ -2761,7 +2798,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
     private void applyZoomProgress(float progress) {
         zoomProgress = progress;
         session.setZoom(progress);
-        if (boundLenses != null) lensBar.setZoom(capabilities.zoomForProgress(progress), false);
+        if (sliderBound) zoomSlider.setZoom(capabilities.zoomForProgress(progress));
     }
 
     private void togglePreviewMuted() {
@@ -2790,7 +2827,8 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         }
         if (!canZoom()) return true;
         if (action == MotionEvent.ACTION_DOWN) {
-            // A tap during the return to 1× leaves the animation running.
+            if (zoomSlider.isPressed()) return true; // the finger on the slider has the zoom
+            // A tap during the return of the zoom leaves the animation running.
             pinchZoomActive = false;
             zoomDragActive = false;
             zoomDragStartX = event.getX();
@@ -2807,6 +2845,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
             pinchZoomActive = true;
             zoomDragActive = false;
             pinchStartProgress = zoomProgress;
+            updateZoomSlider();
             return true;
         }
         if (action == MotionEvent.ACTION_MOVE && pinchZoomActive) {
@@ -2822,13 +2861,14 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
             return true;
         }
         if (action == MotionEvent.ACTION_MOVE && event.getPointerCount() == 1 && zoomPointerId1 != -1) {
-            // A horizontal drag on or outside the picture doubles the zoom every 30 dp.
+            // A horizontal drag on or outside the picture doubles the zoom every 30 dp, and leaves it there.
             if (!zoomDragActive) {
                 float dx = event.getX() - zoomDragStartX;
                 if (Math.abs(dx) <= dp(10)) return true;
                 zoomDragActive = true;
                 zoomDragStartX += Math.signum(dx) * dp(10);
                 zoomDragStartRatio = capabilities.zoomForProgress(zoomProgress);
+                updateZoomSlider();
             }
             setGestureZoom(zoomDragStartRatio * (float) Math.pow(2, (zoomDragStartX - event.getX()) / dp(30)));
             return true;
@@ -2857,16 +2897,27 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         zoomPointerId1 = -1;
         zoomPointerId2 = -1;
         if (!pinchZoomActive && !zoomDragActive) return;
+        final boolean pinched = pinchZoomActive;
         pinchZoomActive = false;
         zoomDragActive = false;
+        updateZoomSlider();
+        if (!canZoom()) return;
+        final float ratio = capabilities.zoomForProgress(zoomProgress);
+        if (!pinched) {
+            keptZoom = zoomSlider.snapped(ratio);
+            setGestureZoom(keptZoom);
+            return;
+        }
+        // Pinched out from the main lens: the wide one stays when it is the nearer of the two.
+        if (keptZoom >= 1f && ratio < 1f) keptZoom = ratio * ratio < boundMin ? boundMin : 1f;
         animateZoomReset();
     }
 
     private void animateZoomReset() {
         if (!canZoom()) return;
         if (zoomResetAnimator != null) zoomResetAnimator.cancel();
-        // Normalized zero can be the ultrawide. Land exactly on the main lens, even after rounding.
-        final float target = capabilities.progressForZoom(1f);
+        // Land exactly on the chosen lens, even after rounding. Normalized zero can be the ultrawide.
+        final float target = capabilities.progressForZoom(keptZoom);
         if (zoomProgress == target) return;
         zoomResetAnimator = ValueAnimator.ofFloat(zoomProgress, target);
         zoomResetAnimator.setDuration(350L);

@@ -3,7 +3,7 @@
     <string name="AyuArchiveSection">Archive</string>
     <string name="AyuAppearanceSection">Appearance and local features</string>
     <string name="HqCameraLenses">Camera lenses</string>
-    <string name="HqCameraLensesInfo">A zoom ruler in round videos, in the camera of the attachment menu and in stories: drag it or tap a number. It appears when the phone gives apps more than one lens. If the camera misbehaves, turn this off to return to the previous one.</string>
+    <string name="HqCameraLensesInfo">Lens buttons and zoom in round videos, in the camera of the attachment menu and in stories. Tap a number or drag. If the camera misbehaves, turn this off to return to the previous one.</string>
     <string name="AyuDisplayGhostStatus">Ghost icon in title</string>
     <string name="AyuDisplayGhostHelp">Show the ghost icon beside the chat list title while ghost mode is on.</string>
     <string name="AyuSuggestGhostMode">Ask before viewing stories</string>
@@ -17,4 +17,5 @@
     <string name="AyuReadOnActionHelp">Mark messages as read when you reply or react, even when read receipts are hidden.</string>
     <string name="AyuGhostSendingHelp">In ghost mode, delayed messages are scheduled about 12 seconds ahead.</string>
     <string name="AyuForwardHelp">Send messages from chats with restricted saving as your own new messages. Media is downloaded and uploaded again. Messages already sent remain after cancellation. This account’s ghost mode and delayed sending settings apply.</string>
+    <string name="HqRoundShapesPremium">Other shapes come with Telegram Premium</string>
 </resources>
