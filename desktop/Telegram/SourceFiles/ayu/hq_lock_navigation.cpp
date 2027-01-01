@@ -13,6 +13,7 @@
 #include "history/view/history_view_chat_section.h"
 #include "history/view/history_view_pinned_section.h"
 #include "history/view/history_view_scheduled_section.h"
+#include "history/view/history_view_secret_section.h"
 #include "history/view/history_view_welcome_messages_section.h"
 #include "info/info_content_widget.h"
 #include "info/info_memento.h"
@@ -39,6 +40,9 @@ PeerData *MementoPeer(
 		not_null<Window::SectionMemento*> memento) {
 	if (const auto chat = dynamic_cast<HistoryView::ChatMemento*>(memento.get())) {
 		return chat->id().history->peer;
+	} else if (const auto secret = dynamic_cast<HistoryView::SecretMemento*>(
+			memento.get())) {
+		return secret->history()->peer;
 	} else if (const auto pinned = dynamic_cast<HistoryView::PinnedMemento*>(
 			memento.get())) {
 		return pinned->getThread()->owningHistory()->peer;

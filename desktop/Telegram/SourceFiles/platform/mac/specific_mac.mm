@@ -46,6 +46,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <AVFoundation/AVFoundation.h>
 #include <QuartzCore/QuartzCore.h>
 
+// AyuGram includes
+#include "ayu/features/streamer_mode/streamer_mode.h"
+
+
 namespace {
 
 [[nodiscard]] QImage ImageFromNS(NSImage *icon) {
@@ -524,7 +528,8 @@ bool AmbientScreenshotProtectionSupported() {
 }
 
 void SetWindowScreenshotProtection(not_null<QWidget*> window, bool enabled) {
-	/*const auto handle = window->internalWinId();
+	enabled = AyuFeatures::StreamerMode::updateProtection(window, enabled);
+	const auto handle = window->internalWinId();
 	if (!handle) {
 		return;
 	}
@@ -539,7 +544,7 @@ void SetWindowScreenshotProtection(not_null<QWidget*> window, bool enabled) {
 	// both directions.
 	nsWindow.sharingType = enabled
 		? NSWindowSharingNone
-		: NSWindowSharingReadOnly;*/
+		: NSWindowSharingReadOnly;
 }
 
 void FlushWindowScreenshotProtection() {

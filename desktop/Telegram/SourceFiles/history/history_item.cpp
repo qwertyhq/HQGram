@@ -45,6 +45,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_poll.h" // PollData::publicVotes.
 #include "data/data_saved_messages.h"
 #include "data/data_saved_sublist.h"
+#include "data/data_secret_chat.h"
 #include "data/data_session.h"
 #include "data/data_stories.h"
 #include "data/data_todo_list.h"
@@ -75,6 +76,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "payments/payments_checkout_process.h" // CheckoutProcess::Start.
 #include "payments/payments_non_panel_process.h" // ProcessNonPanelPaymentFormFactory.
 #include "platform/platform_notifications_manager.h"
+#include "secret_chats/secret_chats_chat.h"
+#include "secret_chats/secret_chats_encryption.h"
+#include "secret_chats/secret_chats_file_access.h"
+#include "secret_chats/secret_chats_instance.h"
 #include "settings/settings_credits_graphics.h" // ShowRefundInfoBox.
 #include "spellcheck/spellcheck_highlight_syntax.h"
 #include "storage/file_upload.h"
@@ -119,7 +124,8 @@ template <typename T>
 [[nodiscard]] bool ShowTtlMediaAsExpired(
 		not_null<HistoryItem*> item,
 		const MTPMessageMedia &media) {
-	if (AyuSettings::getInstance().saveDeletedMessages()) {
+	if (!item->history()->peer->isSecretChat()
+		&& AyuSettings::getInstance().saveDeletedMessages()) {
 		return false;
 	}
 	if (item->out() || item->hasUnreadMediaFlag()) {
@@ -333,6 +339,7 @@ struct HistoryItem::CreateConfig {
 	ReplyFields reply;
 
 	UserId viaBotId = 0;
+	QString viaBotName;
 	UserId viaBusinessBotId = 0;
 	PeerId guestChatViaFrom = 0;
 	int viewsCount = -1;
@@ -434,7 +441,9 @@ std::unique_ptr<Data::Media> HistoryItem::CreateMedia(
 			item,
 			*point,
 			qs(media.vtitle()),
-			qs(media.vaddress()));
+			qs(media.vaddress()),
+			qs(media.vprovider()),
+			qs(media.vvenue_id()));
 	}, [&](const MTPDmessageMediaPhoto &media) -> Result {
 		const auto photo = media.vphoto();
 		if (!photo) {
@@ -1365,6 +1374,10 @@ void HistoryItem::finishEdition(int oldKeyboardTop) {
 void HistoryItem::setGroupId(MessageGroupId groupId) {
 	Expects(!_groupId);
 
+	if (history()->peer->isSecretChat() && out()) {
+		constexpr auto kOutgoingSecretAlbum = uint64(1) << 56;
+		groupId.peerAndScheduledFlag |= kOutgoingSecretAlbum;
+	}
 	_groupId = groupId;
 	_history->owner().groups().registerMessage(this);
 }
@@ -2443,6 +2456,18 @@ void HistoryItem::destroy() {
 	_history->destroyMessage(this);
 }
 
+void HistoryItem::wipeText() {
+	_text.text.detach();
+	SecretChats::WipeAndClear(_text.text);
+	_text.entities.clear();
+	if (const auto translation = Get<HistoryMessageTranslation>()) {
+		auto &text = translation->text;
+		text.text.detach();
+		SecretChats::WipeAndClear(text.text);
+		text.entities.clear();
+	}
+}
+
 MsgId HistoryItem::notificationTopicRootId() const {
 	const auto rootId = topicRootId();
 	// A bot has no General topic, enforcing one would list it empty.
@@ -3203,12 +3228,13 @@ void HistoryItem::clearMediaAsExpired() {
 	if (!media || !media->ttlSeconds()) {
 		return;
 	}
-	const auto &settings = AyuSettings::getInstance();
-	if (settings.saveDeletedMessages() && isIncomingUnreadMedia()) {
+	const auto save = !_history->peer->isSecretChat()
+		&& AyuSettings::getInstance().saveDeletedMessages();
+	if (save && isIncomingUnreadMedia()) {
 		return;
 	}
 	unarmMediaDestroy();
-	if (settings.saveDeletedMessages()) {
+	if (save) {
 		RemoveComponents(HistoryServiceSelfDestruct::Bit());
 		_history->owner().requestItemViewRefresh(this);
 		return;
@@ -3617,16 +3643,28 @@ bool HistoryItem::canStopPoll() const {
 }
 
 bool HistoryItem::forbidsForward() const {
-	return false;
+	return _history->peer->isSecretChat() && isAyuNoForwards();
 }
 
 bool HistoryItem::forbidsSaving() const {
-	if (forbidsForward()) {
+	if (!_history->peer->isSecretChat()) {
+		return false;
+	} else if (forbidsForward() || (_media && _media->ttlSeconds())) {
 		return true;
-	}/* else if (const auto invoice = _media ? _media->invoice() : nullptr) {
+	} else if (const auto invoice = _media ? _media->invoice() : nullptr) {
 		return HasExtendedMedia(*invoice);
-	}*/
-	return false;
+	}
+	return isSecretCoveredMedia();
+}
+
+bool HistoryItem::isSecretCoveredMedia() const {
+	const auto secret = _history->peer->asSecretChat();
+	if (!secret || !_media) {
+		return false;
+	}
+	const auto chat = _history->session().secretChats().chatByRawId(
+		secret->rawId());
+	return chat && chat->mediaCovered(id);
 }
 
 bool HistoryItem::allowsMediaDownloadControls() const {
@@ -3647,7 +3685,7 @@ bool HistoryItem::canDelete() const {
 		return false;
 	} else if (isService() && !isRegular()) {
 		return false;
-	} else if (topicRootId() == id) {
+	} else if (!_history->peer->isSecretChat() && topicRootId() == id) {
 		return false;
 	} else if (!isHistoryEntry()
 		&& !isScheduled()
@@ -4067,14 +4105,16 @@ void HistoryItem::updateReactionsUnknown() {
 
 const std::vector<Data::MessageReaction> &HistoryItem::reactions() const {
 	static const auto kEmpty = std::vector<Data::MessageReaction>();
-	const auto hidden = AyuFeatures::MessageShot::ignoreRender(
-		AyuFeatures::MessageShot::RenderPart::Reactions);
+	const auto hidden = !_history->peer->isSecretChat()
+		&& AyuFeatures::MessageShot::ignoreRender(
+			AyuFeatures::MessageShot::RenderPart::Reactions);
 	return (_reactions && !hidden) ? _reactions->list() : kEmpty;
 }
 
 std::vector<Data::MessageReaction> HistoryItem::reactionsWithLocal() const {
-	const auto hidden = AyuFeatures::MessageShot::ignoreRender(
-		AyuFeatures::MessageShot::RenderPart::Reactions);
+	const auto hidden = !_history->peer->isSecretChat()
+		&& AyuFeatures::MessageShot::ignoreRender(
+			AyuFeatures::MessageShot::RenderPart::Reactions);
 	if (!_reactions || hidden) {
 		return {};
 	}
@@ -4354,11 +4394,13 @@ MsgId HistoryItem::originalId() const {
 
 const TextWithEntities &HistoryItem::originalText() const {
 	static const auto kEmpty = TextWithEntities();
-	return isService() ? kEmpty : _text;
+	return (isService()
+		|| SecretChats::ExpiredItem(
+		this)) ? kEmpty : _text;
 }
 
 const TextWithEntities &HistoryItem::translatedText() const {
-	if (isService()) {
+	if (isService() || SecretChats::ExpiredItem(this)) {
 		static const auto kEmpty = TextWithEntities();
 		return kEmpty;
 	} else if (const auto translation = this->translation()
@@ -4484,6 +4526,9 @@ void HistoryItem::setPostAuthor(const QString &postAuthor) {
 }
 
 void HistoryItem::setDeleted() {
+	if (_history->peer->isSecretChat()) {
+		return;
+	}
 	_deleted = true;
 	_deletedAnimated = true;
 
@@ -4524,7 +4569,10 @@ bool HistoryItem::isDeleted() const {
 }
 
 bool HistoryItem::isBurnt() const {
-	return media() && media()->ttlSeconds() && !hasUnreadMediaFlag();
+	return !_history->peer->isSecretChat()
+		&& media()
+		&& media()->ttlSeconds()
+		&& !hasUnreadMediaFlag();
 }
 
 bool HistoryItem::wasDeletedAnimated() const {
@@ -4536,6 +4584,9 @@ void HistoryItem::markDeletedAnimated() {
 }
 
 void HistoryItem::setAyuHint(const QString &hint) {
+	if (_history->peer->isSecretChat()) {
+		return;
+	}
 	try {
 		auto msgsigned = Get<HistoryMessageSigned>();
 		if (hint.isEmpty()) {
@@ -4748,6 +4799,22 @@ void HistoryItem::setReplyFields(
 	}
 }
 
+void HistoryItem::applyReplyTo(MsgId replyTo) {
+	if (Has<HistoryMessageReply>()) {
+		setReplyFields(replyTo, MsgId(), false);
+		return;
+	}
+	_flags |= MessageFlag::HasReplyInfo;
+	AddComponents(HistoryMessageReply::Bit());
+	const auto reply = Get<HistoryMessageReply>();
+	reply->set(
+		ReplyFields{
+			.messageId = replyTo,
+		});
+	reply->updateData(this);
+	_history->owner().requestItemViewRefresh(this);
+}
+
 void HistoryItem::updateDate(TimeId newDate) {
 	if (canUpdateDate() && _date != newDate) {
 		_date = newDate;
@@ -4756,7 +4823,7 @@ void HistoryItem::updateDate(TimeId newDate) {
 }
 
 bool HistoryItem::canUpdateDate() const {
-	return isScheduled();
+	return isScheduled() || (isSending() && _history->peer->isSecretChat());
 }
 
 void HistoryItem::applyTTL(TimeId destroyAt) {
@@ -4777,11 +4844,13 @@ void HistoryItem::applyTTL(TimeId destroyAt) {
 		return;
 	} else if (base::unixtime::now() >= _ttlDestroyAt) {
 		const auto session = &_history->session();
-		crl::on_main(session, [session, id = fullId()]{
+		crl::on_main(session, [session, id = fullId()] {
 			if (const auto item = session->data().message(id)) {
-				if (!SaveDeletedMessage(item)) {
+				if (item->history()->peer->isSecretChat()
+					|| !SaveDeletedMessage(item)) {
 					session->data().destroyMessageWithCacheCleanup(item);
 				}
+				session->data().sendHistoryChangeNotifications();
 			}
 		});
 	} else {
@@ -4887,6 +4956,22 @@ void HistoryItem::sendFailed() {
 		Data::HistoryUpdate::Flag::ClientSideMessages);
 }
 
+void HistoryItem::markSent() {
+	const auto all = MessageFlag::BeingSent | MessageFlag::SendingFailed;
+	const auto was = (_flags & all);
+	if (!was) {
+		return;
+	}
+	_flags &= ~all;
+	_history->owner().notifyItemDataChange(this);
+	_history->updateChatListEntry();
+	if (was & MessageFlag::SendingFailed) {
+		_history->session().changes().historyUpdated(
+			_history,
+			Data::HistoryUpdate::Flag::ClientSideMessages);
+	}
+}
+
 bool HistoryItem::needCheck() const {
 	return (out() && !isEmpty())
 		|| (!isRegular() && _history->peer->isSelf());
@@ -4925,6 +5010,9 @@ bool HistoryItem::unread(not_null<Data::Thread*> thread) const {
 		return true;
 	}
 
+	if (_history->peer->isSecretChat() && out()) {
+		return (id > _history->outboxReadTillId());
+	}
 	return out() || (_flags & MessageFlag::ClientSideUnread);
 }
 
@@ -5031,12 +5119,12 @@ void HistoryItem::detectTextLinks(
 void HistoryItem::setText(TextWithEntities textWithEntities) {
 	RemoveComponents(HistoryMessageTranscription::Bit());
 	auto text = std::move(textWithEntities);
-	const auto &settings = AyuSettings::getInstance();
-	if (settings.filterZalgo()) {
-		text.text = filterZalgo(text.text);
+	if (!_history->peer->isSecretChat()) {
+		if (AyuSettings::getInstance().filterZalgo()) {
+			text.text = filterZalgo(text.text);
+		}
+		applyLocalPremiumEmoji(text);
 	}
-
-	applyLocalPremiumEmoji(text);
 
 	detectTextLinks(text);
 	setTextValue((_media && _media->consumeMessageText(text))
@@ -5230,7 +5318,8 @@ bool HistoryItem::hasPossibleRestrictions() const {
 }
 
 bool HistoryItem::isEmpty() const {
-	if (isMessageHidden(const_cast<HistoryItem*>(this))) {
+	if (!_history->peer->isSecretChat()
+		&& isMessageHidden(const_cast<HistoryItem*>(this))) {
 		return true;
 	}
 
@@ -5298,6 +5387,9 @@ const HiddenSenderInfo *HistoryItem::savedFromHiddenSenderInfo() const {
 
 TextWithEntities HistoryItem::notificationText(
 		NotificationTextOptions options) const {
+	if (SecretChats::ExpiredItem(this)) {
+		return {};
+	}
 	auto result = [&] {
 		const auto unavailable = computeUnavailableReason();
 		if (!unavailable.isEmpty()) {
@@ -5333,10 +5425,11 @@ TextWithEntities HistoryItem::notificationText(
 }
 
 ItemPreview HistoryItem::toPreview(ToPreviewOptions options) const {
-	if (FiltersController::filtered(const_cast<HistoryItem*>(this))) {
+	if (SecretChats::ExpiredItem(this)
+		|| (!_history->peer->isSecretChat()
+			&& FiltersController::filtered(const_cast<HistoryItem*>(this)))) {
 		return {};
 	}
-
 	if (isService()) {
 		const_cast<HistoryItem*>(this)->resolveDependent();
 
@@ -5407,10 +5500,12 @@ ItemPreview HistoryItem::toPreview(ToPreviewOptions options) const {
 		}
 		return {};
 	};
-	const auto sender = [&]() -> std::optional<QString> {
+	const auto sender
+		= [&]() -> std::optional<QString> {
 		if (options.hideSender || isPostHidingAuthor() || isEmpty()) {
 			return {};
-		} else if (!_history->peer->isUser() || isGuestChatBotMessage()) {
+		} else if (!_history->peer->asOneOnOne()
+			|| isGuestChatBotMessage()) {
 			if (const auto from = displayFrom()) {
 				return fromSender(from);
 			}
@@ -5465,7 +5560,7 @@ void HistoryItem::createComponents(CreateConfig &&config) {
 		|| config.reply.richQuote) {
 		mask |= HistoryMessageReply::Bit();
 	}
-	if (config.viaBotId) {
+	if (config.viaBotId || !config.viaBotName.isEmpty()) {
 		mask |= HistoryMessageVia::Bit();
 	}
 	if (config.guestChatViaFrom) {
@@ -5563,7 +5658,11 @@ void HistoryItem::createComponents(CreateConfig &&config) {
 		reply->updateData(this);
 	}
 	if (const auto via = Get<HistoryMessageVia>()) {
-		via->create(&_history->owner(), config.viaBotId);
+		if (config.viaBotId) {
+			via->create(&_history->owner(), config.viaBotId);
+		} else {
+			via->create(config.viaBotName);
+		}
 	}
 	if (const auto guestChat = Get<HistoryMessageGuestChat>()) {
 		guestChat->create(&_history->owner(), config.guestChatViaFrom);
@@ -5788,6 +5887,7 @@ void HistoryItem::createComponentsHelper(HistoryItemCommonFields &&fields) {
 	const auto &replyTo = fields.replyTo;
 	auto config = CreateConfig();
 	config.viaBotId = fields.viaBotId;
+	config.viaBotName = fields.viaBotName;
 	config.scheduleRepeatPeriod = fields.scheduleRepeatPeriod;
 	if (fields.flags & MessageFlag::HasReplyInfo) {
 		config.reply.messageId = replyTo.messageId.msg;

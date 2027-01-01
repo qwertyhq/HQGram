@@ -93,7 +93,7 @@ const Entry *Get(not_null<PeerData*> peer) {
 } // namespace
 
 bool Available(not_null<PeerData*> peer) {
-	if (peer->isSelf() || peer->isBlocked()
+	if (peer->isSecretChat() || peer->isSelf() || peer->isBlocked()
 		|| (peer->isChannel() && !peer->isMegagroup())) {
 		return false;
 	}

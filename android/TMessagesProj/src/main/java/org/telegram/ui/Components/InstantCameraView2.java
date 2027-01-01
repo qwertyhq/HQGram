@@ -1174,6 +1174,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
 
     private void resetDual() {
         dualOn = false;
+        dualRestoreUntil = 0;
         dualSwapped = false;
         pipK = pipKVel = swapK = swapVel = 0f;
         swapStartMs = 0;
@@ -1216,11 +1217,12 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
 
     private void updatePlainRound() {
         // Telegram opens the shapes and the second camera to an account with a switch on its server. The shapes come
-        // with Premium: Telegram Desktop gives them by that alone, so do we. The second camera waits for the switch.
+        // with Premium: Telegram Desktop gives them by that alone, so do we, and the second camera with them: both
+        // travel in the same metadata.
         final boolean opened = MessagesController.getInstance(currentAccount).config.roundVideoEffectsEnabled.get();
         plainRound = secretChat;
-        dualAllowed = !secretChat && opened;
         shapesLocked = !opened && !UserConfig.getInstance(currentAccount).isPremium();
+        dualAllowed = !secretChat && !shapesLocked;
     }
 
     /** A dimmed island says "not now"; where both cameras cannot be had at all there is no island. */
@@ -1230,13 +1232,15 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
 
     private void updateDualAvailability() {
         if (dualButton == null || session == null) return;
-        final boolean available = dualAllowed && session.isDualPipAvailable();
-        if (available == dualButton.isEnabled()) {
-            if (!available && dualButton.getVisibility() == VISIBLE && isDualRuledOut()) setDualEnabled(false, false);
-            return;
+        final boolean live = dualAllowed && session.isDualPipAvailable();
+        final boolean available = live || dualAllowed && session.canRestoreDualPip() || dualRestoreUntil != 0;
+        final boolean changed = available != dualButton.isEnabled();
+        if (changed) {
+            setDualEnabled(available, true);
+        } else if (!available && dualButton.getVisibility() == VISIBLE && isDualRuledOut()) {
+            setDualEnabled(false, false);
         }
-        setDualEnabled(available, true);
-        if (!available) {
+        if (!live && (dualOn || changed && !available)) {
             // zooming ends dual-active in this recorder: the island goes inert with it
             dualOn = false;
             cancelPipTouch();
@@ -1260,9 +1264,43 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         return RoundVideoDualLayout.cornerY(corner, dist);
     }
 
+    private long dualRestoreUntil;
+
+    /** A lens or a zoom has closed the second camera: back to 1× with both, the PiP comes when they give a picture. */
+    private void restoreDual() {
+        if (dualRestoreUntil != 0 || !dualAllowed || !session.restoreDualPip()) return;
+        dualRestoreUntil = SystemClock.uptimeMillis() + 4000;
+        keptZoom = 1f;
+        clearZoomControls();
+        if (dualIcon != null) dualIcon.setActive(true);
+        try {
+            dualButton.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+        } catch (Exception ignore) {}
+    }
+
+    private void checkDualRestored() {
+        if (dualRestoreUntil == 0) return;
+        final boolean ready = session.isDualPipStreaming();
+        if (!ready && SystemClock.uptimeMillis() < dualRestoreUntil) {
+            session.restoreDualPip(); // does nothing once it has begun
+            return;
+        }
+        dualRestoreUntil = 0;
+        if (ready) toggleDual();
+        if (!dualOn) {
+            if (dualIcon != null) dualIcon.setActive(false);
+            updateDualAvailability();
+            updateButtons();
+        }
+    }
+
     private void toggleDual() {
         if (session == null || stateInfo == null || !stateInfo.canControlCamera()
-                || cameraFlipInProgress || !session.isDualPipAvailable()) return;
+                || cameraFlipInProgress || dualRestoreUntil != 0) return;
+        if (!session.isDualPipAvailable()) {
+            restoreDual();
+            return;
+        }
         dualOn = !dualOn;
         if (dualOn) {
             keptZoom = 1f;
@@ -2167,7 +2205,10 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         lastVisibleDurationMs = duration;
         progressView.setProgress(duration / (float) info.getMaximumDurationMs());
         if (lockGateK < 1f && delegate.isRecordLocked()) setLockGate(true, true);
-        if (dualButton.isEnabled() && session != null && !session.isDualPipAvailable()) updateDualAvailability();
+        if (session != null) {
+            checkDualRestored();
+            if (dualButton.isEnabled() && !session.isDualPipAvailable()) updateDualAvailability();
+        }
         dispatchRecordingUiFrame(duration);
     }
 
@@ -2760,7 +2801,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
     private boolean canZoom() {
         // A hardware zoom closes the standby camera. Keep both streams intact while the PiP is on screen.
         return session != null && stateInfo != null && stateInfo.canControlCamera()
-                && !cameraFlipInProgress && !sentHidden && !dualOn && pipK <= 0.001f && swapK <= 0.001f && pipExitSnap == null
+                && !cameraFlipInProgress && !sentHidden && !dualOn && dualRestoreUntil == 0 && pipK <= 0.001f && swapK <= 0.001f && pipExitSnap == null
                 && capabilities != null && capabilities.isZoomSupported()
                 && capabilities.getRequestedFacing() == capabilities.getActiveFacing();
     }

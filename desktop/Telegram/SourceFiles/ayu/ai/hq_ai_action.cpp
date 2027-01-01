@@ -4,6 +4,12 @@
 namespace HqAi {
 
 void SubmitAction(Main::Session *session, ActionCard card, ActionDone done) {
+	for (const auto history : card.chats) {
+		if (!Allowed(history)) {
+			done({ false, {}, "unavailable chat" });
+			return;
+		}
+	}
 	if (card.name == "organize_chats") {
 		SubmitOrganize(session, std::move(card), std::move(done));
 	} else if (card.name == "forward_messages" || card.name == "delete_messages"

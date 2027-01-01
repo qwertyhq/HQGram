@@ -109,7 +109,7 @@ protected:
 	}
 
 	std::unique_ptr<Row> createRow(not_null<History*> history) override {
-		return std::make_unique<Row>(history);
+		return history->peer->isSecretChat() ? nullptr : std::make_unique<Row>(history);
 	}
 
 private:

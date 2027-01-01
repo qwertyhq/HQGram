@@ -744,8 +744,7 @@ void FillAssistant(
 		// The next request must not repeat what was deleted or corrected.
 		const auto item = update.item;
 		for (auto &message : state->selection.messages) {
-			if (message.id == item->id.bare
-				&& item->history() == history) {
+			if (item->history() == history && message.id == item->id.bare) {
 				state->changed = true;
 				state->previous = {};
 				message.links = {};

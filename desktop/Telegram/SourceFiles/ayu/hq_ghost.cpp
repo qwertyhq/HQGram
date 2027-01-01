@@ -74,6 +74,9 @@ void Save(not_null<Main::Session*> session, State &state) {
 } // namespace
 
 ChatRules Get(not_null<PeerData*> peer) {
+	if (peer->isSecretChat()) {
+		return { Rule::Disabled, Rule::Disabled, Rule::Disabled };
+	}
 	const auto &rules = GetState(&peer->session()).rules;
 	const auto i = rules.find(peer->id.value);
 	return (i == rules.end()) ? ChatRules() : i->second;
@@ -85,7 +88,7 @@ const Rules &List(not_null<Main::Session*> session) {
 
 void Set(not_null<PeerData*> peer, ChatRules rules) {
 	auto &state = GetState(&peer->session());
-	if (Get(peer) == rules) {
+	if (peer->isSecretChat() || Get(peer) == rules) {
 		return;
 	} else if (rules.empty()) {
 		state.rules.erase(peer->id.value);

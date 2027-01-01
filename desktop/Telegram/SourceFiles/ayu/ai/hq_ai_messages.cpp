@@ -29,7 +29,7 @@ namespace {
 
 [[nodiscard]] MessagePolicy Policy(History *history) {
 	auto result = MessagePolicy();
-	if (!history) {
+	if (!history || history->peer->isSecretChat()) {
 		result.foreignChat = true;
 		return result;
 	}
@@ -169,7 +169,7 @@ struct MediaDescription {
 } // namespace
 
 QString ChatTitle(History *history, bool russian) {
-	return Author(history->peer, russian);
+	return Allowed(history) ? Author(history->peer, russian) : QString();
 }
 
 MessageSelection Explanation(HistoryItem *item, bool russian) {
@@ -229,7 +229,7 @@ bool OnlyCopyForbidden(History *history) {
 }
 
 bool HasUnread(History *history, std::int64_t rootId) {
-	return Unread(history, MsgId(rootId)).count > 0;
+	return Allowed(history) && Unread(history, MsgId(rootId)).count > 0;
 }
 
 std::vector<DigestTopic> DigestTopics(History *history, bool unreadOnly, std::int64_t since) {
@@ -285,6 +285,9 @@ bool Allowed(HistoryItem *item) {
 		return false;
 	}
 	auto policy = Policy(item->history());
+	if (!Allowed(policy)) {
+		return false;
+	}
 	policy.messageCopyRestricted = item->isAyuNoForwards();
 	policy.archivedDeleted = item->isDeleted();
 	policy.oldRevision = !item->isRegular();
@@ -615,7 +618,9 @@ private:
 		}
 		const auto history = _history ? _history
 			: _session->data().history(peer).get();
-		if (_searching && _mineOnly && !entry.is_out()) {
+		auto policy = Policy(history);
+		policy.foreignChat |= (peer != history->peer->id);
+		if (!Allowed(policy) || (_searching && _mineOnly && !entry.is_out())) {
 			return;
 		}
 		if (_unreadOnly) {
@@ -644,8 +649,6 @@ private:
 			return;
 		}
 		if (_unreadOnly) ++_unreadScanned;
-		auto policy = Policy(history);
-		policy.foreignChat |= (peerFromMTP(entry.vpeer_id()) != history->peer->id);
 		policy.messageCopyRestricted = (entry.vflags().v
 			& MTPDmessage::Flag::f_noforwards);
 		policy.disappearing = entry.vttl_period() != nullptr;

@@ -19,8 +19,11 @@ ScreenshotProtection::~ScreenshotProtection() = default;
 void ScreenshotProtection::addContentReason(
 		not_null<QWidget*> window,
 		rpl::producer<bool> active,
-		rpl::lifetime &lifetime) {
-	addReason(window, std::move(active), lifetime);
+		rpl::lifetime &lifetime,
+		bool secretChat) {
+	if (secretChat) {
+		addReason(window, std::move(active), lifetime);
+	}
 }
 
 void ScreenshotProtection::addAmbientReason(
@@ -28,7 +31,7 @@ void ScreenshotProtection::addAmbientReason(
 		rpl::producer<bool> active,
 		rpl::lifetime &lifetime) {
 	if (Platform::AmbientScreenshotProtectionSupported()) {
-		addReason(window, std::move(active), lifetime);
+		addContentReason(window, std::move(active), lifetime);
 	}
 }
 

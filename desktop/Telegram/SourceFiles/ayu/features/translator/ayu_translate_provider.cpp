@@ -106,7 +106,10 @@ void AyuTranslateProvider::requestBatch(
 		doneAll();
 	};
 	const auto manager = Ayu::Translator::TranslateManager::currentInstance();
-	if (!manager || to.twoLetterCode().isEmpty()) {
+	if (!manager || to.twoLetterCode().isEmpty()
+		|| ranges::any_of(requests, [](const auto &request) {
+			return peerIsSecretChat(PeerId(request.peerId));
+		})) {
 		failAll();
 		return;
 	}

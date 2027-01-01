@@ -191,7 +191,8 @@ void SendReceived(
 		not_null<Window::SessionController*> controller,
 		not_null<DocumentData*> document,
 		not_null<HistoryItem*> item) {
-	if (!document->isSong() || item->forbidsSaving()) {
+	if (item->history()->peer->isSecretChat() || document->isSecretFile()
+		|| !document->isSong() || item->forbidsSaving()) {
 		return;
 	}
 	const auto sourceId = item->fullId();

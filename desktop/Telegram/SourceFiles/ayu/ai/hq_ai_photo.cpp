@@ -1,5 +1,7 @@
 #include "ayu/ai/hq_ai_photo.h"
 
+#include "ayu/ai/hq_ai_messages.h"
+
 #include "base/invoke_queued.h"
 #include "crl/crl_on_main.h"
 #include "data/data_file_origin.h"
@@ -34,7 +36,7 @@ Fn<void()> LoadPhoto(
 		not_null<Ui::GenericBox*> box,
 		not_null<HistoryItem*> item,
 		Fn<void(QByteArray)> done) {
-	if (!IsPhoto(item)) {
+	if (!Allowed(item) || !IsPhoto(item)) {
 		InvokeQueued(box, [done = std::move(done)] {
 			done({});
 		});

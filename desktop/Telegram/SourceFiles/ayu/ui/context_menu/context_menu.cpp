@@ -349,6 +349,9 @@ void AddAyuGramActions(
 			addAction(AyuLock::ActionText(peerData), [=] {
 				AyuLock::Toggle(sessionController, peerData);
 			}, &st::menuIconLock);
+			if (peerData->isSecretChat()) {
+				return;
+			}
 			if (AyuTyping::Available(peerData)) {
 				addAction(AyuTyping::Text(AyuTyping::Phrase::Title), [=] {
 					AyuTyping::ShowChatSettings(sessionController, peerData);
@@ -630,7 +633,7 @@ void AddDeleteOwnMessagesAction(
 }
 
 void AddHistoryAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
-	if (item->hideEditedBadge()) {
+	if (item->history()->peer->isSecretChat() || item->hideEditedBadge()) {
 		return;
 	}
 
@@ -663,7 +666,7 @@ void AddHideMessageAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
 		return;
 	}
 
-	if (item->history()->peer->isSelf()) {
+	if (item->history()->peer->isSecretChat() || item->history()->peer->isSelf()) {
 		return;
 	}
 
@@ -725,7 +728,7 @@ void AddMessageDetailsAction(
 		return;
 	}
 
-	if (item->isLocal()) {
+	if (item->history()->peer->isSecretChat() || item->isLocal()) {
 		return;
 	}
 
@@ -1156,7 +1159,8 @@ void AddReadUntilAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
 }
 
 void AddBurnAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
-	if (!item->media()
+	if (item->history()->peer->isSecretChat()
+		|| !item->media()
 		|| item->media()->ttlSeconds() <= 0
 		|| item->out()
 		|| !item->hasUnreadMediaFlag()) {
@@ -1191,7 +1195,7 @@ void AddCreateFilterAction(
 		return;
 	}
 
-	if (!item || selectedText.isEmpty()) {
+	if (!item || item->history()->peer->isSecretChat() || selectedText.isEmpty()) {
 		return;
 	}
 

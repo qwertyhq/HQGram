@@ -216,12 +216,13 @@ PreviewWrap::PreviewWrap(
 		}
 	}, lifetime());
 
-	const auto &settings = AyuSettings::getInstance();
+	const auto save = !item->history()->peer->isSecretChat()
+		&& AyuSettings::getInstance().saveDeletedMessages();
 
 	{
 		const auto close = Ui::CreateChild<Ui::RoundButton>(
 			this,
-			(item->out() || settings.saveDeletedMessages())
+			(item->out() || save)
 				? tr::lng_close()
 				: tr::lng_ttl_voice_close_in(),
 			st::ttlMediaButton);
@@ -241,7 +242,8 @@ PreviewWrap::PreviewWrap(
 	}
 
 	QWidget::setAttribute(Qt::WA_OpaquePaintEvent, false);
-	if (isRound && Platform::ScreenshotProtectionSupported()) {
+	if (isRound && item->history()->peer->isSecretChat()
+		&& Platform::ScreenshotProtectionSupported()) {
 		setupPresenter();
 	}
 	createView();
@@ -257,10 +259,10 @@ PreviewWrap::PreviewWrap(
 					) | rpl::map(tr::rich),
 					tr::rich)
 			: (isRound
-				? (settings.saveDeletedMessages()
+				? (save
 					? tr::ayu_ExpiringVideoMessageNote
 					: tr::lng_ttl_round_tooltip_in)
-				: (settings.saveDeletedMessages()
+				: (save
 					? tr::ayu_ExpiringVoiceMessageNote
 					: tr::lng_ttl_voice_tooltip_in))(tr::rich);
 		const auto tooltip = Ui::CreateChild<Ui::ImportantTooltip>(
@@ -457,7 +459,8 @@ void PreviewWrap::paintElement(QPainter &p) {
 	if (document
 		&& document->isVideoMessage()
 		&& _item->isIncomingUnreadMedia()
-		&& !AyuSettings::getInstance().saveDeletedMessages()) {
+		&& (_item->history()->peer->isSecretChat()
+			|| !AyuSettings::getInstance().saveDeletedMessages())) {
 		context.skipDrawingParts
 			= Ui::ChatPaintContext::SkipDrawingParts::Content;
 	}
@@ -601,7 +604,8 @@ void ShowTTLMediaLayerWidget(
 	Core::App().screenshotProtection().addContentReason(
 		controller->widget(),
 		rpl::single(true),
-		layer->lifetime());
+		layer->lifetime(),
+		item->history()->peer->isSecretChat());
 	base::install_event_filter(layer.get(), [=](not_null<QEvent*> e) {
 		if (e->type() == QEvent::KeyPress) {
 			const auto k = static_cast<QKeyEvent*>(e.get());

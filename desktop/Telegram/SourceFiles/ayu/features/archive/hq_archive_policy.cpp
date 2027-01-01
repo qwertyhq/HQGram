@@ -96,6 +96,9 @@ void SetChatRule(not_null<PeerData*> peer, Rule rule) {
 }
 
 bool ShouldSave(not_null<PeerData*> peer, bool enabled) {
+	if (peer->isSecretChat()) {
+		return false;
+	}
 	return SavesCategory(
 		enabled && CategoryEnabled(&peer->session(), PeerCategory(peer)),
 		ChatRule(peer));

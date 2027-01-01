@@ -10,6 +10,7 @@ class QWidget;
 
 namespace AyuFeatures::StreamerMode {
 
+[[nodiscard]] bool updateProtection(QWidget *window, bool enabled);
 void apply(bool enabled);
 void hideWidgetWindow(QWidget *widget);
 void showWidgetWindow(QWidget *widget);

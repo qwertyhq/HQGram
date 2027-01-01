@@ -356,6 +356,9 @@ Dialog::Impl::Impl(Dialog *owner, Main::Session *session)
 		| Data::MessageUpdate::Flag::Destroyed
 	) | rpl::on_next([=](const Data::MessageUpdate &update) {
 		const auto item = update.item;
+		if (!Allowed(item->history())) {
+			return;
+		}
 		const auto reference = std::pair<History*, std::int64_t>(
 			item->history().get(), item->id.bare);
 		if (flow.running && !request && (!needsDecision || pendingNews)) {

@@ -17,7 +17,9 @@ Main::Session *disableGhostModeOnStoryCloseSession = nullptr;
 } // namespace
 
 void hide(PeerId peerId, MsgId messageId) {
-	hiddenMessages[peerId].insert(messageId);
+	if (!peerIsSecretChat(peerId)) {
+		hiddenMessages[peerId].insert(messageId);
+	}
 }
 
 void hide(not_null<HistoryItem*> item) {

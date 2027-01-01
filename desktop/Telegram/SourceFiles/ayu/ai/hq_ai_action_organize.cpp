@@ -75,12 +75,18 @@ QJsonArray PinOrder(Main::Session *session, Data::Folder *folder) {
 	auto order = QJsonArray();
 	for (const auto &key : session->data().pinnedChatsOrder(folder)) {
 		if (const auto history = key.history()) {
-			order.append(Key(history));
+			if (Allowed(history)) order.append(Key(history));
 		} else if (const auto folder = key.folder()) {
 			order.append(u"folder:"_q + QString::number(folder->id()));
 		}
 	}
 	return order;
+}
+
+bool CanRestorePins(Main::Session *session, Data::Folder *folder) {
+	return ranges::all_of(session->data().pinnedChatsOrder(folder), [](Dialogs::Key key) {
+		return !key.history() || Allowed(key.history());
+	});
 }
 
 QJsonObject PinOrders(Main::Session *session, const std::vector<History*> &chats) {
@@ -166,7 +172,7 @@ struct PinUndo : std::enable_shared_from_this<PinUndo> {
 				continue;
 			}
 			const auto history = session->data().historyLoaded(PeerId(id.toString().toULongLong()));
-			if (!history) { done({false, {}, "changed"}); return; }
+			if (!Allowed(history)) { done({false, {}, "changed"}); return; }
 			const auto channel = history->peer->asChannel();
 			peers.push_back(channel && channel->isCommunity()
 				? MTPInputDialogPeer(MTP_inputDialogPeerCommunity(channel->inputChannel()))
@@ -180,8 +186,12 @@ struct PinUndo : std::enable_shared_from_this<PinUndo> {
 			MTP_int(folderId), MTP_vector(peers)))
 			.done([self, folderId, local](const MTPBool &result) {
 				if (!mtpIsTrue(result)) { self->done({false, {}, "pin restore rejected"}); return; }
-				self->session->data().applyPinnedChats(
-					folderId ? self->session->data().folder(folderId).get() : nullptr, local);
+				const auto folder = folderId ? self->session->data().folder(folderId).get() : nullptr;
+				if (!CanRestorePins(self->session, folder)) {
+					self->done({false, {}, "changed"});
+					return;
+				}
+				self->session->data().applyPinnedChats(folder, local);
 				self->session->data().notifyPinnedDialogsOrderUpdated();
 				self->next();
 			}).fail([self](const MTP::Error &) {
@@ -453,6 +463,9 @@ QString PrepareOrganize(Main::Session *session, const ToolLabels &labels, Action
 	if (found == list.end() && int(list.size()) - 1 >= limits.dialogFiltersCurrent()) return "folder limit reached";
 	auto filter = found == list.end() ? Data::ChatFilter() : *found;
 	if (filter.chatlist() || filter.hasMyLinks()) return "shared folder unsupported";
+	for (const auto history : filter.pinned()) {
+		if (!Allowed(history)) return "folder unavailable";
+	}
 	auto always = filter.always();
 	for (const auto history : card.chats) always.insert(history);
 	if (change == u"remove_from_folder"_q) {
@@ -508,6 +521,10 @@ void SubmitOrganize(Main::Session *session, ActionCard card, ActionDone done) {
 			const auto orders = card.undo["pin_before"].toObject();
 			for (auto i = orders.begin(); i != orders.end(); ++i) {
 				const auto folder = i.key().toInt() ? session->data().folder(i.key().toInt()).get() : nullptr;
+				if (!CanRestorePins(session, folder)) {
+					done({false, {}, "changed"});
+					return;
+				}
 				if (i.value().toArray().size() > session->data().pinnedChatsLimit(folder)) {
 					done({false, {}, "pinned limit reached"}); return;
 				}
@@ -531,6 +548,12 @@ void SubmitOrganize(Main::Session *session, ActionCard card, ActionDone done) {
 	auto id = undoing ? card.undo["id"].toInt() : card.snapshot["folder_id"].toInt();
 	const auto current = id ? FindFilter(session, id) : nullptr;
 	const auto expected = undoing ? card.undo["expected"].toObject() : card.snapshot["folder"].toObject();
+	if (current && ranges::any_of(current->pinned(), [](History *history) {
+		return !Allowed(history);
+	})) {
+		done({false, {}, "changed"});
+		return;
+	}
 	if (!OrganizeUndoMatches(expected, FilterState(current))) { done({false, {}, "changed"}); return; }
 	const auto before = undoing ? card.undo["before"].toObject() : expected;
 	auto filter = current ? *current : Data::ChatFilter();

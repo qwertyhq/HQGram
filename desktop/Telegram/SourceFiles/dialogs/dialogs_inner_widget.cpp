@@ -2274,11 +2274,15 @@ void InnerWidget::paintPeerSearchResult(
 		const auto position = rectForName.topLeft();
 		const auto skip = result->badge.drawVerified(p, position, st);
 		rectForName.setLeft(position.x() + skip + st::dialogsChatTypeSkip);
-	} else if (const auto chatTypeIcon = Ui::ChatTypeIcon(peer, context)) {
-		chatTypeIcon->paint(p, rectForName.topLeft(), context.width);
-		rectForName.setLeft(rectForName.left()
-			+ chatTypeIcon->width()
-			+ st::dialogsChatTypeSkip);
+	} else {
+		const auto skip = Ui::PaintChatTypeIcon(
+			p,
+			peer,
+			rectForName.topLeft(),
+			context.width,
+			context.active,
+			context.selected);
+		rectForName.setLeft(rectForName.left() + skip);
 	}
 	const auto badgeWidth = result->badge.drawGetWidth(p, {
 		.peer = peer,
@@ -2328,8 +2332,9 @@ void InnerWidget::paintPeerSearchResult(
 	p.setFont(st::dialogsTextFont);
 	QString username = peer->username();
 	if (username.isEmpty()) {
-		const auto idText = u"ID: "_q
-			+ QString::number(std::abs(getDialogIdFromPeer(peer)));
+		const auto idText = peer->isSecretChat()
+			? QString()
+			: u"ID: "_q + QString::number(std::abs(getDialogIdFromPeer(peer)));
 		p.setPen(context.active
 			? st::dialogsTextFgActive
 			: st::dialogsTextFgService);

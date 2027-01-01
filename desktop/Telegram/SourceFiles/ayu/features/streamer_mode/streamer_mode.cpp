@@ -20,6 +20,7 @@ namespace AyuFeatures::StreamerMode {
 namespace {
 
 constexpr auto kHiddenProperty = "AyuStreamerModeHidden";
+constexpr auto kProtectedProperty = "HqSecretChatProtected";
 
 [[nodiscard]] bool IsWindowCaptureExcluded(not_null<QWidget*> widget) {
 	return widget->property(kHiddenProperty).toBool();
@@ -27,11 +28,18 @@ constexpr auto kHiddenProperty = "AyuStreamerModeHidden";
 
 void SetWindowCaptureExcluded(QWidget *widget, bool excluded) {
 	const auto window = widget->window();
-	Platform::SetWindowCaptureExcluded(window, excluded);
+	if (!window->property(kProtectedProperty).toBool()) {
+		Platform::SetWindowCaptureExcluded(window, excluded);
+	}
 	window->setProperty(kHiddenProperty, excluded);
 }
 
 } // namespace
+
+bool updateProtection(QWidget *window, bool enabled) {
+	window->setProperty(kProtectedProperty, enabled);
+	return enabled || IsWindowCaptureExcluded(window);
+}
 
 void apply(bool enabled) {
 	Core::App().enumerateWindows([=](not_null<Window::Controller*> window) {

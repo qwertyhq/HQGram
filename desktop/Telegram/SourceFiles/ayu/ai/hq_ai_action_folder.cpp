@@ -81,7 +81,10 @@ QJsonArray UpdatedOrder(QJsonArray order, int id, bool remove) {
 }
 
 bool FolderAllowed(const Data::ChatFilter &filter) {
-	return filter.id() && !filter.chatlist() && !filter.hasMyLinks();
+	return filter.id() && !filter.chatlist() && !filter.hasMyLinks()
+		&& std::all_of(filter.pinned().begin(), filter.pinned().end(), [](History *history) {
+			return Allowed(history);
+		});
 }
 
 bool ChatsAllowed(Main::Session *session, const std::vector<History*> &chats) {

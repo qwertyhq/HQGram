@@ -377,6 +377,9 @@ void readReactions(base::weak_ptr<Data::Thread> weakThread) {
 }
 
 void MarkAsReadThread(not_null<Data::Thread*> thread) {
+	if (thread->peer()->isSecretChat()) {
+		return;
+	}
 	const auto readHistoryNative = [&](not_null<History*> history) {
 		history->owner().histories().readInbox(history);
 	};
@@ -409,6 +412,9 @@ void MarkAsReadThread(not_null<Data::Thread*> thread) {
 
 void readHistory(not_null<HistoryItem*> message) {
 	const auto history = message->history();
+	if (history->peer->isSecretChat()) {
+		return;
+	}
 	const auto tillId = message->id;
 
 	history->session().data().histories().sendRequest(
@@ -986,7 +992,9 @@ static bool prependPseudoReplyImpl(
 		not_null<History*> history,
 		TextWithTags &textWithTags,
 		FullReplyTo &replyTo) {
-	if (!replyTo) {
+	if (!replyTo
+		|| history->peer->isSecretChat()
+		|| peerIsSecretChat(replyTo.messageId.peer)) {
 		return false;
 	}
 	const auto replyItem = session->data().message(replyTo.messageId);
@@ -1434,6 +1442,9 @@ void applyGhostScheduling(
 		const QString &text,
 		int delaySeconds) {
 	const auto history = action.history;
+	if (history->peer->isSecretChat()) {
+		return;
+	}
 	const auto session = &history->session();
 	const auto replyTo = action.replyTo.messageId
 		? session->data().message(action.replyTo.messageId)

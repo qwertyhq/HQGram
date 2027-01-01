@@ -24,7 +24,8 @@ public:
 	void addContentReason(
 		not_null<QWidget*> window,
 		rpl::producer<bool> active,
-		rpl::lifetime &lifetime);
+		rpl::lifetime &lifetime,
+		bool secretChat = false);
 
 	// Only context around the window is protected, not the window content.
 	void addAmbientReason(

@@ -270,7 +270,7 @@ final class RoundVideoCameraController {
     /** Dual-active ended for a zoom: the device has it, this session gave it up by the user's choice. */
     private volatile boolean dualEndedByZoom;
     private boolean activeDualSessionConfigured;
-    private boolean warmDualSessionConfigured;
+    private volatile boolean warmDualSessionConfigured;
     private boolean activeInputSecondary;
     private CameraDevice warmCameraDevice;
     private CameraSelection warmCameraSelection;
@@ -437,6 +437,54 @@ final class RoundVideoCameraController {
     /** Both cameras stream at once (the dual PiP can be drawn). */
     boolean isDualActive() {
         return dualActiveMode && !dualDisabled;
+    }
+
+    /** Both cameras already give a picture, not only are to. */
+    boolean isDualStreaming() {
+        return isDualActive() && warmDualSessionConfigured;
+    }
+
+    /** A zoom closed the second camera, nothing else stands in its way. */
+    boolean canRestoreDual() {
+        final RoundVideoGlProcessor processor = glProcessor;
+        return dualDisabled && dualEndedByZoom && active && !stopping && processor != null && processor.hasSecondaryInput();
+    }
+
+    /**
+     * HQGram: the second camera again after a zoom. The active camera is opened anew at 1× together with its peer, as at
+     * the start of a recording; a pair that fails now falls back to one camera for good, as there.
+     */
+    boolean restoreDual() {
+        final Handler handler = cameraHandler;
+        if (handler == null || !canRestoreDual()) return false;
+        resetZoom();
+        handler.post(() -> {
+            if (!canRestoreDual() || switchingCamera || changingLens || isOpening() || !closingDevices.isEmpty()
+                    || cameraDevice == null || captureSession == null || requestedFacing != activeFacing) {
+                applyZoomRequest(); // a lens is still on its way: it ends at 1× at least, the caller asks again
+                return;
+            }
+            final CameraSelection peer = selectionForFacing(activeFacing == RoundVideoSession.CameraFacing.FRONT
+                    ? RoundVideoSession.CameraFacing.BACK : RoundVideoSession.CameraFacing.FRONT);
+            if (peer == null) return;
+            diagnostics.log("camera dual-active restored after zoom");
+            dualEndedByZoom = false;
+            dualDisabled = false;
+            dualPairSupported = true;
+            dualActiveMode = true;
+            activeDualSessionConfigured = false;
+            warmDualSessionConfigured = false;
+            switchingCamera = true;
+            torchVerificationPending = false;
+            glProcessor.beginCameraSwitch(activeFacing, activeFacing);
+            if (activeInputSecondary) {
+                activeInputSecondary = false;
+                glProcessor.setSecondaryInputActive(false);
+            }
+            glProcessor.configureSecondaryInput(peer.recordingSize, peer.sourceCropSize, isCameraTimestampRealtime(peer.characteristics));
+            continueSequentialSwitch();
+        });
+        return true;
     }
 
     /** The dual PiP's state for the GL processor (any thread: volatile there). */
@@ -1056,7 +1104,7 @@ final class RoundVideoCameraController {
                 recordingSize,
                 encoderSurface,
                 previewSurface,
-                dualActiveMode,
+                dualActiveMode || dualEndedByZoom,
                 outputSize,
                 sourceCropSize,
                 isCameraTimestampRealtime(),

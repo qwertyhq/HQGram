@@ -151,7 +151,7 @@ std::vector<AyuMessageBase> getEditedMessages(
 		ID minId,
 		ID maxId,
 		int totalLimit) {
-	if (AyuLock::Closed(item->history()->peer)) {
+	if (item->history()->peer->isSecretChat() || AyuLock::Closed(item->history()->peer)) {
 		return {};
 	}
 	const auto userId = SessionUserId(&item->history()->session());
@@ -168,7 +168,7 @@ std::vector<AyuMessageBase> getEditedMessages(
 }
 
 bool hasRevisions(not_null<HistoryItem*> item) {
-	if (AyuLock::Closed(item->history()->peer)) {
+	if (item->history()->peer->isSecretChat() || AyuLock::Closed(item->history()->peer)) {
 		return false;
 	}
 	const auto userId = SessionUserId(&item->history()->session());
@@ -209,7 +209,7 @@ std::vector<AyuMessageBase> getDeletedMessages(
 		ID maxId,
 		int totalLimit,
 		const QString &searchQuery) {
-	if (AyuLock::Closed(peer)) {
+	if (peer->isSecretChat() || AyuLock::Closed(peer)) {
 		return {};
 	}
 	const auto userId = SessionUserId(&peer->session());
@@ -224,7 +224,7 @@ std::vector<AyuMessageBase> getDeletedMessages(
 }
 
 bool hasDeletedMessages(not_null<PeerData*> peer, ID topicId) {
-	if (AyuLock::Closed(peer)) {
+	if (peer->isSecretChat() || AyuLock::Closed(peer)) {
 		return false;
 	}
 	const auto userId = SessionUserId(&peer->session());

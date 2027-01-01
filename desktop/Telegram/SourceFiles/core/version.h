@@ -32,7 +32,7 @@ constexpr auto AppFile = AppName;
 constexpr auto AppName = "AyuGram Desktop"_cs;
 constexpr auto AppFile = "AyuGram"_cs;
 #endif // OS_MAC_STORE
-constexpr auto AppVersion = 7006000;
-constexpr auto AppVersionStr = "7.6.0";
-constexpr auto AppBetaVersion = false;
+constexpr auto AppVersion = 7006001;
+constexpr auto AppVersionStr = "7.6.1";
+constexpr auto AppBetaVersion = true;
 constexpr auto AppAlphaVersion = TDESKTOP_ALPHA_VERSION;

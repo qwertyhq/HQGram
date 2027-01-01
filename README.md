@@ -8,7 +8,7 @@
 
 <p align="center"><a href="https://t.me/hq_gram">Канал</a> · <a href="https://t.me/hq_gram_group">Чат</a> · <a href="#скачать">Скачать</a> · <a href="#что-умеет">Что умеет</a> · <a href="#уведомления-на-android">Уведомления</a> · <a href="#вопросы">Вопросы</a> · <a href="#сборка">Сборка</a> · <a href="#in-english">English</a></p>
 
-HQGram — неофициальный клиент Telegram. Внутри официальное приложение 13.5.0 с его интерфейсом, лентой новостей и поддержкой складных экранов, а сверху режим призрака, архив удалённых сообщений, чаты под паролем и фильтры. Версия для компьютера собрана на Telegram Desktop 7.6.0.
+HQGram — неофициальный клиент Telegram. Внутри официальное приложение 13.5.0 с его интерфейсом, лентой новостей и поддержкой складных экранов, а сверху режим призрака, архив удалённых сообщений, чаты под паролем и фильтры. Версия для компьютера собрана на Telegram Desktop 7.6.1.
 
 <p align="center">
   <img src="docs/hqgram/chats.png" width="24%" alt="Список чатов">
@@ -241,7 +241,7 @@ HQGram сам меняет текст «О себе» и эмодзи-стату
 | Папка | Что внутри | Основа | Как собрать |
 |---|---|---|---|
 | [`android`](android) | Приложение для Android | Telegram for Android 13.5.0 | [HQGRAM.md](android/HQGRAM.md) |
-| [`desktop`](desktop) | Приложение для macOS, Windows и Linux | Telegram Desktop 7.6.0 | [macOS](desktop/docs/building-mac.md), [Windows](desktop/docs/hqgram-windows.md), [Linux](desktop/docs/hqgram-linux.md) |
+| [`desktop`](desktop) | Приложение для macOS, Windows и Linux | Telegram Desktop 7.6.1 | [macOS](desktop/docs/building-mac.md), [Windows](desktop/docs/hqgram-windows.md), [Linux](desktop/docs/hqgram-linux.md) |
 
 Для любой сборки нужны [собственные `api_id` и `api_hash`](https://core.telegram.org/api/obtaining_api_id). Зависимости подключены как подмодули, скачивать всё сразу не обязательно:
 

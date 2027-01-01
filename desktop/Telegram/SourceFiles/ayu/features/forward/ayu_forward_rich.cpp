@@ -406,6 +406,9 @@ bool forwardRichMessage(
 		FullMsgId itemId,
 		const Api::SendAction &action,
 		Fn<bool()> cancelled) {
+	if (peerIsSecretChat(itemId.peer) || action.history->peer->isSecretChat()) {
+		return false;
+	}
 	if (!cancelled) {
 		cancelled = [] {
 			return false;

@@ -83,6 +83,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "menu/menu_item_rate_transcribe_session.h"
 #include "menu/menu_send.h"
 #include "menu/menu_timecode_action.h"
+#include "secret_chats/secret_chats_file_access.h"
+#include "secret_chats/secret_chats_instance.h"
 #include "settings/sections/settings_premium.h"
 #include "tgw/tgw_log_box.h"
 #include "tgw/tgw_selection.h"
@@ -378,7 +380,7 @@ void AddPhotoActions(
 			}
 		}, &st::menuIconCopy);
 	}
-	if (photo->hasAttachedStickers()) {
+	if (!photo->isSecret() && photo->hasAttachedStickers()) {
 		const auto controller = list->controller();
 		auto callback = [=] {
 			auto &attached = photo->session().api().attachedStickers();
@@ -452,7 +454,8 @@ void AddDocumentActions(
 				}
 			}, &st::menuIconShowInChat);
 		}
-		if (!list->hasCopyMediaRestriction(item)) {
+		if (!document->isSecretFile()
+			&& !list->hasCopyMediaRestriction(item)) {
 			menu->addAction(tr::lng_context_save_gif(tr::now), [=] {
 				SaveGif(list->controller(), contextId);
 			}, &st::menuIconGif);
@@ -467,13 +470,16 @@ void AddDocumentActions(
 			&st::menuIconStickers);
 	}
 	const auto sending = item && item->isSending();
-	if (!sending && document->sticker() && !document->sticker()->set) {
+	if (!sending
+		&& !document->isSecretFile()
+		&& document->sticker()
+		&& !document->sticker()->set) {
 		Api::AddAddToOwnedSetAction(
 			Ui::Menu::CreateAddActionCallback(menu),
 			controller->uiShow(),
 			document);
 	}
-	if (!sending && document->sticker()) {
+	if (!sending && !document->isSecretFile() && document->sticker()) {
 		const auto isFaved = document->owner().stickers().isFaved(document);
 		menu->addAction(
 			(isFaved
@@ -490,7 +496,7 @@ void AddDocumentActions(
 			[=] { ShowInFolder(document); },
 			&st::menuIconShowInFolder);
 	}
-	if (document->hasAttachedStickers()) {
+	if (!document->isSecretFile() && document->hasAttachedStickers()) {
 		const auto controller = list->controller();
 		auto callback = [=] {
 			auto &attached = session->api().attachedStickers();
@@ -501,7 +507,9 @@ void AddDocumentActions(
 			std::move(callback),
 			&st::menuIconStickers);
 	}
-	if (item && !list->hasCopyMediaRestriction(item)) {
+	if (item
+		&& !document->isSecretFile()
+		&& !list->hasCopyMediaRestriction(item)) {
 		const auto controller = list->controller();
 		AddSaveSoundForNotifications(menu, item, document, controller);
 	}
@@ -515,7 +523,8 @@ void AddDocumentActions(
 				Menu::RateTranscribeCallbackFactory(item)));
 		}
 	}
-	if (item && document->isSong() && !sending
+	if (item && !item->history()->peer->isSecretChat()
+		&& document->isSong() && !sending
 		&& !list->hasCopyMediaRestriction(item)) {
 		const auto itemId = item->fullId();
 		menu->addAction(
@@ -847,8 +856,9 @@ bool AddReplyToMessageAction(
 		: request.item;
 	const auto topic = item ? item->topic() : nullptr;
 	const auto peer = item ? item->history()->peer.get() : nullptr;
+	const auto secret = peer && peer->isSecretChat();
 	if (!item
-		|| !CanReplyToItem(item)
+		|| (secret ? item->isService() : !CanReplyToItem(item))
 		|| (context != Context::History
 			&& context != Context::Replies
 			&& context != Context::Monoforum)) {
@@ -865,7 +875,7 @@ bool AddReplyToMessageAction(
 	const auto todoListTaskId = request.link
 		? request.link->property(kTodoListItemIdProperty).toInt()
 		: 0;
-	const auto &quote = request.quote;
+	const auto quote = secret ? SelectedQuote() : request.quote;
 	auto text = (todoListTaskId
 		? tr::lng_context_reply_to_task
 		: !quote
@@ -1336,7 +1346,9 @@ bool AddSelectMessageAction(
 	if (request.overSelection && !request.selectedItems.empty()) {
 		return false;
 	} else if (!item
-		|| (item->isLocal() && !item->isEphemeral())
+		|| (item->isLocal()
+			&& !item->isEphemeral()
+			&& !item->history()->peer->isSecretChat())
 		|| item->isService()
 		|| IsAnchoredEphemeral(item)
 		|| list->hasSelectRestriction()) {
@@ -1460,7 +1472,8 @@ void AddMessageActions(
 
 void AddCopyLinkAction(
 		not_null<Ui::PopupMenu*> menu,
-		const ClickHandlerPtr &link) {
+		const ClickHandlerPtr &link,
+		Fn<bool()> accessible) {
 	if (!link) {
 		return;
 	}
@@ -1471,7 +1484,11 @@ void AddCopyLinkAction(
 	const auto text = link->copyToClipboardText();
 	menu->addAction(
 		action,
-		[=] { QGuiApplication::clipboard()->setText(text); },
+		[=] {
+			if (accessible()) {
+				QGuiApplication::clipboard()->setText(text);
+			}
+		},
 		&st::menuIconCopy);
 }
 
@@ -1900,6 +1917,7 @@ void FillContextMenuItems(
 	const auto view = request.view;
 	const auto item = request.item;
 	const auto itemId = item ? item->fullId() : FullMsgId();
+	const auto accessible = SecretChats::ItemAccessGuard(item);
 	const auto lnkPhoto = link
 		? reinterpret_cast<PhotoData*>(
 			link->property(kPhotoLinkMediaProperty).toULongLong())
@@ -1916,6 +1934,17 @@ void FillContextMenuItems(
 	const auto hasWhoReactedItem = item
 		&& Api::WhoReactedExists(item, Api::WhoReactedList::All);
 
+	if (!hasSelection
+		&& item
+		&& item->hasFailed()
+		&& peerIsSecretChat(itemId.peer)) {
+		if (auto retry = item->history()->session().secretChats().fileRetry(
+				itemId)) {
+			result->addAction(
+				tr::lng_secret_send_retry(tr::now),
+				std::move(retry));
+		}
+	}
 	AddReplyToMessageAction(result, request, list);
 	AyuUi::AddAiReplyAction(result, list->controller(), item);
 	if (item) {
@@ -1965,6 +1994,7 @@ void FillContextMenuItems(
 	}
 	if (request.overSelection
 		&& view
+		&& !view->history()->peer->isSecretChat()
 		&& !Ui::SkipTranslate(
 			&list->session(),
 			list->getSelectedText().rich)) {
@@ -1980,7 +2010,7 @@ void FillContextMenuItems(
 			}
 		}, &st::menuIconTranslate);
 	}
-	if (request.overSelection && view) {
+	if (request.overSelection && view && !view->history()->peer->isSecretChat()) {
 		AyuUi::AddCreateFilterAction(
 			result,
 			list->controller(),
@@ -1991,7 +2021,7 @@ void FillContextMenuItems(
 	AddTopMessageActions(result, request, list);
 	if (lnkPhoto && request.selectedItems.empty()) {
 		AddPhotoActions(result, lnkPhoto, item, list);
-	} else if (lnkDocument) {
+	} else if (lnkDocument && request.selectedItems.empty()) {
 		AddDocumentActions(result, lnkDocument, item, list);
 	} else if (poll) {
 		const auto context = list->elementContext();
@@ -2029,7 +2059,8 @@ void FillContextMenuItems(
 			AddDocumentActions(result, document, view->data(), list);
 		}
 		const auto linkHasCopyAction = link
-			&& !link->copyToClipboardContextItemText().isEmpty();
+			&& (view->history()->peer->isSecretChat()
+				|| !link->copyToClipboardContextItemText().isEmpty());
 		if (!linkHasCopyAction
 			&& (view->hasVisibleText() || mediaHasTextForCopy)) {
 			if (!list->hasCopyRestriction(view->data())) {
@@ -2060,6 +2091,7 @@ void FillContextMenuItems(
 					.append(item->originalText()))
 				: item->originalText();
 			if ((!item->translation() || !item->history()->translatedTo())
+				&& !item->history()->peer->isSecretChat()
 				&& !translate.text.isEmpty()
 				&& !Ui::SkipTranslate(&list->session(), translate)) {
 				result->addAction(tr::lng_context_translate(tr::now), [=] {
@@ -2080,7 +2112,7 @@ void FillContextMenuItems(
 		Tgw::AddLogAction(result, view, list->controller()->uiShow());
 	}
 
-	AddCopyLinkAction(result, link);
+	AddCopyLinkAction(result, link, accessible);
 	AddMessageActions(result, request, list);
 
 	const auto wasAmount = result->items().size();
@@ -2595,19 +2627,23 @@ void AddContactActions(
 		bool canShare) {
 	const auto owner = &item->history()->owner();
 	const auto itemId = item->fullId();
-	const auto contact = LookupSharedContact(owner, itemId);
+	const auto accessible = SecretChats::ItemAccessGuard(item);
+	const auto lookup = [=] {
+		return accessible() ? LookupSharedContact(owner, itemId) : nullptr;
+	};
+	const auto contact = lookup();
 	if (!contact) {
 		return;
 	}
 	if (canShare && item->allowsForward() && !contact->vcard.isEmpty()) {
 		menu->addAction(tr::lng_info_share_contact(tr::now), [=] {
-			if (const auto card = LookupSharedContact(owner, itemId)) {
+			if (const auto card = lookup()) {
 				Window::PeerMenuShareContactBox(controller, *card);
 			}
 		});
 	}
 	menu->addAction(tr::lng_profile_copy_phone(tr::now), [=] {
-		if (const auto card = LookupSharedContact(owner, itemId)) {
+		if (const auto card = lookup()) {
 			QGuiApplication::clipboard()->setText(card->phoneNumber);
 		}
 	}, &st::menuIconCopy);
@@ -2618,7 +2654,7 @@ void AddSaveSoundForNotifications(
 		not_null<HistoryItem*> item,
 		not_null<DocumentData*> document,
 		not_null<Window::SessionController*> controller) {
-	if (ItemHasTtl(item)) {
+	if (document->isSecretFile() || ItemHasTtl(item)) {
 		return;
 	}
 	const auto &ringtones = document->session().api().ringtones();
@@ -3158,7 +3194,8 @@ void AddSelectRestrictionAction(
 		not_null<HistoryItem*> item,
 		bool addIcon) {
 	const auto peer = item->history()->peer;
-	if ((!peer->isAyuNoForwards() && !AyuForward::isAyuForwardNeeded(item))
+	if (peer->isSecretChat()
+		|| (!peer->isAyuNoForwards() && !AyuForward::isAyuForwardNeeded(item))
 		|| item->isSponsored()) {
 		return;
 	}
@@ -3272,7 +3309,8 @@ TextWithEntities TransribedText(not_null<HistoryItem*> item) {
 }
 
 bool ItemHasTtl(HistoryItem *item) {
-	return false; // AyuGram: allow downloading files with ttl
+	return item && item->history()->peer->isSecretChat()
+		&& item->media() && item->media()->ttlSeconds() > 0;
 }
 
 } // namespace HistoryView

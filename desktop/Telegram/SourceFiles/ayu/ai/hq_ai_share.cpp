@@ -2,6 +2,7 @@
 
 #include "api/api_common.h"
 #include "apiwrap.h"
+#include "ayu/ai/hq_ai_messages.h"
 #include "boxes/share_box.h"
 #include "data/data_peer.h"
 #include "data/data_session.h"
@@ -44,6 +45,9 @@ void ShareAnswer(
 			not_null<Data::Thread*> thread,
 			Api::SendOptions options,
 			const TextWithTags &text) {
+		if (!Allowed(thread->owningHistory())) {
+			return;
+		}
 		options.skipComposerCleanup = true;
 		options.skipAiRewrite = true;
 		auto action = Api::SendAction(thread, options);
@@ -97,6 +101,9 @@ void ShareAnswer(
 			}
 		},
 		.filterCallback = [](not_null<Data::Thread*> thread) {
+			if (!Allowed(thread->owningHistory())) {
+				return false;
+			}
 			if (const auto user = thread->peer()->asUser()) {
 				if (user->canSendIgnoreMoneyRestrictions()) {
 					return true;

@@ -29,9 +29,9 @@ bool OverlayWidget::contentNeedsScreenshotProtection() const {
 }
 
 void OverlayWidget::applyScreenshotProtection() {
-	Platform::SetWindowScreenshotProtection(
-		_window,
-		_screenshotProtected || _retireProtectedWindow);
+	if (!_retireProtectedWindow) {
+		Platform::SetWindowScreenshotProtection(_window, isSecretMedia());
+	}
 }
 
 void OverlayWidget::refreshScreenshotProtection(bool carry) {

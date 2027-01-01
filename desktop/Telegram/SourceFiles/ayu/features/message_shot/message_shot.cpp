@@ -345,7 +345,8 @@ void Make(
 	const auto &data = controller->session().data();
 	const auto removed = std::ranges::remove_if(messages, [&](
 			const auto &message) {
-		return !data.message(message->fullId());
+		return peerIsSecretChat(message->fullId().peer)
+			|| !data.message(message->fullId());
 	});
 	messages.erase(removed.begin(), removed.end());
 
@@ -618,6 +619,9 @@ void ShowMessageShotBox(
 	auto messages = std::vector<not_null<HistoryItem*>>();
 	messages.reserve(ids.size());
 	for (const auto item : ids) {
+		if (peerIsSecretChat(item.peer)) {
+			return;
+		}
 		if (const auto message = resolveMessage(item)) {
 			messages.push_back(message);
 		}

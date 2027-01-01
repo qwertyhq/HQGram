@@ -89,11 +89,15 @@ std::optional<bool> isFiltered(
 
 bool isEnabled(not_null<PeerData*> peer) {
 	const auto &settings = AyuSettings::getInstance();
-	return settings.filtersEnabled()
+	return !peer->isSecretChat()
+		&& settings.filtersEnabled()
 		&& (settings.filtersEnabledInChats() || peer->isBroadcast());
 }
 
 bool isBlocked(const not_null<HistoryItem*> item) {
+	if (item->history()->peer->isSecretChat()) {
+		return false;
+	}
 	const auto &settings = AyuSettings::getInstance();
 
 	auto shadowBanMatched = false;
@@ -147,7 +151,8 @@ bool isBlocked(const not_null<PeerData*> peer) {
 }
 
 bool filtered(const not_null<HistoryItem*> item) {
-	if (showingFilteredMessages.contains(item->history()->peer->id.value)) {
+	if (item->history()->peer->isSecretChat()
+		|| showingFilteredMessages.contains(item->history()->peer->id.value)) {
 		return false;
 	}
 

@@ -116,13 +116,16 @@ bool isAyuForwardNeeded(const std::vector<not_null<HistoryItem*>> &items) {
 }
 
 bool isAyuForwardNeeded(not_null<HistoryItem*> item) {
-	return item->isDeleted()
-		|| item->isAyuNoForwards()
-		|| (item->media() && item->media()->ttlSeconds());
+	return !item->history()->peer->isSecretChat()
+		&& (item->isDeleted()
+			|| item->isAyuNoForwards()
+			|| (item->media() && item->media()->ttlSeconds()));
 }
 
 bool isFullAyuForwardNeeded(not_null<HistoryItem*> item) {
-	return item->from()->isAyuNoForwards() || item->history()->peer->isAyuNoForwards();
+	return !item->history()->peer->isSecretChat()
+		&& (item->from()->isAyuNoForwards()
+			|| item->history()->peer->isAyuNoForwards());
 }
 
 namespace {
@@ -147,10 +150,19 @@ struct ForwardChunk
 };
 
 [[nodiscard]] std::vector<ForwardItem> SnapshotItems(
-		const HistoryItemsList &items) {
+		const HistoryItemsList &items,
+		const std::vector<Api::SendAction> &actions) {
+	if (std::ranges::any_of(actions, [](const auto &action) {
+		return action.history->peer->isSecretChat();
+	})) {
+		return {};
+	}
 	auto result = std::vector<ForwardItem>();
 	result.reserve(items.size());
 	for (const auto &item : items) {
+		if (item->history()->peer->isSecretChat()) {
+			return {};
+		}
 		const auto media = item->media();
 		result.push_back({
 			.id = item->fullId(),
@@ -518,7 +530,7 @@ void intelligentForward(
 		not_null<Main::Session*> session,
 		std::vector<Api::SendAction> actions,
 		const Data::ResolvedForwardDraft &draft) {
-	auto items = SnapshotItems(draft.items);
+	auto items = SnapshotItems(draft.items, actions);
 	if (items.empty() || actions.empty()) {
 		return;
 	}
@@ -540,7 +552,7 @@ void forwardMessages(
 		not_null<Main::Session*> session,
 		std::vector<Api::SendAction> actions,
 		const Data::ResolvedForwardDraft &draft) {
-	auto items = SnapshotItems(draft.items);
+	auto items = SnapshotItems(draft.items, actions);
 	if (items.empty() || actions.empty()) {
 		return;
 	}

@@ -90,7 +90,7 @@ QString Visible(QString text) {
 }
 
 QJsonObject Policy(Main::Session *session, History *history, const QString &change) {
-	if (!history || &history->session() != session) return {};
+	if (!Allowed(history) || &history->session() != session) return {};
 	const auto peer = history->peer;
 	const auto channel = peer->asChannel();
 	const auto chat = peer->asChat();
@@ -100,7 +100,7 @@ QJsonObject Policy(Main::Session *session, History *history, const QString &chan
 	const auto clear = !peer->isMonoforum() && (!channel || (channel->amIn()
 		&& (channel->canDeleteMessages() || (channel->isMegagroup()
 			&& !channel->isPublic() && !channel->isForum()))));
-	return RemoveSnapshot({{"allowed", Allowed(history)}, {"self", peer->isSelf()},
+	return RemoveSnapshot({{"allowed", true}, {"self", peer->isSelf()},
 		{"service", peer->isNotificationsUser() || peer->isRepliesChat() || peer->isVerifyCodes()},
 		{"frozen", bool(session->frozen())}, {"group", bool(channel || chat)},
 		{"user", user && !user->isInaccessible()},

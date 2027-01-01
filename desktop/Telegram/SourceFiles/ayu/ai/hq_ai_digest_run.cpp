@@ -108,6 +108,9 @@ public:
 		session->changes().messageUpdates(
 			Data::MessageUpdate::Flag::Destroyed
 		) | rpl::on_next([=](const Data::MessageUpdate &update) {
+			if (!Allowed(update.item->history())) {
+				return;
+			}
 			const auto key = std::make_pair(
 				update.item->history().get(),
 				qint64(update.item->id.bare));

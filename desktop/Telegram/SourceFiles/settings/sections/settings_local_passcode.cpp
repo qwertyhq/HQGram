@@ -1508,7 +1508,6 @@ void BuildManageContent(
 			if (value) {
 				lockOn();
 			} else {
-				// The row is shown only while the wallet policy is Passcode.
 				lockOff(Wallet::LiveKeyProtection()
 					== Wallet::VaultKind::Passcode);
 			}

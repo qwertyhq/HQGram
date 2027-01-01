@@ -187,11 +187,13 @@ public:
 
 private:
 	void observe(not_null<HistoryItem*> item) {
+		if (item->history() != _action.history || !item->isSending()) {
+			return;
+		}
 		const auto media = item->media();
 		const auto document = media ? media->document() : nullptr;
 		const auto photo = media ? media->photo() : nullptr;
-		if (item->history() == _action.history && item->isSending()
-			&& ((document && document->id == _fileId) || (photo && photo->id == _fileId))) {
+		if ((document && document->id == _fileId) || (photo && photo->id == _fileId)) {
 			_item = item;
 			_localId = item->id;
 		}

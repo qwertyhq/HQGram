@@ -839,6 +839,27 @@ public final class RoundVideoSession {
         return cameraController.isDualActive() && cameraController.isDualRecordable();
     }
 
+    /** Both cameras give a picture now. */
+    @MainThread
+    public boolean isDualPipStreaming() {
+        return isDualPipAvailable() && cameraController.isDualStreaming();
+    }
+
+    /** A zoom closed the second camera, {@link #restoreDualPip} brings it back. */
+    @MainThread
+    public boolean canRestoreDualPip() {
+        return cameraController.canRestoreDual() && cameraController.isDualRecordable();
+    }
+
+    /** Goes to 1× and opens both cameras again. */
+    @MainThread
+    public boolean restoreDualPip() {
+        requireMainThread();
+        if (state != State.RECORDING || cameraSwitching || !canRestoreDualPip() || !cameraController.restoreDual()) return false;
+        zoomProgress = zoom.progress(1f);
+        return true;
+    }
+
     /** Both cameras at once cannot be had in this session, so there is nothing to offer. */
     @MainThread
     public boolean isDualRuledOut() {

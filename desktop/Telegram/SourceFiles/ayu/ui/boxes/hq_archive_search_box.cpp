@@ -390,7 +390,9 @@ void FillSearch(
 void ShowSearch(
 		not_null<Window::SessionController*> controller,
 		PeerData *peer) {
-	controller->show(Box<Ui::GenericBox>(FillSearch, controller, peer));
+	if (!peer || !peer->isSecretChat()) {
+		controller->show(Box<Ui::GenericBox>(FillSearch, controller, peer));
+	}
 }
 
 } // namespace Ayu::Archive

@@ -8,6 +8,67 @@ AI = SOURCE / 'ayu/ai'
 
 
 class AssistantPrivacy(unittest.TestCase):
+    def test_secret_chats_are_never_assistant_sources_or_destinations(self):
+        loader = (AI / 'hq_ai_messages.cpp').read_text()
+        policy = loader[loader.index('MessagePolicy Policy('):loader.index('void RemoveUsernames(')]
+        self.assertRegex(policy, r'if \(!history \|\| history->peer->isSecretChat\(\)\) \{\s+'
+                                 r'result.foreignChat = true;\s+return result;')
+        self.assertIn('return Allowed(Policy(history))', loader)
+        self.assertIn('return OnlyCopyForbidden(Policy(history))', loader)
+        self.assertLess(loader.index('if (!Allowed(policy))'), loader.index('item->isAyuNoForwards()'))
+        append = loader[loader.index('void append(const MTPDmessage &entry)'):]
+        self.assertLess(append.index('!Allowed(policy)'), append.index('Describe(*entry.vmedia()'))
+        tools = (AI / 'hq_ai_tools.cpp').read_text()
+        self.assertIn('seen.insert(history).second && Allowed(history)', tools)
+        self.assertIn('|| !Allowed(_history)', tools)
+        share = (AI / 'hq_ai_share.cpp').read_text()
+        self.assertIn('!Allowed(thread->owningHistory())', share[:share.index('sendMessage(')])
+        self.assertIn('!Allowed(thread->owningHistory())', share[share.index('.filterCallback'):])
+        send = (AI / 'hq_ai_action_send.cpp').read_text()
+        self.assertIn('!Allowed(history)', send[send.index('QString PrepareSend('):])
+        self.assertIn('!Allowed(card.chats.front())', send)
+        self.assertIn('!Allowed(item)', (AI / 'hq_ai_photo.cpp').read_text())
+
+    def test_secret_chats_bypass_archive_and_ghost_rules(self):
+        archive = (SOURCE / 'ayu/features/archive/hq_archive_policy.cpp').read_text()
+        save = archive[archive.index('bool ShouldSave('):archive.index('int LimitMiB(')]
+        self.assertRegex(save, r'if \(peer->isSecretChat\(\)\) \{\s+return false;')
+        self.assertLess(save.index('isSecretChat()'), save.index('ChatRule(peer)'))
+        storage = (SOURCE / 'ayu/data/messages_storage.cpp').read_text()
+        for name in ('addEditedMessage', 'addDeletedMessage'):
+            body = storage[storage.index('void ' + name + '('):]
+            self.assertLess(body.index('!Ayu::Archive::ShouldSave('), body.index('Map(item,'))
+        ghost = (SOURCE / 'ayu/hq_ghost.cpp').read_text()
+        self.assertRegex(ghost, r'if \(peer->isSecretChat\(\)\) \{\s+'
+                                r'return \{ Rule::Disabled, Rule::Disabled, Rule::Disabled \};')
+        for rule in ('read', 'typing', 'stories'):
+            self.assertIn('Get(peer).' + rule, ghost)
+        helpers = (SOURCE / 'ayu/utils/telegram_helpers.cpp').read_text()
+        bulk = helpers[helpers.index('void MarkAsReadThread('):helpers.index('void readHistory(')]
+        self.assertLess(bulk.index('thread->peer()->isSecretChat()'), bulk.index('readInbox(history)'))
+        histories = (SOURCE / 'data/data_histories.cpp').read_text()
+        self.assertIn('secret->session().secretChats().readHistoryTill(secret, item)', histories)
+        self.assertIn('!peerIsSecretChat(peerId)', (SOURCE / 'ayu/ayu_state.cpp').read_text())
+
+    def test_secret_media_is_protected_independently_of_streamer_mode(self):
+        streamer = (SOURCE / 'ayu/features/streamer_mode/streamer_mode.cpp').read_text()
+        self.assertIn('if (!window->property(kProtectedProperty).toBool())', streamer)
+        self.assertIn('return enabled || IsWindowCaptureExcluded(window)', streamer)
+        for file in ('mac/specific_mac.mm', 'win/specific_win.cpp'):
+            platform = (SOURCE / 'platform' / file).read_text()
+            self.assertIn('enabled = AyuFeatures::StreamerMode::updateProtection(window, enabled)', platform)
+        overlay = (SOURCE / 'media/view/media_view_overlay_widget.cpp').read_text()
+        protection = (SOURCE / 'media/view/media_view_overlay_protection.cpp').read_text()
+        self.assertIn('SetWindowScreenshotProtection(_window, isSecretMedia())', protection)
+        restriction = overlay[overlay.index('bool OverlayWidget::hasCopyMediaRestriction('):]
+        self.assertRegex(restriction, r'if \(isSecretMedia\(\)\) \{\s+'
+                                      r'return \(_history && !_history->peer->allowsForwarding\(\)\)\s+'
+                                      r'\|\| \(_message && _message->forbidsSaving\(\)\)\s+'
+                                      r'\|\| _screenshotProtected;')
+        shots = (SOURCE / 'ayu/features/message_shot/message_shot.cpp').read_text()
+        self.assertIn('peerIsSecretChat(item.peer)', shots)
+        self.assertIn('peerIsSecretChat(message->fullId().peer)', shots)
+
     def test_credential_sinks(self):
         for file in AI.glob('*.cpp'):
             with self.subTest(file=file):

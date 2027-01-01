@@ -171,8 +171,8 @@ final class RoundVideoGlProcessor {
     private long firstCameraTimestamp = -1;
     private long firstPresentationTime;
     private long lastPresentationTime = -1;
-    /** The encoder and the file count in microseconds: a smaller step gives two frames one time. */
-    private static final long MIN_FRAME_STEP_NS = 1_000L;
+    /** The file counts in 1/90000 s, 11.1 µs: a smaller step gives two frames one time. */
+    private static final long MIN_FRAME_STEP_NS = 20_000L;
     private boolean hasCameraFrame;
     private boolean hasNewCameraFrame;
     private boolean newCameraSessionReady;
@@ -637,6 +637,11 @@ final class RoundVideoGlProcessor {
     }
 
     @NonNull
+    /** The second camera has a place here, whether it runs now or not. */
+    boolean hasSecondaryInput() {
+        return dualInputEnabled && secondaryCameraSurface != null;
+    }
+
     public Surface getSecondaryCameraSurface() {
         if (!dualInputEnabled || secondaryCameraSurface == null) {
             throw new IllegalStateException("Secondary GL camera surface is unavailable");

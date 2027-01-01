@@ -112,7 +112,7 @@ Voice::Impl::Impl(Voice *owner, Window::SessionController *controller,
 	if (const auto capture = Media::Capture::instance()) {
 		capture->check();
 	}
-	bar->setRecordingCallbacks(nullptr, nullptr, [=] {
+	bar->setRecordingCallbacks(nullptr, nullptr, nullptr, [=] {
 		return !starting && !owner->ready();
 	});
 	bar->shownValue() | rpl::on_next([=](bool shown) {
