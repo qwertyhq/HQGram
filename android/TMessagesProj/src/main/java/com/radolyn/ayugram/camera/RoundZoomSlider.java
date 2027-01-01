@@ -29,9 +29,6 @@ import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
  */
 @SuppressLint("ViewConstructor")
 public final class RoundZoomSlider extends ZoomSliderView {
-    public static final int PILL_DP = 48;
-    /** The pill ends this far above the bottom of the view: the room of its shadow. */
-    public static final int PILL_BOTTOM_DP = 16;
     /** The value stands over the recording arc, on the picture: the pill is 32 dp under the circle. */
     private static final float VALUE_GAP_DP = 40f;
 
@@ -77,9 +74,7 @@ public final class RoundZoomSlider extends ZoomSliderView {
     public boolean bind(Lenses lenses, boolean front, float min, float max, float zoom, OnZoomChangeListener listener) {
         unbind();
         if (!(min > 0f) || !(max > min) || Float.isInfinite(max)) return false;
-        float[] optical = new float[lenses == null ? 0 : lenses.stops.length];
-        for (int i = 0; i < optical.length; i++) optical[i] = lenses.stops[i].zoom;
-        stops = ZoomStops.buildToggleStops(front, min, max, optical);
+        stops = ZoomStops.of(lenses, front, min, max);
         if (stops.length < 2) {
             stops = new float[0];
             return false;

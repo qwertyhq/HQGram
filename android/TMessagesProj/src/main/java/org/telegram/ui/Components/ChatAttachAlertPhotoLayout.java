@@ -2188,9 +2188,8 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
         }
         if ((action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN)
                 && lensBar.getVisibility() == View.VISIBLE && lensBar.getAlpha() > 0) {
-            lensBar.getHitRect(hitRect);
             int pointer = event.getActionIndex();
-            if (hitRect.contains((int) event.getX(pointer), (int) event.getY(pointer))) {
+            if (lensBar.isOnPill(event.getX(pointer) - lensBar.getX(), event.getY(pointer) - lensBar.getY())) {
                 lensBarTouch = true;
                 pressed = false;
                 return false;
@@ -5132,8 +5131,9 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
             } else {
                 barWidth -= dp(126) + parentAlert.getSafeInsetBottom() + photos + counter;
             }
-            final int textHeight = (int) Math.ceil(24 * getResources().getDisplayMetrics().scaledDensity) + dp(24);
-            barHeight = Math.max(0, Math.min(Math.max(dp(56), textHeight), barHeight));
+            if (barHeight < dp(LensBar.PILL_DP + LensBar.PILL_BOTTOM_DP)) {
+                barHeight = 0;
+            }
             lensBarAvailableWidth = Math.max(0, barWidth);
             lensBar.measure(View.MeasureSpec.makeMeasureSpec(lensBarAvailableWidth, View.MeasureSpec.AT_MOST), View.MeasureSpec.makeMeasureSpec(barHeight, View.MeasureSpec.AT_MOST));
             return true;
@@ -5188,7 +5188,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
             // The middle of the picture, unless the shutter column on a wide screen is in the way.
             final int areaLeft = parentAlert.getSafeInsetLeft() + dp(8);
             final int rowLeft = Math.max(areaLeft, Math.min((left + right - lensBar.getMeasuredWidth()) / 2, areaLeft + lensBarAvailableWidth - lensBar.getMeasuredWidth()));
-            int rowBottom = bottom - navbar - dp(8);
+            int rowBottom = bottom - navbar;
             if (isPortrait) {
                 rowBottom -= dp(126);
                 if (cameraPhotoRecyclerView.getVisibility() == View.VISIBLE) {

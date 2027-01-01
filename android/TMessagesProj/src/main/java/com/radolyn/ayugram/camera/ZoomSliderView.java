@@ -63,6 +63,10 @@ public class ZoomSliderView extends View {
         void onZoomChanged(float zoom);
     }
 
+    public static final int PILL_DP = 48;
+    /** The pill ends this far above the bottom of the view: the room of its shadow. */
+    public static final int PILL_BOTTOM_DP = 16;
+
     private static final double LOG_2 = Math.log(2.0);
 
     private static final int DEFAULT_PROTECTION_BACKGROUND = 0x99000000;
@@ -478,7 +482,7 @@ public class ZoomSliderView extends View {
         float bubbleHeight = getBubbleHeight();
         float bubblePadding = dp(BUBBLE_PORTRAIT_PADDING_DP);
         int desiredWidth = Math.round(
-                Math.max(getExpandedBackgroundWidth(), getCompactWidth())
+                Math.max(getExpandedBackgroundWidth(), dp(TOGGLE_SIZE_DP) * toggleStops.length)
                         + dp(SHADOW_MARGIN_DP) * 2.0f
         ) + getPaddingLeft() + getPaddingRight();
         int desiredHeight = Math.round(
@@ -488,6 +492,22 @@ public class ZoomSliderView extends View {
                 resolveSize(desiredWidth, widthMeasureSpec),
                 resolveSize(desiredHeight, heightMeasureSpec)
         );
+    }
+
+    @Override
+    protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
+        super.onSizeChanged(width, height, oldWidth, oldHeight);
+        if (width != oldWidth) {
+            cancelTransientSprings();
+            settleTransientAnimationValues();
+        }
+    }
+
+    /** The rest of the view is the room for the value: a touch there belongs to the picture. */
+    public boolean isOnPill(float x, float y) {
+        updateLayoutBounds();
+        return isEnabled() && toggleStops.length > 0
+                && (expanded ? rulerTouchBounds : compactTouchBounds).contains(x, y);
     }
 
     @Override
@@ -619,16 +639,18 @@ public class ZoomSliderView extends View {
             return;
         }
 
-        float selectorInset = dp(SELECTOR_INSET_DP);
-        float selectorSize = dp(SELECTOR_SIZE_DP);
+        float scale = getToggleScale();
+        float selectorInset = dp(SELECTOR_INSET_DP) * scale;
+        float selectorSize = dp(SELECTOR_SIZE_DP) * scale;
         float selectorLeft = compactBounds.left
                 + Math.round(animatedSelectorOffset)
                 + selectorInset;
+        float selectorTop = compactBounds.top + (compactBounds.height() - selectorSize) / 2.0f;
         selectorBounds.set(
                 selectorLeft,
-                compactBounds.top + selectorInset,
+                selectorTop,
                 selectorLeft + selectorSize,
-                compactBounds.top + selectorInset + selectorSize
+                selectorTop + selectorSize
         );
         drawToggleLabels(canvas, alpha, unselectedToggleColor);
         if (expanded) {
@@ -661,6 +683,7 @@ public class ZoomSliderView extends View {
     }
 
     private void drawToggleLabels(Canvas canvas, float alpha, int color) {
+        float scale = getToggleScale();
         for (int i = 0; i < toggleStops.length; i++) {
             boolean selected = i == selectedToggleIndex;
             Paint paint = selected ? selectedToggleTextPaint : toggleTextPaint;
@@ -668,13 +691,20 @@ public class ZoomSliderView extends View {
                     ? alpha * AndroidUtilities.lerp(1.0f, LENS_INACTIVE_ALPHA, lensInactiveProgress)
                     : alpha;
             paint.setColor(multAlpha(color, labelAlpha));
-            float centerX = compactBounds.left + (i + 0.5f) * dp(TOGGLE_SIZE_DP);
+            float centerX = compactBounds.left + (i + 0.5f) * getToggleSize();
             Paint.FontMetricsInt metrics = paint.getFontMetricsInt();
             int textHeight = metrics.descent - metrics.ascent;
             float textTop = compactBounds.top
                     + (int) ((compactBounds.height() - textHeight) / 2.0f);
             float baseline = textTop - metrics.ascent;
-            canvas.drawText(getToggleLabel(i), centerX, baseline, paint);
+            if (scale < 1.0f) {
+                canvas.save();
+                canvas.scale(scale, scale, centerX, compactBounds.centerY());
+                canvas.drawText(getToggleLabel(i), centerX, baseline, paint);
+                canvas.restore();
+            } else {
+                canvas.drawText(getToggleLabel(i), centerX, baseline, paint);
+            }
         }
     }
 
@@ -808,11 +838,13 @@ public class ZoomSliderView extends View {
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         if (!isEnabled() || toggleStops.length == 0) {
+            dropGesture();
             return false;
         }
 
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
+            dropGesture();
             updateLayoutBounds();
             boolean rulerState = expanded;
             RectF target = rulerState ? rulerTouchBounds : compactTouchBounds;
@@ -908,6 +940,17 @@ public class ZoomSliderView extends View {
         }
 
         return super.onTouchEvent(event);
+    }
+
+    /** The slider was switched off under the finger: its end never comes here. */
+    private void dropGesture() {
+        removeCallbacks(longPressRunnable);
+        if (dragging) {
+            finishDrag(false);
+        } else if (compactGestureDown) {
+            clearTouchState();
+        }
+        recycleVelocityTracker();
     }
 
     private void beginDrag(float x) {
@@ -1442,7 +1485,7 @@ public class ZoomSliderView extends View {
         if (x < compactBounds.left || x > compactBounds.right || toggleStops.length == 0) {
             return -1;
         }
-        int index = (int) ((x - compactBounds.left) / dp(TOGGLE_SIZE_DP));
+        int index = (int) ((x - compactBounds.left) / getToggleSize());
         return Math.max(0, Math.min(toggleStops.length - 1, index));
     }
 
@@ -1625,7 +1668,21 @@ public class ZoomSliderView extends View {
     }
 
     private float getCompactWidth() {
-        return dp(TOGGLE_SIZE_DP) * toggleStops.length;
+        return getToggleSize() * toggleStops.length;
+    }
+
+    /** A narrow window gets smaller circles, so that every lens stays in reach. */
+    private float getToggleSize() {
+        float full = dp(TOGGLE_SIZE_DP);
+        if (toggleStops.length == 0 || getWidth() == 0) {
+            return full;
+        }
+        float room = getWidth() - getPaddingLeft() - getPaddingRight() - dp(SHADOW_MARGIN_DP) * 2.0f;
+        return Utilities.clamp(room / toggleStops.length, full, 1.0f);
+    }
+
+    private float getToggleScale() {
+        return getToggleSize() / dp(TOGGLE_SIZE_DP);
     }
 
     private float getExpandedRulerWidth() {
@@ -1633,7 +1690,7 @@ public class ZoomSliderView extends View {
     }
 
     private float getSelectorOffset(int index) {
-        return dp(TOGGLE_SIZE_DP) * Math.max(0, index);
+        return getToggleSize() * Math.max(0, index);
     }
 
     private float getBubbleHeight() {

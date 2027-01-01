@@ -36,6 +36,18 @@ public class ZoomStopsTest {
         assertTrue(main);
     }
 
+    /** The attachment and story cameras take the numbers from the lenses of the phone. */
+    @Test
+    public void lensesOfThePhone() {
+        Lenses.Camera camera = new Lenses.Camera("0", 6f, 6f, 0.6f, 10f, true, true);
+        camera.physical.add(new Lenses.Camera("1", 6f, 6f, 1f, 8f, true, true));
+        camera.physical.add(new Lenses.Camera("2", 3.6f, 6f, 1f, 8f, true, false));
+        camera.physical.add(new Lenses.Camera("3", 18f, 6f, 1f, 8f, true, false));
+        Lenses lenses = Lenses.from(false, camera);
+        same(ZoomStops.of(lenses, false, lenses.min, lenses.max), 0.6f, 1f, 3f, 6f);
+        same(ZoomStops.of(null, true, 1f, 4f), 1f, 2f);
+    }
+
     @Test
     public void noZoomLeavesNothingToChoose() {
         assertTrue(back(1f, 1.5f).length < 2);

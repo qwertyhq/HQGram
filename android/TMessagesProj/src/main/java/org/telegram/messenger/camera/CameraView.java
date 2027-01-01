@@ -1018,7 +1018,7 @@ public class CameraView extends FrameLayout implements TextureView.SurfaceTextur
     private void clearLenses() {
         legacyZoom = 0;
         if (lensBar != null) {
-            lensBar.bind(null, null);
+            lensBar.bind(null, isFrontface, null);
             if (!destroyed) onLensChange.run();
         }
     }
@@ -1032,7 +1032,7 @@ public class CameraView extends FrameLayout implements TextureView.SurfaceTextur
     public void resetZoom() {
         if (hasLenses()) {
             cameraSession[0].camera2Session.setZoomRatio(1f);
-            lensBar.setZoom(1f, false);
+            lensBar.setZoom(1f, true);
             onLensChange.run();
         } else {
             setZoom(0);
@@ -1043,7 +1043,7 @@ public class CameraView extends FrameLayout implements TextureView.SurfaceTextur
         if (cameraSession[0] == null) return;
         cameraSession[0].setZoom(value);
         if (hasLenses()) {
-            lensBar.setZoom(cameraSession[0].camera2Session.getZoomRatio(), false);
+            lensBar.follow(cameraSession[0].camera2Session.getZoomRatio());
             onLensChange.run();
         } else {
             legacyZoom = value;
@@ -2449,13 +2449,12 @@ public class CameraView extends FrameLayout implements TextureView.SurfaceTextur
         cameraSession[0] = CameraSessionWrapper.of(session);
         if (recordingVideo) cameraSessionRecording = cameraSession[0];
         owner.setCurrentSession(cameraSession[0], 0);
-        lensBar.bind(lenses, (ratio, dragging) -> {
+        lensBar.bind(lenses, isFrontface, ratio -> {
             if (hasLenses() && cameraSession[0].camera2Session == session) {
                 session.setZoomRatio(ratio);
                 onLensChange.run();
             }
         });
-        lensBar.setZoom(1f, false);
         onLensChange.run();
         session.open(recordingVideo);
     }

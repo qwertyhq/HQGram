@@ -42,6 +42,13 @@ final class ZoomStops {
     private ZoomStops() {
     }
 
+    /** The numbers for a side of the device, its own lenses among them. */
+    static float[] of(Lenses lenses, boolean front, float min, float max) {
+        float[] optical = new float[lenses == null ? 0 : lenses.stops.length];
+        for (int i = 0; i < optical.length; i++) optical[i] = lenses.stops[i].zoom;
+        return buildToggleStops(front, min, max, optical);
+    }
+
     static float[] buildToggleStops(boolean front, float min, float max, float[] opticalRatios) {
         float[] telephotoRatios = telephotoRatios(opticalRatios, max);
         if (telephotoRatios.length == 0) {

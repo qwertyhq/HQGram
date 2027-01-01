@@ -1222,7 +1222,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
                 lensBar.getDrawingRect(lensBarTouchRect);
                 offsetDescendantRectToMyCoords(lensBar, lensBarTouchRect);
                 int pointer = ev.getActionIndex();
-                if (lensBarTouchRect.contains((int) ev.getX(pointer), (int) ev.getY(pointer))) {
+                if (lensBar.isOnPill(ev.getX(pointer) - lensBarTouchRect.left, ev.getY(pointer) - lensBarTouchRect.top)) {
                     touchInLensBar = true;
                     cancelGestures();
                 }
@@ -1850,7 +1850,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
                     MeasureSpec.makeMeasureSpec(Math.max(0, room), MeasureSpec.AT_MOST));
                 lp.height = lensBar.getMeasuredHeight();
                 controlsHeight = Math.max(controlsHeight, lp.height + lp.bottomMargin);
-                hintLift = lp.height + lp.bottomMargin - dp(100);
+                hintLift = Math.min(lp.height, dp(LensBar.PILL_DP + LensBar.PILL_BOTTOM_DP)) + lp.bottomMargin - dp(100);
             }
             // The first-run hint sits right above the shutter, where the lens buttons are.
             if (cameraHint != null) cameraHint.setTranslationY(-hintLift);
@@ -3036,7 +3036,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
 
         lensBar = new LensBar(context);
         lensBar.setVisibility(View.GONE);
-        controlContainer.addView(lensBar, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM, 8, 0, 8, 108));
+        controlContainer.addView(lensBar, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM, 8, 0, 8, 96));
 
         qrLinkView = new ScannedLinkPreview(context, currentAccount, () -> {
             if (collageLayoutView != null && qrScanner != null) {
@@ -4508,7 +4508,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
             zoomControlView.setVisibility(View.GONE);
         }
         final FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) lensBar.getLayoutParams();
-        final int bottomMargin = dp(qrLinkView != null && qrLinkView.isResolved() ? 172 : 108);
+        final int bottomMargin = dp(qrLinkView != null && qrLinkView.isResolved() ? 160 : 96);
         if (lp.bottomMargin != bottomMargin) {
             lp.bottomMargin = bottomMargin;
             lensBar.setLayoutParams(lp);
