@@ -22,6 +22,7 @@ import org.telegram.ui.DialogsActivity;
 import org.telegram.ui.iv.*;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_iv;
+import org.telegram.tlgen.*;
 import android.view.*;
 import android.widget.*;
 import android.widget.CheckBox;
@@ -975,7 +976,7 @@ public final class AssistantChat extends BaseFragment {
                 return;
             }
             if (!(old instanceof Entry before) || before.turn!=t) {
-                TL_iv.RichMessage placeholder=new TL_iv.RichMessage();
+                TLGen_RichMessage placeholder=new TLGen_RichMessage();
                 placeholder.blocks.add(AssistantMarkup.line("…"));
                 bind(cell,t,placeholder,false);
             }
@@ -992,7 +993,7 @@ public final class AssistantChat extends BaseFragment {
             AssistantMarkup markup=markup(false);
             Utilities.globalQueue.postRunnable(() -> {
                 String body=t.issue?AssistantMarkup.digestBody(text):text;
-                TL_iv.RichMessage rich=markup.build(live?AssistantMarkup.preview(body):body,title,steps,thinking,open);
+                TLGen_RichMessage rich=markup.build(live?AssistantMarkup.preview(body):body,title,steps,thinking,open);
                 AndroidUtilities.runOnUIThread(() -> {
                     if (v.getTag()!=e || s.closed || getParentActivity()==null) return;
                     keepPlace();
@@ -1009,7 +1010,7 @@ public final class AssistantChat extends BaseFragment {
         Holder(View view) { super(view); }
     }
 
-    private void bind(ChatMessageCell cell,Conversation.Turn t,TL_iv.RichMessage rich,boolean live) {
+    private void bind(ChatMessageCell cell,Conversation.Turn t,TLGen_RichMessage rich,boolean live) {
         TLRPC.TL_message m=new TLRPC.TL_message();
         m.out=rich==null;
         // The native draft animator indexes pending messages by their negative local id.
@@ -1019,7 +1020,7 @@ public final class AssistantChat extends BaseFragment {
         m.date=t.date;
         m.dialog_id=s.owner;
         m.peer_id=s.tools.mc.getPeer(s.owner);
-        m.from_id=new TLRPC.TL_peerUser();
+        m.from_id=new TLGen_Peer_peerUser();
         m.from_id.user_id=m.out?s.owner:0;
         m.message=m.out?t.question:"";
         m.media=new TLRPC.TL_messageMediaEmpty();
@@ -1111,7 +1112,7 @@ public final class AssistantChat extends BaseFragment {
             }
             AssistantMarkup parser=markup(i>=2);
             Utilities.globalQueue.postRunnable(() -> {
-                TL_iv.RichMessage rich=parser.build(t.answer,"",Collections.emptyList(),false,false);
+                TLGen_RichMessage rich=parser.build(t.answer,"",Collections.emptyList(),false,false);
                 AndroidUtilities.runOnUIThread(() -> {
                     if (getParentActivity()==null || !s.valid() || !s.chat.turns.contains(t)) return;
                     if (i==2) pick(true,id -> share(rich,id));
@@ -1122,7 +1123,7 @@ public final class AssistantChat extends BaseFragment {
         }).create());
     }
 
-    private void share(TL_iv.RichMessage rich,long d) {
+    private void share(TLGen_RichMessage rich,long d) {
         if (!s.valid() || !s.tools.available(d) || s.tools.mc.getSendPaidMessagesStars(d)!=0
                 || d<0 && !ChatObject.canSendPlain(s.tools.mc.getChat(-d))) {
             Toast.makeText(getContext(),getString(R.string.HqAiNoPeer),Toast.LENGTH_SHORT).show();
@@ -1131,7 +1132,7 @@ public final class AssistantChat extends BaseFragment {
         getSendMessagesHelper().sendMessage(SendMessagesHelper.SendMessageParams.ofRichMessage(rich,d,null,null,null,null,true,0,0));
     }
 
-    private void copy(TL_iv.RichMessage rich,String source,boolean select) {
+    private void copy(TLGen_RichMessage rich,String source,boolean select) {
         CharSequence plain=source;
         String html=null;
         try {
@@ -1838,9 +1839,9 @@ public final class AssistantChat extends BaseFragment {
         args.putBoolean("onlySelect",true);
         args.putInt("dialogsType",forwarding?DialogsActivity.DIALOGS_TYPE_FORWARD:DialogsActivity.DIALOGS_TYPE_DEFAULT);
         DialogsActivity picker=new DialogsActivity(args) {
-            @Override public ArrayList<TLRPC.Dialog> getDialogsArray(int slot,int type,int folder,boolean frozen) {
-                ArrayList<TLRPC.Dialog> rows=new ArrayList<>(super.getDialogsArray(slot,type,folder,frozen));
-                rows.removeIf(d->!(d instanceof TLRPC.TL_dialogFolder) && !s.tools.available(d.id));
+            @Override public ArrayList<TLGen_Dialog> getDialogsArray(int slot,int type,int folder,boolean frozen) {
+                ArrayList<TLGen_Dialog> rows=new ArrayList<>(super.getDialogsArray(slot,type,folder,frozen));
+                rows.removeIf(d->!(d instanceof TLGen_Dialog_dialogFolder) && !s.tools.available(d.id));
                 return rows;
             }
         };

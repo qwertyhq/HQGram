@@ -5,6 +5,7 @@ import android.widget.Toast;
 import com.radolyn.ayugram.lock.ChatLocks;
 import org.telegram.messenger.*;
 import org.telegram.tgnet.*;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.*;
 import org.telegram.ui.ChatActivity;
 import java.util.*;
@@ -19,10 +20,8 @@ public final class Typing implements Runnable {
     private final long owner,peer,topic,until;
     private int token;
 
-    private static final class Explicit extends TLRPC.TL_messages_setTyping {
-        final Typing source;
-        Explicit(Typing source) { this.source = source; }
-    }
+    private static final Map<TLMethod_messages_setTyping, Typing> explicitRequests =
+        Collections.synchronizedMap(new WeakHashMap<>());
 
     private Typing(ChatActivity chat,long thread,int action,int duration) {
         account = chat.getCurrentAccount();
@@ -34,8 +33,10 @@ public final class Typing implements Runnable {
     }
 
     public static boolean explicit(int a,TLObject req) {
-        return req instanceof Explicit e && e.source.account == a &&
-            e.source.owner == UserConfig.getInstance(a).getClientUserId() && e.source.live;
+        if (!(req instanceof TLMethod_messages_setTyping)) return false;
+        Typing source = explicitRequests.get(req);
+        return source != null && source.account == a &&
+            source.owner == UserConfig.getInstance(a).getClientUserId() && source.live;
     }
     private volatile boolean live;
 
@@ -89,16 +90,17 @@ public final class Typing implements Runnable {
             return;
         }
         if (token == 0 && !away() && clock.allow(owner,peer,now)) {
-            Explicit req = new Explicit(this);
+            TLMethod_messages_setTyping req = new TLMethod_messages_setTyping();
             req.peer = MessagesController.getInstance(account).getInputPeer(peer);
-            if (req.peer == null || req.peer instanceof TLRPC.TL_inputPeerEmpty) { stop(); return; }
+            if (req.peer == null || req.peer instanceof TLGen_InputPeer_inputPeerEmpty) { stop(); return; }
             if (topic != 0) { req.flags = 1; req.top_msg_id = (int)topic; }
             req.action = switch (mode) {
-                case 1 -> new TLRPC.TL_sendMessageRecordAudioAction();
-                case 2 -> new TLRPC.TL_sendMessageRecordRoundAction();
-                case 3 -> new TLRPC.TL_sendMessageChooseStickerAction();
-                default -> new TLRPC.TL_sendMessageTypingAction();
+                case 1 -> new TLGen_SendMessageAction_sendMessageRecordAudioAction();
+                case 2 -> new TLGen_SendMessageAction_sendMessageRecordRoundAction();
+                case 3 -> new TLGen_SendMessageAction_sendMessageChooseStickerAction();
+                default -> new TLGen_SendMessageAction_sendMessageTypingAction();
             };
+            explicitRequests.put(req,this);
             token = ConnectionsManager.getInstance(account).sendRequest(req,(response,error) ->
                 AndroidUtilities.runOnUIThread(() -> {
                     token = 0;

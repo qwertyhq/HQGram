@@ -20,7 +20,7 @@ import com.radolyn.ayugram.lock.ChatLocks;
 import org.telegram.SQLite.SQLiteCursor;
 import org.telegram.messenger.*;
 import org.telegram.messenger.support.LongSparseIntArray;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import java.util.*;
 
 /** Recounts the full native unread snapshot, including dialogs not loaded into the visible list. */
@@ -67,8 +67,8 @@ public final class FolderCounters {
         },500);
     }
     public static void update(int account,List<MessagesController.DialogFilter> filters,
-            LongSparseArray<TLRPC.User> users,LongSparseArray<TLRPC.User> encryptedUsers,
-            LongSparseIntArray encryptedCounts,LongSparseArray<TLRPC.Chat> chats,
+            LongSparseArray<TLGen_User> users,LongSparseArray<TLGen_User> encryptedUsers,
+            LongSparseIntArray encryptedCounts,LongSparseArray<TLGen_Chat> chats,
             LongSparseArray<Boolean> muted,LongSparseArray<Boolean> archived,LongSparseArray<Integer> mentions) {
         boolean soundOnly=isUnmutedOnly(account);
         if (!soundOnly && !FolderRoles.hasAny(account)) return;
@@ -78,7 +78,7 @@ public final class FolderCounters {
         Map<Long,Boolean> forumMutes=soundOnly?forumMutes(account):Collections.emptyMap();
         List<FolderPolicy.Row> rows=new ArrayList<>();
         for (int i=0;i<users.size();i++) {
-            TLRPC.User u=users.valueAt(i);
+            TLGen_User u=users.valueAt(i);
             if (u==null || ChatLocks.configured(account,u.id) || mc.isNewsOnlyDialog(u.id)) continue;
             int type=u.bot?16:u.self || u.contact?1:2;
             if (ChatObject.isUserCollapsedInCommunity(account,u)) type=31;
@@ -86,12 +86,12 @@ public final class FolderCounters {
         }
         // Secret conversations retain native handling in the ordinary count. Local custom rules never reveal them.
         for (int i=0;i<chats.size();i++) {
-            TLRPC.Chat stored=chats.valueAt(i);
+            TLGen_Chat stored=chats.valueAt(i);
             if (stored==null || ChatObject.isCommunity(stored) || stored.migrated_to!=null || ChatObject.isNotInChat(stored)) continue;
             long id=-stored.id;
             if (ChatLocks.configured(account,id) || mc.isNewsOnlyDialog(id)) continue;
-            TLRPC.Chat current=mc.getChat(stored.id);
-            TLRPC.Chat chat=current==null?stored:current;
+            TLGen_Chat current=mc.getChat(stored.id);
+            TLGen_Chat chat=current==null?stored:current;
             int type=ChatObject.isChannel(chat) && !chat.megagroup?8:4;
             if (ChatObject.isChatCollapsedInCommunity(account,chat)) type=31;
             boolean silent=forumMutes.getOrDefault(id,muted.containsKey(id));

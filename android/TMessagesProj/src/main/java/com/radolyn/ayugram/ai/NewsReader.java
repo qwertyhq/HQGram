@@ -9,7 +9,7 @@ import java.util.*;
 import java.util.function.*;
 import org.telegram.messenger.*;
 import org.telegram.tgnet.*;
-import org.telegram.tgnet.tl.TL_feed;
+import org.telegram.tlgen.*;
 import org.telegram.ui.NewsSettings;
 import static com.radolyn.ayugram.ai.Http.str;
 import static org.telegram.messenger.LocaleController.getString;
@@ -33,7 +33,7 @@ final class NewsReader {
     static JsonObject state(ChatTools tools) {
         boolean available=available(tools.account);
         int added=0;
-        if (available) for (TLRPC.Dialog dialog:tools.mc.getAllDialogs())
+        if (available) for (TLGen_Dialog dialog:tools.mc.getAllDialogs())
             if (tools.channel(dialog.id) && tools.available(dialog.id) && !NewsSettings.isExcludedFromAdded(tools.account,dialog.id)) added++;
         JsonObject row=new JsonObject();
         row.addProperty("available",available);
@@ -44,11 +44,11 @@ final class NewsReader {
     void cancel() { running=null; }
     void forget() { cancel(); trails.clear(); }
 
-    private static TL_feed.FeedPosition position(NewsPosts.Place place) {
+    private static TLGen_FeedPosition position(NewsPosts.Place place) {
         if (place==null) return null;
-        TL_feed.FeedPosition result=new TL_feed.FeedPosition();
+        TLGen_FeedPosition result=new TLGen_FeedPosition();
         result.date=place.date;
-        result.peer=new TLRPC.TL_peerChannel();
+        result.peer=new TLGen_Peer_peerChannel();
         result.peer.channel_id=-place.dialog;
         result.id=place.id;
         return result;
@@ -121,14 +121,14 @@ final class NewsReader {
         private void request() {
             if (running!=this) return;
             if (!available(tools.account)) { fail(); return; }
-            TLObject request;
+            TLMethod<?> request;
             if (added) {
-                TL_feed.TL_feed_getFeed page=new TL_feed.TL_feed_getFeed();
+                TLMethod_feed_getFeed page=new TLMethod_feed_getFeed();
                 page.limit=overview?2*PAGE:PAGE;
                 page.offset_position=position(walk.next);
                 request=page;
             } else {
-                TL_feed.TL_feed_getForYou page=new TL_feed.TL_feed_getForYou();
+                TLMethod_feed_getForYou page=new TLMethod_feed_getForYou();
                 page.limit=overview?2*PAGE:PAGE;
                 page.query=query.isEmpty()?null:query;
                 request=page;
@@ -136,7 +136,7 @@ final class NewsReader {
             tools.previewRequest(request,data->{
                 if (running!=this) return;
                 Page page=null;
-                if (added && data instanceof TL_feed.TL_feedMessages part) {
+                if (added && data instanceof TLGen_feed_FeedMessages_feedMessages part) {
                     NewsSettings.apply(tools.account,part.settings);
                     page=new Page(part.messages,part.users,part.chats);
                     if (part.min_position!=null)
@@ -145,11 +145,11 @@ final class NewsReader {
                         TLRPC.Message last=part.messages.get(part.messages.size()-1);
                         page.last=new NewsPosts.Place(last.date,MessageObject.getPeerId(last.peer_id),last.id);
                     }
-                } else if (!added && data instanceof TL_feed.ForYouFeed part) {
+                } else if (!added && data instanceof TLGen_feed_ForYouFeed part) {
                     ArrayList<TLRPC.Message> messages=new ArrayList<>();
-                    for (TL_feed.FeedItem item:part.items) {
-                        if (item instanceof TL_feed.TL_feedItemMessage one) messages.add(one.message);
-                        else if (item instanceof TL_feed.TL_feedItemMessageGroup album) messages.addAll(album.messages);
+                    for (TLGen_FeedItem item:part.items) {
+                        if (item instanceof TLGen_FeedItem_feedItemMessage one) messages.add(one.message);
+                        else if (item instanceof TLGen_FeedItem_feedItemMessageGroup album) messages.addAll(album.messages);
                     }
                     page=new Page(messages,part.users,part.chats);
                 }
@@ -160,17 +160,17 @@ final class NewsReader {
         }
 
         private final class Page {
-            final TLRPC.TL_messages_messages data=new TLRPC.TL_messages_messages();
+            final TLGen_messages_Messages_messages data=new TLGen_messages_Messages_messages();
             final Set<Long> restricted=new HashSet<>();
             final Map<Long,ChatHistory> histories=new HashMap<>();
             final List<TLRPC.Message> accepted=new ArrayList<>();
             NewsPosts.Place last;
             int at,fresh,newest,oldest=Integer.MAX_VALUE;
-            Page(ArrayList<TLRPC.Message> messages,ArrayList<TLRPC.User> users,ArrayList<TLRPC.Chat> chats) {
+            Page(ArrayList<TLRPC.Message> messages,ArrayList<TLGen_User> users,ArrayList<TLGen_Chat> chats) {
                 data.messages=messages;
                 data.users=users;
                 data.chats=chats;
-                for (TLRPC.Chat chat:chats) if (chat.noforwards) restricted.add(-chat.id);
+                for (TLGen_Chat chat:chats) if (chat.noforwards) restricted.add(-chat.id);
                 tools.mc.putUsers(users,false);
                 tools.mc.putChats(chats,false);
                 // Channels the owner does not follow must still open from the answer after a restart.
@@ -212,7 +212,7 @@ final class NewsReader {
                         long id=MessageObject.getPeerId(m.peer_id);
                         JsonObject row=page.histories.get(id).digestMessage(page.data,m,false);
                         if (row==null) continue;
-                        TLRPC.MessageFwdHeader from=m.fwd_from;
+                        TLGen_MessageFwdHeader from=m.fwd_from;
                         String origin=from==null || from.from_id==null || from.channel_post<=0?"":MessageObject.getPeerId(from.from_id)+":"+from.channel_post;
                         NewsPosts.Post post=new NewsPosts.Post(id,m.id,m.date,origin,m.message);
                         post.message=m;

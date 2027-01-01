@@ -118,6 +118,7 @@ jobs:
           mkdir -p result && cp desktop/out/hqgram-linux/*.{tar.xz,deb} result/
           du -sh ccache
       - name: Save the compiled files
+        if: ${{ !cancelled() }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ccache
@@ -348,6 +349,7 @@ jobs:
           du -sh ../ccache
           mkdir -p ../result && tar -C out -cJf ../result/HQGram-macos-arm64-unsigned.tar.xz HQGram.app
       - name: Save the compiled files
+        if: ${{ !cancelled() }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ccache

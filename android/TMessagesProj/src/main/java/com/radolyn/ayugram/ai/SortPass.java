@@ -6,6 +6,7 @@ import java.util.*;
 import java.util.function.*;
 import org.telegram.messenger.*;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import static com.radolyn.ayugram.ai.AiSettings.account;
 
 /** Owns one sort call. Telegram state is read on the UI thread in short slices. */
@@ -36,9 +37,9 @@ final class SortPass implements ChatSort.Backend {
         tools.candidates(job,ids->Slices.each(ids,this::live,id->{
             JsonObject row=tools.describe(job,id);
             if (row==null) return;
-            TLRPC.ChatFull group=id<0?tools.mc.getChatFull(-id):null;
+            TLGen_ChatFull group=id<0?tools.mc.getChatFull(-id):null;
             if (group!=null && group.about!=null) row.addProperty("description",Conversation.safe(group.about));
-            TLRPC.Dialog dialog=tools.mc.getDialog(id);
+            TLGen_Dialog dialog=tools.mc.getDialog(id);
             if (dialog!=null) row.addProperty("last_message_date",dialog.last_message_date);
             ChatSort.Row candidate=new ChatSort.Row(session.chat.label(id),Http.str(row,"title"),Http.str(row,"kind"),row);
             if(job.inside)candidate.pendingCharacters=3*166+16;
@@ -116,7 +117,7 @@ final class SortPass implements ChatSort.Backend {
                 waitUntil=Math.max(waitUntil,SystemClock.elapsedRealtime()+wait*1000L);
                 history.addFirst(()->load(row,done));
             } else {
-                if (data instanceof TLRPC.messages_Messages part && allowed(row)) {
+                if (data instanceof TLGen_messages_Messages part && allowed(row)) {
                     tools.mc.putUsers(part.users,false);
                     tools.mc.putChats(part.chats,false);
                     cached.addAll(part.messages);

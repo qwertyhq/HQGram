@@ -9,7 +9,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.radolyn.ayugram.database.AyuDatabase;
 import com.radolyn.ayugram.database.MessageSnapshotDao.Sender;
 import org.telegram.messenger.*;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.Cells.UserCell;
@@ -71,8 +71,8 @@ final class ArchiveSenders extends RecyclerListView.SelectionAdapter {
                     else chats.add(-id);
                 }
                 storage.getStorageQueue().postRunnable(() -> {
-                    for (TLRPC.User u : storage.getUsers(users)) found.put(u.id, u);
-                    if (!chats.isEmpty()) for (TLRPC.Chat chat : storage.getChats(chats)) found.put(-chat.id, chat);
+                    for (TLGen_User u : storage.getUsers(users)) found.put(u.id, u);
+                    if (!chats.isEmpty()) for (TLGen_Chat chat : storage.getChats(chats)) found.put(-chat.id, chat);
                     AndroidUtilities.runOnUIThread(() -> {
                         if (!picker.isShowing() || UserConfig.getInstance(slot).getClientUserId() != owner) return;
                         adapter.all = senders;
@@ -87,8 +87,8 @@ final class ArchiveSenders extends RecyclerListView.SelectionAdapter {
     private String name(long id) {
         if (id == 0) return getString(R.string.HqAnySender);
         Object peer = peers.get(id);
-        if (peer instanceof TLRPC.User u) return UserObject.getUserName(u);
-        if (peer instanceof TLRPC.Chat chat && chat.title != null) return chat.title;
+        if (peer instanceof TLGen_User u) return UserObject.getUserName(u);
+        if (peer instanceof TLGen_Chat chat && chat.title != null) return chat.title;
         return Long.toString(id);
     }
     private void filter(String text) {

@@ -4,6 +4,7 @@ import java.util.*;
 import java.util.function.*;
 import org.telegram.messenger.*;
 import org.telegram.tgnet.*;
+import org.telegram.tlgen.*;
 import static org.telegram.messenger.NotificationCenter.*;
 
 /** One execution per instance. Source refreshes must not share the reading request slot. */
@@ -42,8 +43,8 @@ class TelegramActions {
             int local=0;
             for (Action.Source source:x.sources) {
                 long id=source.peer;
-                TLRPC.Chat group=id<0?mc.getChat(-id):null;
-                TLRPC.User user=id>0?mc.getUser(id):null;
+                TLGen_Chat group=id<0?mc.getChat(-id):null;
+                TLGen_User user=id>0?mc.getUser(id):null;
                 TLRPC.Message m=source.message;
                 if (!MessageObject.canDeleteMessage(slot,false,m,group)) return "cannot delete";
                 boolean all=Action.revoke(x.everyone,ChatObject.isChannel(group),
@@ -61,11 +62,11 @@ class TelegramActions {
         if (mc.getSendPaidMessagesStars(d)>0) return "paid";
         long as=owner;
         if (d>0) {
-            TLRPC.User u=mc.getUser(d);
+            TLGen_User u=mc.getUser(d);
             if (u.deleted || d!=owner && mc.isUserContactBlocked(d,true)!=null) return "cannot send";
         } else {
-            TLRPC.Chat group=mc.getChat(-d);
-            TLRPC.ChatFull full=mc.getChatFull(-d);
+            TLGen_Chat group=mc.getChat(-d);
+            TLGen_ChatFull full=mc.getChatFull(-d);
             if (ChatObject.isNotInChat(group) || (ChatObject.isChannelAndNotMegaGroup(group)?
                     !ChatObject.canPost(group):!ChatObject.canSendMessages(group) || !ChatObject.canSendPlain(group))) return "cannot send";
             if (group.slowmode_enabled && !ChatObject.hasAdminRights(group)
@@ -94,25 +95,25 @@ class TelegramActions {
         long d=group.get(0).peer;
         ArrayList<Integer> ids=new ArrayList<>();
         for (Action.Source source:group) ids.add(source.id);
-        TLObject query;
+        TLMethod<TLGen_messages_Messages> query;
         if (x.kind.equals("cancel_scheduled")) {
-            var req=new TLRPC.TL_messages_getScheduledMessages();
+            var req=new TLMethod_messages_getScheduledMessages();
             req.peer=mc.getInputPeer(d);
             req.id=ids;
             query=req;
         } else if (d<0 && ChatObject.isChannel(mc.getChat(-d))) {
-            var req=new TLRPC.TL_channels_getMessages();
+            var req=new TLMethod_channels_getMessages();
             req.channel=mc.getInputChannel(-d);
-            req.id=ids;
+            req.id=MessagesController.getInputMessages(ids);
             query=req;
         } else {
-            var req=new TLRPC.TL_messages_getMessages();
-            req.id=ids;
+            var req=new TLMethod_messages_getMessages();
+            req.id=MessagesController.getInputMessages(ids);
             query=req;
         }
         tools.host.getConnectionsManager().sendRequest(query,(data,error)->AndroidUtilities.runOnUIThread(()->{
             if (!live.getAsBoolean()) return;
-            if (!(data instanceof TLRPC.messages_Messages result)) { done.accept("unavailable"); return; }
+            if (!(data instanceof TLGen_messages_Messages result)) { done.accept("unavailable"); return; }
             mc.putChats(result.chats,false);
             mc.putUsers(result.users,false);
             for (Action.Source source:group) {

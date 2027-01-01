@@ -5,6 +5,7 @@ import com.radolyn.ayugram.lock.ChatLocks;
 import com.radolyn.ayugram.messages.AyuMessagesController;
 import org.telegram.messenger.*;
 import org.telegram.tgnet.*;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ChatActivity;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.Cells.ChatMessageCell;
@@ -55,7 +56,7 @@ final class ChatHistory {
     static boolean available(ChatActivity chat, boolean reply) {
         if (!AiSettings.account.enabled() || SignInService.busy() || chat.getChatMode()!=ChatActivity.MODE_DEFAULT) return false;
         long d = chat.getDialogId();
-        TLRPC.Chat group = chat.getCurrentChat();
+        TLGen_Chat group = chat.getCurrentChat();
         MessagesController controller = chat.getMessagesController();
         if (d < 0 && group == null || d > 0 && chat.getCurrentUser() == null) return false;
         if ((chat.isThreadChat() || chat.isTopic) && chat.getThreadId() <= 0) return false;
@@ -63,16 +64,16 @@ final class ChatHistory {
         return peer(chat,d,group) && !controller.isUserNoForwards(chat.getCurrentUserInfo());
     }
 
-    static boolean peer(BaseFragment host,long d,TLRPC.Chat group) {
+    static boolean peer(BaseFragment host,long d,TLGen_Chat group) {
         return peer(host,d,group,host.getMessagesController().isPeerNoForwards(d) || group!=null && group.noforwards);
     }
 
     /** Nothing but the ban on copying keeps the assistant away. A chat under a password never gets here: a number would give it away. */
-    static boolean onlyCopying(BaseFragment host,long d,TLRPC.Chat group) {
+    static boolean onlyCopying(BaseFragment host,long d,TLGen_Chat group) {
         return d<0 && !peer(host,d,group) && peer(host,d,group,false);
     }
 
-    private static boolean peer(BaseFragment host,long d,TLRPC.Chat group,boolean restricted) {
+    private static boolean peer(BaseFragment host,long d,TLGen_Chat group,boolean restricted) {
         int a=host.getCurrentAccount();
         MessagesController controller=host.getMessagesController();
         if (group!=null && group.id!=-d) return false;
@@ -89,7 +90,7 @@ final class ChatHistory {
             m.ttl_period!=0 || m.ttl!=0 || m.destroyTime!=0 || m.destroyTimeMillis!=0 || media!=null && media.ttl_seconds!=0,
             m.paid_message_stars!=0 || m.paid_suggested_post_stars || m.paid_suggested_post_ton || media instanceof TLRPC.TL_messageMediaPaidMedia ||
                 media!=null && media.extended_media!=null && !media.extended_media.isEmpty(),
-            !(m instanceof TLRPC.TL_message) || m.action!=null && !(m.action instanceof TLRPC.TL_messageActionEmpty));
+            !(m instanceof TLRPC.TL_message) || m.action!=null && !(m.action instanceof TLGen_MessageAction_messageActionEmpty));
     }
 
     static boolean selectable(ChatActivity chat, MessageObject item) {
@@ -124,7 +125,7 @@ final class ChatHistory {
         }
         // A group with topics counts unread messages inside each topic.
         if (host.getMessagesController().isForum(dialog)) return -1;
-        TLRPC.Dialog data = host.getMessagesController().getDialog(dialog);
+        TLGen_Dialog data = host.getMessagesController().getDialog(dialog);
         return data!=null && data.unread_count>0 ? data.read_inbox_max_id : -1;
     }
 
@@ -153,48 +154,48 @@ final class ChatHistory {
         else page();
     }
 
-    static TLObject query(TLRPC.InputPeer peer,int root,int offset,int minimum,int count) {
+    static TLMethod<TLGen_messages_Messages> query(TLGen_InputPeer peer,int root,int offset,int minimum,int count) {
         if (root!=0) {
-            TLRPC.TL_messages_getReplies replies = new TLRPC.TL_messages_getReplies();
+            TLMethod_messages_getReplies replies = new TLMethod_messages_getReplies();
             replies.peer=peer; replies.msg_id=root; replies.offset_id=offset; replies.limit=count; replies.min_id=minimum;
             return replies;
         }
-        TLRPC.TL_messages_getHistory history = new TLRPC.TL_messages_getHistory();
+        TLMethod_messages_getHistory history = new TLMethod_messages_getHistory();
         history.peer=peer; history.offset_id=offset; history.limit=count; history.min_id=minimum;
         return history;
     }
 
     private void page() {
-        TLObject query;
+        TLMethod<TLGen_messages_Messages> query;
         if (range==Range.EXPLAIN || range==Range.COMMAND) {
-            ArrayList<Integer> ids;
+            ArrayList<TLGen_InputMessage> ids;
             if (ChatObject.isChannel(chat.getCurrentChat())) {
-                TLRPC.TL_channels_getMessages req=new TLRPC.TL_channels_getMessages();
+                TLMethod_channels_getMessages req=new TLMethod_channels_getMessages();
                 req.channel=host.getMessagesController().getInputChannel(-dialog);
                 query=req; ids=req.id;
             } else {
-                TLRPC.TL_messages_getMessages req=new TLRPC.TL_messages_getMessages();
+                TLMethod_messages_getMessages req=new TLMethod_messages_getMessages();
                 query=req; ids=req.id;
             }
-            ids.add(target);
+            ids.add(MessagesController.getInputMessage(target));
             TLRPC.Message m=selected.messageOwner;
             if ((range==Range.COMMAND || !(m.media instanceof TLRPC.TL_messageMediaPhoto)) && m.reply_to!=null &&
                     (m.reply_to.reply_to_peer_id==null || MessageObject.getPeerId(m.reply_to.reply_to_peer_id)==dialog) && m.reply_to.reply_to_msg_id>0 && m.reply_to.reply_to_msg_id<target) {
                 quoted=m.reply_to.reply_to_msg_id;
-                ids.add(quoted);
+                ids.add(MessagesController.getInputMessage(quoted));
             }
         } else query=query(host.getMessagesController().getInputPeer(dialog),root,offset,minimum,range==Range.SCAM?11:range==Range.REPLY?30:100);
         Selection current = result;
         request = host.getConnectionsManager().sendRequest(query,(response,error) -> AndroidUtilities.runOnUIThread(() -> {
             if (done==null || current!=result) return;
             request=0;
-            if (error!=null || !(response instanceof TLRPC.messages_Messages data) || !active()) {
+            if (error!=null || !(response instanceof TLGen_messages_Messages data) || !active()) {
                 flood=error!=null && error.text!=null && error.text.startsWith("FLOOD_WAIT");
                 done.accept(null);
                 return;
             }
             boolean finished = range==Range.LAST || range==Range.REPLY || range==Range.EXPLAIN || range==Range.COMMAND || range==Range.SCAM;
-            for (TLRPC.Chat group : data.chats) if (group.id==-dialog && group.noforwards) {
+            for (TLGen_Chat group : data.chats) if (group.id==-dialog && group.noforwards) {
                 done.accept(null);
                 return;
             }
@@ -215,7 +216,7 @@ final class ChatHistory {
     }
 
     // The caller owns this detached history and its page. Only the UI thread reads the forum cache.
-    JsonObject digestMessage(TLRPC.messages_Messages data,TLRPC.Message m,boolean forum) {
+    JsonObject digestMessage(TLGen_messages_Messages data,TLRPC.Message m,boolean forum) {
         if (chat!=null) throw new IllegalStateException();
         result=new Selection();
         result.whole=true;
@@ -223,11 +224,11 @@ final class ChatHistory {
         return result.row(m.id);
     }
 
-    private void append(TLRPC.messages_Messages data, TLRPC.Message m) {
+    private void append(TLGen_messages_Messages data, TLRPC.Message m) {
         append(data,m,host.getMessagesController().isForum(dialog));
     }
 
-    private void append(TLRPC.messages_Messages data, TLRPC.Message m,boolean forum) {
+    private void append(TLGen_messages_Messages data, TLRPC.Message m,boolean forum) {
         if (range==Range.SCAM && (m.id>target || result.count()>=11)) return;
         MessageObject local = chat==null?null:chat.assistantMessage(m.id);
         if (!valid(account,dialog,m,local!=null && local.messageOwner.edit_date>m.edit_date)
@@ -268,12 +269,12 @@ final class ChatHistory {
         String name = "";
         if (sender==owner) name=getString(R.string.HqAiMe);
         else if (sender>0) {
-            for (TLRPC.User user : data.users) if (user.id==sender) {
+            for (TLGen_User user : data.users) if (user.id==sender) {
                 contact=user.contact;
                 name=(user.first_name==null?"":user.first_name)+" "+(user.last_name==null?"":user.last_name);
                 break;
             }
-        } else for (TLRPC.Chat group : data.chats) if (group.id==-sender) { name=group.title; break; }
+        } else for (TLGen_Chat group : data.chats) if (group.id==-sender) { name=group.title; break; }
         name=Selection.clean(name);
         if (name.isEmpty() || name.matches("[+0-9 ()-]+")) name=getString(R.string.HqAiParticipant);
         if (sender!=owner && name.equals(getString(R.string.HqAiMe))) name=getString(R.string.HqAiParticipant);

@@ -11,6 +11,7 @@ import android.view.View;
 import com.radolyn.ayugram.lock.ChatLocks;
 import org.telegram.messenger.*;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.LaunchActivity;
 import org.telegram.ui.ChatActivity;
 import org.telegram.ui.ActionBar.BaseFragment;
@@ -60,7 +61,7 @@ public final class HqPdf {
         if (!available(message)) return false;
         long dialog=message.getDialogId();
         MessagesController mc=MessagesController.getInstance(message.currentAccount);
-        TLRPC.Chat group=dialog<0?mc.getChat(-dialog):null;
+        TLGen_Chat group=dialog<0?mc.getChat(-dialog):null;
         TLRPC.Message m=message.messageOwner;
         return PdfPolicy.copy(Build.VERSION.SDK_INT>=35,false,false,
             m.noforwards || mc.isPeerNoForwards(dialog) || group!=null && group.noforwards,
@@ -75,7 +76,7 @@ public final class HqPdf {
         if (!available(message)) return false;
         MessagesController mc=MessagesController.getInstance(message.currentAccount);
         TLRPC.Message m=message.messageOwner;
-        TLRPC.Chat group=message.getDialogId()<0?mc.getChat(-message.getDialogId()):null;
+        TLGen_Chat group=message.getDialogId()<0?mc.getChat(-message.getDialogId()):null;
         return !m.noforwards && !mc.isPeerNoForwards(message.getDialogId()) && (group==null || !group.noforwards)
             && m.paid_message_stars==0 && !m.paid_suggested_post_stars && !m.paid_suggested_post_ton
             && !(m.media instanceof TLRPC.TL_messageMediaPaidMedia);

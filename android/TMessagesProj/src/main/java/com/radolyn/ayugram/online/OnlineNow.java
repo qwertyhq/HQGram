@@ -6,7 +6,7 @@ import android.view.View;
 import com.radolyn.ayugram.ui.AyuSettingsPage;
 import org.telegram.messenger.*;
 import org.telegram.tgnet.ConnectionsManager;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBarAnimatedSubtitleOverlayContainer;
 import org.telegram.ui.ChatActivity;
 import org.telegram.ui.DialogsActivity;
@@ -88,10 +88,10 @@ public final class OnlineNow implements NotificationCenter.NotificationCenterDel
         for (var c : ContactsController.getInstance(account).contacts) candidates.add(c.user_id);
         for (var d : controller.getAllDialogs()) if (DialogObject.isUserDialog(d.id)) candidates.add(d.id);
         int now = network.getCurrentTime(), expiry = Integer.MAX_VALUE;
-        List<TLRPC.User> people = new ArrayList<>();
+        List<TLGen_User> people = new ArrayList<>();
         for (long id : candidates) {
-            TLRPC.User user = controller.getUser(id);
-            if (user == null || user.status == null || !OnlinePolicy.visible(id,self,user.status instanceof TLRPC.TL_userStatusOnline,
+            TLGen_User user = controller.getUser(id);
+            if (user == null || user.status == null || !OnlinePolicy.visible(id,self,user.status instanceof TLGen_UserStatus_userStatusOnline,
                     user.status.expires,now,user.bot || user.deleted)) continue;
             people.add(user);
             expiry = Math.min(expiry,user.status.expires);
@@ -130,7 +130,7 @@ public final class OnlineNow implements NotificationCenter.NotificationCenterDel
     }
 
     public static final class People extends AyuSettingsPage {
-        private List<TLRPC.User> people = Collections.emptyList();
+        private List<TLGen_User> people = Collections.emptyList();
         private OnlineNow watch;
         @Override public void onResume() {
             super.onResume();
@@ -150,10 +150,10 @@ public final class OnlineNow implements NotificationCenter.NotificationCenterDel
         @Override protected CharSequence getTitle() { return getString(R.string.HqOnlineNow); }
         @Override protected void fillItems(ArrayList<UItem> items,UniversalAdapter adapter) {
             if (people.isEmpty()) items.add(UItem.asShadow(getString(R.string.HqOnlineEmpty)));
-            for (TLRPC.User user : people) items.add(UItem.asProfileCell(user));
+            for (TLGen_User user : people) items.add(UItem.asProfileCell(user));
         }
         @Override protected void onClick(UItem item,View view,int position,float x,float y) {
-            if (!(item.object instanceof TLRPC.User user)) return;
+            if (!(item.object instanceof TLGen_User user)) return;
             Bundle args = new Bundle();
             args.putLong("user_id",user.id);
             if (getMessagesController().checkCanOpenChat(args,this)) presentFragment(new ChatActivity(args));

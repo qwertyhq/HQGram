@@ -5,13 +5,14 @@ import java.nio.file.*;
 import java.util.*;
 import org.junit.Test;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import static org.junit.Assert.*;
 
 public class CreateActionsTest {
     @Test public void groupIncludesOnlyChosenPeopleAndHonorsLimit() {
-        TLRPC.TL_inputUser a=new TLRPC.TL_inputUser(); a.user_id=21;
-        TLRPC.TL_inputUser b=new TLRPC.TL_inputUser(); b.user_id=22;
-        TLRPC.TL_messages_createChat request=CreateActions.group("Team",List.of(a,b),30);
+        TLGen_InputUser_inputUser a=new TLGen_InputUser_inputUser(); a.user_id=21;
+        TLGen_InputUser_inputUser b=new TLGen_InputUser_inputUser(); b.user_id=22;
+        TLMethod_messages_createChat request=CreateActions.group("Team",List.of(a,b),30);
         assertEquals("Team",request.title);
         assertEquals(List.of(a,b),request.users);
         assertThrows(IllegalArgumentException.class,()->CreateActions.group("",List.of(a),30));
@@ -27,8 +28,8 @@ public class CreateActionsTest {
     }
 
     @Test public void rejectedInvitesOnlyReportRequestedPeople() {
-        TLRPC.TL_missingInvitee first=new TLRPC.TL_missingInvitee();first.user_id=21;
-        TLRPC.TL_missingInvitee other=new TLRPC.TL_missingInvitee();other.user_id=99;
+        TLGen_MissingInvitee first=new TLGen_MissingInvitee();first.user_id=21;
+        TLGen_MissingInvitee other=new TLGen_MissingInvitee();other.user_id=99;
         assertEquals(Set.of(21L),CreateActions.missing(Set.of(21L,22L),List.of(first,other,first)));
     }
 

@@ -9,6 +9,7 @@ import java.util.function.Consumer;
 import org.telegram.messenger.*;
 import org.telegram.tgnet.*;
 import org.telegram.tgnet.tl.TL_iv;
+import org.telegram.tlgen.*;
 import org.telegram.ui.Components.Reactions.ReactionsLayoutInBubble.VisibleReaction;
 import static org.telegram.messenger.NotificationCenter.*;
 
@@ -34,13 +35,13 @@ final class MessageActions extends TelegramActions {
     }
 
     /** Ordinary emoji must be in Telegram's enabled list and the chat's current allowlist. */
-    static boolean reactionAllowed(String emoji,Map<String,TLRPC.TL_availableReaction> enabled,
-                                   TLRPC.ChatReactions reactions,boolean premium) {
+    static boolean reactionAllowed(String emoji,Map<String,TLGen_AvailableReaction> enabled,
+                                   TLGen_ChatReactions reactions,boolean premium) {
         if (emoji==null || emoji.isEmpty() || enabled==null) return false;
-        TLRPC.TL_availableReaction reaction=enabled.get(emoji);
+        TLGen_AvailableReaction reaction=enabled.get(emoji);
         if (reaction==null || reaction.inactive || reaction.premium && !premium) return false;
-        if (reactions instanceof TLRPC.TL_chatReactionsAll) return true;
-        if (reactions instanceof TLRPC.TL_chatReactionsSome some) {
+        if (reactions instanceof TLGen_ChatReactions_chatReactionsAll) return true;
+        if (reactions instanceof TLGen_ChatReactions_chatReactionsSome some) {
             for (TLRPC.Reaction item:some.reactions)
                 if (item instanceof TLRPC.TL_reactionEmoji normal && emoji.equals(normal.emoticon)) return true;
         }
@@ -48,7 +49,7 @@ final class MessageActions extends TelegramActions {
     }
 
     /** Only this digest is retained with a pending card. It includes replies, entities and rich drafts. */
-    static String stamp(TLRPC.DraftMessage draft) {
+    static String stamp(TLGen_DraftMessage draft) {
         try {
             byte[] digest=MessageDigest.getInstance("SHA-256").digest(new Gson().toJson(draft).getBytes(StandardCharsets.UTF_8));
             return Base64.getEncoder().encodeToString(digest);
@@ -60,7 +61,7 @@ final class MessageActions extends TelegramActions {
         if (x.kind.equals("save_draft")) {
             if (x.thread<0 || x.text.isEmpty() || x.text.length()>4096 || Conversation.text(x.text).isEmpty()) return "invalid text";
             if (!writable(x.dialog)) return "cannot send";
-            TLRPC.DraftMessage draft=tools.host.getMediaDataController().getDraft(x.dialog,x.thread);
+            TLGen_DraftMessage draft=tools.host.getMediaDataController().getDraft(x.dialog,x.thread);
             String current=stamp(draft);
             if (repeat && !Objects.equals(x.previousStamp,current)) return "changed";
             if (!repeat) {
@@ -71,8 +72,8 @@ final class MessageActions extends TelegramActions {
         }
         String sources=sourceError(x,x.kind.equals("edit_message")?1:20);
         if (sources!=null) return sources;
-        TLRPC.Chat group=x.dialog<0?mc.getChat(-x.dialog):null;
-        TLRPC.User user=x.dialog>0?mc.getUser(x.dialog):null;
+        TLGen_Chat group=x.dialog<0?mc.getChat(-x.dialog):null;
+        TLGen_User user=x.dialog>0?mc.getUser(x.dialog):null;
         for (Action.Source source:x.sources) {
             TLRPC.Message message=source.message;
             if (!ChatHistory.valid(slot,x.dialog,message,false)) return "changed";
@@ -91,7 +92,7 @@ final class MessageActions extends TelegramActions {
                     if (group!=null) {
                         if (!ChatObject.canPinMessages(group) || ChatObject.isMonoForum(group)) return "cannot pin";
                     } else {
-                        TLRPC.UserFull full=user==null?null:mc.getUserFull(user.id);
+                        TLGen_UserFull full=user==null?null:mc.getUserFull(user.id);
                         if (user==null || user.deleted || full==null || !full.can_pin_message) return "cannot pin";
                     }
                     break;
@@ -101,8 +102,8 @@ final class MessageActions extends TelegramActions {
                     if (x.kind.equals("msg_react")) {
                         if (group!=null && !ChatObject.isChannelAndNotMegaGroup(group)
                                 && !ChatObject.canUserDoAction(group,ChatObject.ACTION_SEND_REACTIONS)) return "cannot react";
-                        TLRPC.ChatFull full=group==null?null:mc.getChatFull(group.id);
-                        TLRPC.ChatReactions reactions=group==null?new TLRPC.TL_chatReactionsAll():full==null?null:full.available_reactions;
+                        TLGen_ChatFull full=group==null?null:mc.getChatFull(group.id);
+                        TLGen_ChatReactions reactions=group==null?new TLGen_ChatReactions_chatReactionsAll():full==null?null:full.available_reactions;
                         if (!reactionAllowed(x.emoji,tools.host.getMediaDataController().getReactionsMap(),reactions,
                                 tools.host.getUserConfig().isPremium())) return "reaction unavailable";
                         if (x.dialog==owner && !tools.host.getUserConfig().isPremium()) return "reaction unavailable";
@@ -122,10 +123,10 @@ final class MessageActions extends TelegramActions {
 
     private boolean writable(long dialog) {
         if (dialog>0) {
-            TLRPC.User user=mc.getUser(dialog);
+            TLGen_User user=mc.getUser(dialog);
             return user!=null && !user.deleted && (dialog==owner || mc.isUserContactBlocked(dialog,true)==null);
         }
-        TLRPC.Chat chat=mc.getChat(-dialog);
+        TLGen_Chat chat=mc.getChat(-dialog);
         return chat!=null && !ChatObject.isNotInChat(chat) && (ChatObject.isChannelAndNotMegaGroup(chat)
                 ?ChatObject.canPost(chat):ChatObject.canSendMessages(chat) && ChatObject.canSendPlain(chat));
     }
@@ -143,7 +144,7 @@ final class MessageActions extends TelegramActions {
         if (failure!=null) { done.accept(failure); return; }
         if (x.kind.equals("save_draft")) {
             tools.host.getMediaDataController().saveDraft(x.dialog,x.thread,x.text,null,null,false,0);
-            TLRPC.DraftMessage draft=tools.host.getMediaDataController().getDraft(x.dialog,x.thread);
+            TLGen_DraftMessage draft=tools.host.getMediaDataController().getDraft(x.dialog,x.thread);
             done.accept(draft!=null && x.text.equals(draft.message)?null:"draft failed");
         } else if (x.kind.equals("msg_save")) save(x,done);
         else if (x.kind.equals("cancel_scheduled")) {
@@ -193,30 +194,31 @@ final class MessageActions extends TelegramActions {
             tools.host.getMessagesStorage().updatePinnedMessages(x.dialog,new ArrayList<>(Collections.singletonList(source.id)),!unpin,-1,0,false,null),next);
     }
 
-    static TLRPC.TL_messages_updatePinnedMessage pin(TLRPC.InputPeer peer,int message,boolean unpin,boolean notify) {
-        TLRPC.TL_messages_updatePinnedMessage request=new TLRPC.TL_messages_updatePinnedMessage();
+    static TLMethod_messages_updatePinnedMessage pin(TLGen_InputPeer peer,int message,boolean unpin,boolean notify) {
+        TLMethod_messages_updatePinnedMessage request=new TLMethod_messages_updatePinnedMessage();
         request.peer=peer; request.id=message; request.unpin=unpin; request.silent=!notify; request.pm_oneside=false;
         return request;
     }
 
-    static TLRPC.TL_messages_editMessage edit(TLRPC.InputPeer peer,int message,String text) {
+    static TLMethod_messages_editMessage edit(TLGen_InputPeer peer,int message,String text) {
         return edit(peer,message,text,false);
     }
 
-    static TLRPC.TL_messages_editMessage edit(TLRPC.InputPeer peer,int message,String text,boolean rich) {
+    static TLMethod_messages_editMessage edit(TLGen_InputPeer peer,int message,String text,boolean rich) {
         return edit(peer,message,text,rich,false);
     }
 
-    static TLRPC.TL_messages_editMessage edit(TLRPC.InputPeer peer,int message,String text,boolean rich,boolean preview) {
-        TLRPC.TL_messages_editMessage request=new TLRPC.TL_messages_editMessage();
+    static TLMethod_messages_editMessage edit(TLGen_InputPeer peer,int message,String text,boolean rich,boolean preview) {
+        TLMethod_messages_editMessage request=new TLMethod_messages_editMessage();
         request.peer=peer; request.id=message; request.no_webpage=!preview;
         if (rich) {
-            request.rich_message=new TL_iv.TL_inputRichMessage();
-            request.rich_message.noautolink=true;
+            TLGen_InputRichMessage_inputRichMessage content=new TLGen_InputRichMessage_inputRichMessage();
+            content.noautolink=true;
             TL_iv.pageBlockParagraph paragraph=new TL_iv.pageBlockParagraph();
             TL_iv.textPlain plain=new TL_iv.textPlain(); plain.text=text;
             paragraph.text=plain;
-            request.rich_message.blocks.add(paragraph);
+            content.blocks.add(paragraph);
+            request.rich_message=content;
             request.flags|=TLObject.FLAG_23;
         } else {
             request.message=text;
@@ -225,15 +227,15 @@ final class MessageActions extends TelegramActions {
         return request;
     }
 
-    static TLRPC.TL_messages_deleteScheduledMessages cancel(TLRPC.InputPeer peer,List<Integer> messages) {
-        TLRPC.TL_messages_deleteScheduledMessages request=new TLRPC.TL_messages_deleteScheduledMessages();
+    static TLMethod_messages_deleteScheduledMessages cancel(TLGen_InputPeer peer,List<Integer> messages) {
+        TLMethod_messages_deleteScheduledMessages request=new TLMethod_messages_deleteScheduledMessages();
         request.peer=peer; request.id=new ArrayList<>(messages);
         return request;
     }
 
-    private void request(Action x,TLObject query,Runnable stored,Consumer<String> done) {
+    private void request(Action x,TLMethod<?> query,Runnable stored,Consumer<String> done) {
         tools.host.getConnectionsManager().sendRequest(query,(data,error)->{
-            if (error==null && data instanceof TLRPC.Updates updates) {
+            if (error==null && data instanceof TLGen_Updates updates) {
                 mc.processUpdates(updates,false);
                 if (stored!=null) stored.run();
                 AndroidUtilities.runOnUIThread(()->{ if (x.state==Action.State.RUNNING) done.accept(null); });

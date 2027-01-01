@@ -3,6 +3,7 @@ package com.radolyn.ayugram.filters;
 import android.content.SharedPreferences;
 import org.telegram.messenger.*;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import java.util.*;
 
 public final class HiddenPeers {
@@ -40,8 +41,8 @@ public final class HiddenPeers {
     }
     public static String title(int a, long id) {
         MessagesController mc = MessagesController.getInstance(a);
-        TLRPC.Chat chat = id < 0 ? mc.getChat(-id) : null;
-        TLRPC.User user = id > 0 ? mc.getUser(id) : null;
+        TLGen_Chat chat = id < 0 ? mc.getChat(-id) : null;
+        TLGen_User user = id > 0 ? mc.getUser(id) : null;
         return chat != null ? chat.title : user != null ? UserObject.getUserName(user) : Long.toString(id);
     }
     static boolean applies(long dialog, long peer, long self, boolean outgoing, boolean broadcast) {
@@ -50,7 +51,7 @@ public final class HiddenPeers {
     public static boolean hide(int a, MessageObject obj) {
         if (obj == null || obj.messageOwner == null || obj.getDialogId() >= 0 || obj.isOutOwner()) return false;
         long peer = obj.getSenderId();
-        TLRPC.Chat chat = MessagesController.getInstance(a).getChat(-obj.getDialogId());
+        TLGen_Chat chat = MessagesController.getInstance(a).getChat(-obj.getDialogId());
         if (!applies(obj.getDialogId(), peer, UserConfig.getInstance(a).getClientUserId(), obj.isOutOwner(),
                 ChatObject.isChannel(chat) && !chat.megagroup || obj.localChannel && !obj.localSupergroup)) return false;
         return hidden(a, peer) || blocked(a) && MessagesController.getInstance(a).blockePeers.indexOfKey(peer) >= 0;

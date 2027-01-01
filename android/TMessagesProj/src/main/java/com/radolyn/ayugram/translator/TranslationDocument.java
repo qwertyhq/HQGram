@@ -6,6 +6,7 @@ import java.util.*;
 import org.telegram.messenger.TranslateController;
 import org.telegram.tgnet.*;
 import org.telegram.tgnet.tl.TL_iv;
+import org.telegram.tlgen.*;
 
 /** A local copy of Telegram's structure. Only text leaves are passed to the translation service. */
 public final class TranslationDocument {
@@ -23,15 +24,15 @@ public final class TranslationDocument {
         TL_iv.pageBlockHeading4.class,TL_iv.pageBlockHeading5.class,TL_iv.pageBlockHeading6.class,
         TL_iv.pageBlockBlockquote.class,TL_iv.pageBlockBlockquoteBlocks.class,TL_iv.pageBlockPullquote.class,
         TL_iv.pageBlockGroup.class,TL_iv.pageBlockDetails.class,TL_iv.pageBlockThinking.class,
-        TL_iv.pageBlockList.class,TL_iv.pageBlockOrderedList.class,TL_iv.PageListItem.class,TL_iv.PageListOrderedItem.class,
-        TL_iv.pageBlockTable.class,TL_iv.pageTableRow.class,TL_iv.pageTableCell.class,TL_iv.pageBlockRelatedArticles.class,
+        TL_iv.pageBlockList.class,TL_iv.pageBlockOrderedList.class,TLGen_PageListItem.class,TLGen_PageListOrderedItem.class,
+        TL_iv.pageBlockTable.class,TLGen_PageTableRow.class,TLGen_PageTableCell.class,TL_iv.pageBlockRelatedArticles.class,
         TL_iv.pageBlockPhoto.class,TL_iv.pageBlockVideo.class,TL_iv.pageBlockAudio.class,TL_iv.pageBlockMap.class,
         TL_iv.pageBlockDocument.class,TL_iv.pageBlockCover.class,TL_iv.pageBlockCollage.class,TL_iv.pageBlockSlideshow.class,
-        TL_iv.pageBlockEmbed.class,TL_iv.pageBlockEmbedPost.class,TL_iv.PageCaption.class);
+        TL_iv.pageBlockEmbed.class,TL_iv.pageBlockEmbedPost.class,TLGen_PageCaption.class);
     public static final class Result {
         public TLRPC.TL_textWithEntities text;
         public TranslateController.PollText poll;
-        public TL_iv.RichMessage rich;
+        public TLGen_RichMessage rich;
         public boolean transcription;
     }
     private final Result result=new Result();
@@ -42,7 +43,7 @@ public final class TranslationDocument {
             SerializedData out=new SerializedData();
             try {
                 source.rich_message.serializeToStream(out);SerializedData in=new SerializedData(out.toByteArray());
-                try {result.rich=TL_iv.RichMessage.TLdeserialize(in,in.readInt32(true),true);}
+                try {result.rich=TLGen_RichMessage.TLdeserialize(in,in.readInt32(true),true);}
                 finally {in.cleanup();}
             }finally{out.cleanup();}
             Set<Object> visited=Collections.newSetFromMap(new IdentityHashMap<>());

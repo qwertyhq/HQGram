@@ -14,6 +14,7 @@ import org.json.*;
 import org.telegram.messenger.*;
 import org.telegram.messenger.browser.Browser;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.LaunchActivity;
 import org.telegram.ui.Components.HqUpdateSheet;
 
@@ -31,7 +32,7 @@ public final class HqUpdates {
     private static boolean startAfterCheck;
     private static java.lang.ref.WeakReference<HqUpdateSheet> sheet = new java.lang.ref.WeakReference<>(null);
     public static int percent;
-    public static TLRPC.TL_help_appUpdate update;
+    public static TLGen_help_AppUpdate_appUpdate update;
     public static long loaded;
     private static String digest;
 
@@ -68,7 +69,7 @@ public final class HqUpdates {
         return true;
     }
 
-    private static File file(TLRPC.TL_help_appUpdate item) {
+    private static File file(TLGen_help_AppUpdate_appUpdate item) {
         return item == null ? null : new File(dir,item.url.substring(item.url.lastIndexOf('/') + 1));
     }
 
@@ -115,10 +116,10 @@ public final class HqUpdates {
         } finally { c.disconnect(); }
     }
     static final class Release {
-        final TLRPC.TL_help_appUpdate item;
+        final TLGen_help_AppUpdate_appUpdate item;
         final String digest;
 
-        Release(TLRPC.TL_help_appUpdate item, String digest) {
+        Release(TLGen_help_AppUpdate_appUpdate item, String digest) {
             this.item = item;
             this.digest = digest;
         }
@@ -126,7 +127,7 @@ public final class HqUpdates {
 
     static Release latest(boolean fetch) throws Exception {
         String data = metadata(fetch);
-        TLRPC.TL_help_appUpdate next = null;
+        TLGen_help_AppUpdate_appUpdate next = null;
         String sha = null;
         if (!data.isEmpty()) {
             JSONObject release = new JSONObject(data);
@@ -141,7 +142,7 @@ public final class HqUpdates {
                 long size = a.getLong("size");
                 if (!ReleasePolicy.allowed(new URL(url), false) || !url.endsWith("/" + name)
                         || !sha.matches("sha256:[0-9a-f]{64}") || size <= 0 || size > 536870912) throw new IOException();
-                next = new TLRPC.TL_help_appUpdate();
+                next = new TLGen_help_AppUpdate_appUpdate();
                 next.id = code;
                 next.version = name.split("-")[1];
                 next.url = url;
@@ -260,7 +261,7 @@ public final class HqUpdates {
             throw e;
         }
     }
-    static void download(TLRPC.TL_help_appUpdate item, File target) throws Exception {
+    static void download(TLGen_help_AppUpdate_appUpdate item, File target) throws Exception {
         final long size = item.document.size;
         final long[] shown = {0};
         ResumingFetch.file(from -> openFile(item.url, from), target, size, 2000, total -> {
@@ -298,7 +299,7 @@ public final class HqUpdates {
         Signature[] theirs = modern ? candidate.signingInfo.getApkContentsSigners() : candidate.signatures;
         return ours != null && ours.length > 0 && Arrays.equals(ours, theirs);
     }
-    public static void start(TLRPC.TL_help_appUpdate item) {
+    public static void start(TLGen_help_AppUpdate_appUpdate item) {
         if (item == null || item != update || state.busy()) return;
         if (checking) {
             // A check is still running: the download begins as soon as it is over.

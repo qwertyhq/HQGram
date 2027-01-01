@@ -4,7 +4,7 @@ import android.content.SharedPreferences;
 import com.radolyn.ayugram.AyuConfig;
 import org.telegram.messenger.*;
 import org.telegram.tgnet.TLObject;
-import org.telegram.tgnet.tl.TL_stories;
+import org.telegram.tlgen.*;
 import java.util.*;
 
 public final class StoryPrivacy {
@@ -40,13 +40,13 @@ public final class StoryPrivacy {
         return prefs(UserConfig.getInstance(a).getClientUserId()).getBoolean("gap" + peer, false);
     }
     public static void capture(int a, TLObject request) {
-        if (!(request instanceof TL_stories.TL_stories_readStories || request instanceof TL_stories.TL_stories_incrementStoryViews)) return;
+        if (!(request instanceof TLMethod_stories_readStories || request instanceof TLMethod_stories_incrementStoryViews)) return;
         long user = UserConfig.getInstance(a).getClientUserId();
         owners.put(request, user);
-        if (request instanceof TL_stories.TL_stories_readStories read) {
+        if (request instanceof TLMethod_stories_readStories read) {
             long peer = DialogObject.getPeerDialogId(read.peer);
             if (hidden(a, peer)) remember(a, peer, read.max_id);
-        } else if (request instanceof TL_stories.TL_stories_incrementStoryViews views) {
+        } else if (request instanceof TLMethod_stories_incrementStoryViews views) {
             long peer = DialogObject.getPeerDialogId(views.peer);
             if (hidden(a, peer)) for (int id : views.id) remember(a, peer, id);
         }
@@ -55,11 +55,11 @@ public final class StoryPrivacy {
         Long captured = owners.get(request);
         long owner = UserConfig.getInstance(a).getClientUserId();
         if (owner == 0 || captured != null && captured != owner) return true;
-        if (request instanceof TL_stories.TL_stories_readStories read) {
+        if (request instanceof TLMethod_stories_readStories read) {
             long peer = DialogObject.getPeerDialogId(read.peer);
             return peer == 0 || hidden(a, peer) || gap(a, peer);
         }
-        TL_stories.TL_stories_incrementStoryViews views = (TL_stories.TL_stories_incrementStoryViews)request;
+        TLMethod_stories_incrementStoryViews views = (TLMethod_stories_incrementStoryViews)request;
         long peer = DialogObject.getPeerDialogId(views.peer);
         if (peer == 0 || hidden(a, peer)) return true;
         SharedPreferences p = prefs(owner);

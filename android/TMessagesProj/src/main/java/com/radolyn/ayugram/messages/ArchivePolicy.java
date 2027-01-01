@@ -3,6 +3,7 @@ package com.radolyn.ayugram.messages;
 import android.content.SharedPreferences;
 import org.telegram.messenger.*;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 public final class ArchivePolicy {
     private static SharedPreferences prefs(int account) {
@@ -15,10 +16,10 @@ public final class ArchivePolicy {
     public static boolean allows(int account, long id) {
         MessagesController mc = MessagesController.getInstance(account);
         if (id < 0) {
-            TLRPC.Chat chat = mc.getChat(-id);
+            TLGen_Chat chat = mc.getChat(-id);
             return enabled(account, ChatObject.isChannel(chat) && !chat.megagroup ? 2 : 1);
         }
-        TLRPC.User user = mc.getUser(id);
+        TLGen_User user = mc.getUser(id);
         return enabled(account, user != null && user.bot ? 3 : 0);
     }
     static void fetch(int account, long owner, TLRPC.Message message) {

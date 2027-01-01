@@ -4,6 +4,7 @@ import java.util.*;
 import java.util.function.*;
 import org.telegram.messenger.*;
 import org.telegram.tgnet.*;
+import org.telegram.tlgen.*;
 import static com.radolyn.ayugram.ai.Http.str;
 import static org.telegram.messenger.LocaleController.getString;
 /** A bounded read-only run. Raw messages and intermediate parts live only in memory. */
@@ -87,9 +88,9 @@ final class DigestReader {
         if(digest.chosen()){
             tools.ensure(complete->{
                 if(stopped||!permitted())return;
-                List<TLRPC.Dialog> dialogs=new ArrayList<>();
+                List<TLGen_Dialog> dialogs=new ArrayList<>();
                 for(long id:digest.allowed){
-                    TLRPC.Dialog dialog=tools.mc.getDialog(id);
+                    TLGen_Dialog dialog=tools.mc.getDialog(id);
                     if(dialog!=null)dialogs.add(dialog);
                     else unavailable.add(id);
                 }
@@ -138,15 +139,15 @@ final class DigestReader {
                 return;
             }
             full&=complete;
-            List<TLRPC.Dialog> dialogs=new ArrayList<>();
-            for(TLRPC.Dialog dialog:tools.mc.getAllDialogs())
+            List<TLGen_Dialog> dialogs=new ArrayList<>();
+            for(TLGen_Dialog dialog:tools.mc.getAllDialogs())
                 if(inFolder(dialog.id)&&(digest.future||digest.allowed.contains(dialog.id)))dialogs.add(dialog);
             choose(dialogs);
         });
     }
-    private void choose(List<TLRPC.Dialog> dialogs){
+    private void choose(List<TLGen_Dialog> dialogs){
         List<Candidate> candidates=new ArrayList<>();
-        for(TLRPC.Dialog dialog:dialogs){
+        for(TLGen_Dialog dialog:dialogs){
             if(!member(dialog.id)){
                 unavailable.add(dialog.id);
                 if(digest.folders())full=false;
@@ -226,7 +227,7 @@ final class DigestReader {
             return;
         }
         if(!tools.mc.isForum(id)){
-            TLRPC.Dialog dialog=tools.mc.getDialog(id);
+            TLGen_Dialog dialog=tools.mc.getDialog(id);
             if(dialog==null||selected!=null&&dialog.unread_count<=0){
                 noNew++;
             }
@@ -352,7 +353,7 @@ final class DigestReader {
         }
         int maximum=selected==null?MESSAGES:3000;
         int requested=entry.probing?1:Math.min(100,maximum-entry.scanned);
-        TLObject query=ChatHistory.query(tools.mc.getInputPeer(entry.id),entry.topic,entry.offset,entry.minimum,requested);
+        TLMethod<?> query=ChatHistory.query(tools.mc.getInputPeer(entry.id),entry.topic,entry.offset,entry.minimum,requested);
         tools.host.getConnectionsManager().resumeNetworkMaybe();
         tools.previewRequest(query,data->{
             if(stopped||!permitted())return;
@@ -362,7 +363,7 @@ final class DigestReader {
                 next();
                 return;
             }
-            if(!(data instanceof TLRPC.messages_Messages page)){
+            if(!(data instanceof TLGen_messages_Messages page)){
                 if(entry.readTries++==0){
                     AndroidUtilities.runOnUIThread(this::load);
                     return;
@@ -389,14 +390,14 @@ final class DigestReader {
     }
     private final class Page {
         final Entry entry;
-        final TLRPC.messages_Messages data;
+        final TLGen_messages_Messages data;
         final ChatHistory history;
         final List<TLRPC.Message> candidates=new ArrayList<>();
         final boolean forum;
         final int requested;
         int at,offset;
         boolean old;
-        Page(Entry entry,TLRPC.messages_Messages data,int requested){
+        Page(Entry entry,TLGen_messages_Messages data,int requested){
             this.entry=entry;
             this.data=data;
             this.requested=requested;

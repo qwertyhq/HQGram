@@ -13,10 +13,10 @@ import android.os.Bundle;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
+import org.telegram.messenger.utils.tlutils.TLChatThemeHelper;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.EmojiThemes;
 import org.telegram.ui.ActionBar.theme.ThemeKey;
-import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.Components.ChatThemeBottomSheet;
 
 import java.util.ArrayList;
@@ -40,7 +40,7 @@ public final class AyuMonetThemes {
             };
             preview.emoji = emoji[i];
             preview.key = ThemeKey.ofEmoticon(emoji[i]);
-            preview.chatTheme = TLRPC.ChatTheme.ofEmoticon(emoji[i]);
+            preview.chatTheme = TLChatThemeHelper.ofEmoticon(emoji[i]);
             // Telegram's four preview slots represent Classic, Day, Night and Dark.
             // Each Monet tile always selects the displayed theme in every slot.
             for (int index = 0; index < 4; index++) {

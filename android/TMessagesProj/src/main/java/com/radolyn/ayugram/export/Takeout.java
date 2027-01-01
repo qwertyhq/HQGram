@@ -2,6 +2,7 @@ package com.radolyn.ayugram.export;
 
 import org.telegram.tgnet.*;
 import org.telegram.tgnet.TLRPC.*;
+import org.telegram.tlgen.*;
 import org.telegram.messenger.*;
 import java.io.*;
 import java.util.ArrayList;
@@ -25,7 +26,7 @@ final class Takeout {
 
     final int account;
     final long owner, dialog;
-    final InputPeer peer;
+    final TLGen_InputPeer peer;
     final ConnectionsManager network;
     final Progress progress;
     private long session;
@@ -52,16 +53,16 @@ final class Takeout {
         }
     }
 
-    private TLObject request(TLObject query, int dc, boolean finish) throws Exception {
-        boolean download = query instanceof TL_upload_getFile;
+    private <T extends TLObject> TLObject request(TLMethod<T> query, int dc, boolean finish) throws Exception {
+        boolean download = query instanceof TLMethod_upload_getFile;
         boolean once = finish || query instanceof TL_account_initTakeoutSession;
         int failures = 0;
         while (true) {
             if (!finish) check();
             if (owner != UserConfig.getInstance(account).getClientUserId()) throw new IOException();
-            TLObject rpc = query;
+            TLMethod<T> rpc = query;
             if (session != 0) {
-                TL_invokeWithTakeout wrapper = new TL_invokeWithTakeout();
+                TLMethod_invokeWithTakeout<T> wrapper = new TLMethod_invokeWithTakeout<>();
                 wrapper.takeout_id = session;
                 wrapper.query = query;
                 rpc = wrapper;
@@ -69,7 +70,7 @@ final class Takeout {
             ArrayBlockingQueue<Object> result = new ArrayBlockingQueue<>(1);
             int token = network.sendRequest(rpc,(response,error) -> {
                 if (error != null) result.offer(error);
-                else if (response instanceof TL_upload_file part) {
+                else if (response instanceof TLGen_upload_File_file part) {
                     try {
                         byte[] bytes = new byte[part.bytes.limit()];
                         part.bytes.readBytes(bytes,true);
@@ -119,11 +120,11 @@ final class Takeout {
     }
 
     void start(long limit) throws Exception {
-        if (DialogObject.isEncryptedDialog(dialog) || peer == null || peer instanceof TL_inputPeerEmpty) throw new IOException();
+        if (DialogObject.isEncryptedDialog(dialog) || peer == null || peer instanceof TLGen_InputPeer_inputPeerEmpty) throw new IOException();
         TL_account_initTakeoutSession init = new TL_account_initTakeoutSession();
         init.message_users = dialog > 0;
-        init.message_chats = peer instanceof TL_inputPeerChat;
-        init.message_megagroups = init.message_channels = peer instanceof TL_inputPeerChannel;
+        init.message_chats = peer instanceof TLGen_InputPeer_inputPeerChat;
+        init.message_megagroups = init.message_channels = peer instanceof TLGen_InputPeer_inputPeerChannel;
         init.files = limit > 0;
         init.file_max_size = limit;
         session = ((TL_account_takeout)request(init,0,false)).id;
@@ -131,62 +132,62 @@ final class Takeout {
 
     void finish(boolean success) throws Exception {
         if (session == 0) return;
-        TL_account_finishTakeoutSession end = new TL_account_finishTakeoutSession();
+        TLMethod_account_finishTakeoutSession end = new TLMethod_account_finishTakeoutSession();
         end.success = success;
-        if (!(request(end,0,true) instanceof TL_boolTrue)) throw new IOException();
+        if (!TLGen_Bool.boolTrue.is(request(end,0,true))) throw new IOException();
         session = 0;
     }
 
-    ArrayList<TL_messageRange> ranges() throws Exception {
-        Vector<?> vector = (Vector<?>)request(new TL_messages_getSplitRanges(),0,false);
-        ArrayList<TL_messageRange> result = new ArrayList<>();
-        for (Object value : vector.objects) if (value instanceof TL_messageRange range) result.add(range);
+    ArrayList<TLGen_MessageRange> ranges() throws Exception {
+        Vector<?> vector = (Vector<?>)request(new TLMethod_messages_getSplitRanges(),0,false);
+        ArrayList<TLGen_MessageRange> result = new ArrayList<>();
+        for (Object value : vector.objects) if (value instanceof TLGen_MessageRange range) result.add(range);
         if (result.isEmpty()) {
-            TL_messageRange range = new TL_messageRange();
+            TLGen_MessageRange range = new TLGen_MessageRange();
             range.min_id = 1;
             range.max_id = Integer.MAX_VALUE;
             result.add(range);
         }
-        if (peer instanceof TL_inputPeerChannel) return new ArrayList<>(result.subList(result.size()-1,result.size()));
+        if (peer instanceof TLGen_InputPeer_inputPeerChannel) return new ArrayList<>(result.subList(result.size()-1,result.size()));
         result.sort(java.util.Comparator.comparingInt(range -> range.min_id));
         return result;
     }
 
     /** A hundred messages from {@code next} on, the oldest first, as Telegram Desktop reads them. */
-    messages_Messages page(TL_messageRange range, int next, int from) throws Exception {
-        TL_messages_getHistory history = new TL_messages_getHistory();
+    TLGen_messages_Messages page(TLGen_MessageRange range, int next, int from) throws Exception {
+        TLMethod_messages_getHistory history = new TLMethod_messages_getHistory();
         history.peer = peer;
         if (next == 0 && from != 0) history.offset_date = from;
         else history.offset_id = Math.max(1,next);
         history.limit = 100;
         history.add_offset = -100;
-        TL_invokeWithMessagesRange wrapper = new TL_invokeWithMessagesRange();
+        TLMethod_invokeWithMessagesRange<TLGen_messages_Messages> wrapper = new TLMethod_invokeWithMessagesRange<>();
         wrapper.range = range;
         wrapper.query = history;
-        return (messages_Messages)request(wrapper,0,false);
+        return (TLGen_messages_Messages)request(wrapper,0,false);
     }
 
     /** The same message again: links to its files live only for some hours. */
     Message reload(int id) throws Exception {
-        TLObject query;
-        if (peer instanceof TL_inputPeerChannel) {
-            TL_channels_getMessages get = new TL_channels_getMessages();
+        TLMethod<TLGen_messages_Messages> query;
+        if (peer instanceof TLGen_InputPeer_inputPeerChannel) {
+            TLMethod_channels_getMessages get = new TLMethod_channels_getMessages();
             get.channel = MessagesController.getInputChannel(peer);
-            get.id.add(id);
+            get.id.add(MessagesController.getInputMessage(id));
             query = get;
         } else {
-            TL_messages_getMessages get = new TL_messages_getMessages();
-            get.id.add(id);
+            TLMethod_messages_getMessages get = new TLMethod_messages_getMessages();
+            get.id.add(MessagesController.getInputMessage(id));
             query = get;
         }
-        if (request(query,0,false) instanceof messages_Messages found)
+        if (request(query,0,false) instanceof TLGen_messages_Messages found)
             for (Message message : found.messages) if (message.id == id) return message;
         return null;
     }
 
     /** @return false when Telegram does not give the file; the sink is not opened then */
-    boolean download(InputFileLocation location, Reference reference, int dc, long size, Sink sink) throws Exception {
-        TL_upload_getFile get = new TL_upload_getFile();
+    boolean download(TLGen_InputFileLocation location, Reference reference, int dc, long size, Sink sink) throws Exception {
+        TLMethod_upload_getFile get = new TLMethod_upload_getFile();
         get.location = location;
         get.limit = 512 * 1024;
         OutputStream out = null;

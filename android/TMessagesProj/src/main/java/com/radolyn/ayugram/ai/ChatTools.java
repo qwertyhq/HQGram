@@ -6,6 +6,7 @@ import java.time.*;
 import java.util.function.Consumer;
 import org.telegram.messenger.*;
 import org.telegram.tgnet.*;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.BaseFragment;
 import static org.telegram.messenger.LocaleController.getString;
 import static com.radolyn.ayugram.ai.Http.str;
@@ -86,7 +87,7 @@ class ChatTools {
 
     /** Known only from News. It can be read and opened, there is nothing else to do with it. */
     boolean outside(long id) {
-        TLRPC.Chat group=id<0?mc.getChat(-id):null;
+        TLGen_Chat group=id<0?mc.getChat(-id):null;
         return group!=null && ChatObject.isNotInChat(group) && mc.getDialog(id)==null;
     }
 
@@ -97,7 +98,7 @@ class ChatTools {
         if (missing.isEmpty()) return;
         MessagesStorage storage=host.getMessagesStorage();
         storage.getStorageQueue().postRunnable(()->{
-            ArrayList<TLRPC.Chat> chats=storage.getChats(missing);
+            ArrayList<TLGen_Chat> chats=storage.getChats(missing);
             AndroidUtilities.runOnUIThread(()->{
                 mc.putChats(chats,true);
                 done.run();
@@ -106,7 +107,7 @@ class ChatTools {
     }
 
     boolean publicChannel(long id) {
-        TLRPC.Chat group=id<0?mc.getChat(-id):null;
+        TLGen_Chat group=id<0?mc.getChat(-id):null;
         String username=group==null?null:ChatObject.getPublicUsername(group);
         return group!=null && Preview.publicChannel(available(id),ChatObject.isChannelAndNotMegaGroup(group),
             group!=null && !ChatObject.isNotInChat(group),username!=null && !username.isEmpty());
@@ -117,7 +118,7 @@ class ChatTools {
         String name;
         if (id<0) name=mc.getChat(-id).title;
         else {
-            TLRPC.User u=mc.getUser(id);
+            TLGen_User u=mc.getUser(id);
             name=(u.first_name==null?"":u.first_name)+" "+(u.last_name==null?"":u.last_name);
         }
         name=Conversation.safe(name);
@@ -273,7 +274,7 @@ class ChatTools {
         if (ApplicationLoader.mainInterfacePaused) host.getConnectionsManager().resumeNetworkMaybe();
     }
 
-    void send(TLObject query,Consumer<TLObject> done) {
+    void send(TLMethod<?> query,Consumer<TLObject> done) {
         awake();
         int[] id={0};
         request=id[0]=host.getConnectionsManager().sendRequest(query,(data,error) -> AndroidUtilities.runOnUIThread(() -> {
@@ -290,7 +291,7 @@ class ChatTools {
     /** Whether the call asks for this chat. The name comes last, to clean it is the longest part. */
     private boolean fits(Job j,long id) {
         if (!available(id)) return false;
-        TLRPC.Dialog d=mc.getDialog(id);
+        TLGen_Dialog d=mc.getDialog(id);
         if (j.unread && (d==null || d.unread_count==0) || (d==null?0:d.last_message_date)<j.from) return false;
         if (!j.args.get("kinds").isJsonNull() && !j.args.getAsJsonArray("kinds").contains(new JsonPrimitive(kind(id)))) return false;
         return j.query.isEmpty() || title(id).toLowerCase(Locale.ROOT).contains(j.query.toLowerCase(Locale.ROOT));
@@ -299,7 +300,7 @@ class ChatTools {
     JsonObject describe(Job j,long id) { return fits(j,id)?row(id):null; }
 
     private JsonObject row(long id) {
-        TLRPC.Dialog d=mc.getDialog(id);
+        TLGen_Dialog d=mc.getDialog(id);
         int time=d==null?0:d.last_message_date;
         JsonObject row=new JsonObject();
         row.addProperty("title",title(id));
@@ -326,8 +327,8 @@ class ChatTools {
         MessagesController.DialogFilter place=j.args.get("folder").isJsonNull()?null:FolderBatch.find(this,str(j.args,"folder"));
         if (!j.args.get("folder").isJsonNull() && (place==null || place.locked)) throw new IllegalArgumentException();
         Set<Long> ids=new LinkedHashSet<>();
-        for (TLRPC.Dialog d:mc.getAllDialogs()) ids.add(d.id);
-        for (TLRPC.TL_contact c:ContactsController.getInstance(account).contacts) ids.add(c.user_id);
+        for (TLGen_Dialog d:mc.getAllDialogs()) ids.add(d.id);
+        for (TLGen_Contact c:ContactsController.getInstance(account).contacts) ids.add(c.user_id);
         int generation=previewGeneration;
         int[] open={0};
         List<long[]> found=new ArrayList<>();
@@ -335,7 +336,7 @@ class ChatTools {
             if (open[0]>=5000 || !available(id)) return;
             open[0]++;
             if (place!=null && !place.includesDialog(AccountInstance.getInstance(account),id)) return;
-            TLRPC.Dialog d=mc.getDialog(id);
+            TLGen_Dialog d=mc.getDialog(id);
             found.add(new long[]{id,d==null?0:d.last_message_date});
         },()->Aside.make(()->{
             found.sort(Comparator.comparingLong((long[] chat)->chat[1]).reversed());
@@ -382,30 +383,30 @@ class ChatTools {
         if (j.preview) { preview(j,c,budget,done); return; }
         if (j.dialog!=0 && !available(j.dialog)) { done.accept("Unavailable."); return; }
         if (j.scheduled) {
-            var query=new TLRPC.TL_messages_getScheduledHistory();
+            var query=new TLMethod_messages_getScheduledHistory();
             query.peer=mc.getInputPeer(j.dialog);
             send(query,data->collect(j,c,budget,rows,data,done,()->answer(j,rows,done)));
             return;
         }
         if (j.search) {
-            TLObject q;
+            TLMethod<?> q;
             if (j.dialog==0) {
-                TLRPC.TL_messages_searchGlobal global=new TLRPC.TL_messages_searchGlobal();
+                TLMethod_messages_searchGlobal global=new TLMethod_messages_searchGlobal();
                 global.q=j.query; global.min_date=j.from; global.max_date=j.to;
-                global.offset_peer=new TLRPC.TL_inputPeerEmpty();
-                global.filter=new TLRPC.TL_inputMessagesFilterEmpty(); global.limit=j.limit; q=global;
+                global.offset_peer=new TLGen_InputPeer_inputPeerEmpty();
+                global.filter=new TLGen_MessagesFilter_inputMessagesFilterEmpty(); global.limit=j.limit; q=global;
             } else {
-                TLRPC.TL_messages_search one=new TLRPC.TL_messages_search();
+                TLMethod_messages_search one=new TLMethod_messages_search();
                 one.peer=mc.getInputPeer(j.dialog); one.q=j.query;
                 if (j.topic>0) { one.flags|=2; one.top_msg_id=j.topic; }
                 one.min_date=j.from; one.max_date=j.to; one.limit=j.limit;
-                one.filter=new TLRPC.TL_inputMessagesFilterEmpty();
-                if (j.mine) one.from_id=new TLRPC.TL_inputPeerSelf();
+                one.filter=new TLGen_MessagesFilter_inputMessagesFilterEmpty();
+                if (j.mine) one.from_id=new TLGen_InputPeer_inputPeerSelf();
                 q=one;
             }
             send(q,data -> collect(j,c,budget,rows,data,done,()->answer(j,rows,done)));
         } else {
-            TLRPC.Dialog d=mc.getDialog(j.dialog);
+            TLGen_Dialog d=mc.getDialog(j.dialog);
             if (j.unread && j.topic>0) {
                 TLRPC.TL_forumTopic topic=mc.getTopicsController().findTopic(-j.dialog,j.topic);
                 if (topic==null || topic.unread_count==0) { done.accept(NOTHING); return; }
@@ -419,7 +420,7 @@ class ChatTools {
     }
 
     /** Separate request slots let previews fetch up to four histories at a time. */
-    void previewRequest(TLObject query,Consumer<TLObject> done) {
+    void previewRequest(TLMethod<?> query,Consumer<TLObject> done) {
         awake();
         int generation=previewGeneration;
         int[] id={0};
@@ -431,7 +432,7 @@ class ChatTools {
     }
 
     /** Sort histories share the same cancellation generation as ordinary previews. */
-    void sortRequest(TLObject query,java.util.function.BiConsumer<TLObject,Integer> done) {
+    void sortRequest(TLMethod<?> query,java.util.function.BiConsumer<TLObject,Integer> done) {
         awake();
         int generation=previewGeneration;
         int[] id={0};
@@ -448,7 +449,7 @@ class ChatTools {
     }
 
     List<TLRPC.Message> cached(long dialog,int topic,int count) {
-        TLRPC.Dialog peer=mc.getDialog(dialog);
+        TLGen_Dialog peer=mc.getDialog(dialog);
         int top=peer==null?0:peer.top_message;
         if (topic!=0) {
             TLRPC.TL_forumTopic thread=dialog<0?mc.getTopicsController().findTopic(-dialog,topic):null;
@@ -481,10 +482,10 @@ class ChatTools {
                 return;
             }
             int offset=messages.isEmpty()?0:messages.get(messages.size()-1).id;
-            TLObject q=ChatHistory.query(mc.getInputPeer(dialog),topic,offset,0,j.limit-messages.size());
+            TLMethod<?> q=ChatHistory.query(mc.getInputPeer(dialog),topic,offset,0,j.limit-messages.size());
             previewRequest(q,data->{
                 if (generation!=previewGeneration) return;
-                if (!(data instanceof TLRPC.messages_Messages part) || !available(dialog)) {
+                if (!(data instanceof TLGen_messages_Messages part) || !available(dialog)) {
                     previewRows(c,dialog,messages,loaded,false,callback);
                     return;
                 }
@@ -560,7 +561,7 @@ class ChatTools {
         ChatHistory history=new ChatHistory(host,dialog,null,c.topics.getOrDefault(dialog,0));
         List<TLRPC.Message> source=new ArrayList<>(messages);
         Aside.make(()->{
-            TLRPC.TL_messages_messages data=new TLRPC.TL_messages_messages();
+            TLGen_messages_Messages_messages data=new TLGen_messages_Messages_messages();
             List<Read> made=new ArrayList<>();
             for (int i=source.size()-1;i>=0;i--) {
                 JsonObject row=history.digestMessage(data,source.get(i),forum);
@@ -592,14 +593,14 @@ class ChatTools {
     }
 
     private void page(int offset,Job j,Conversation c,int budget,JsonArray rows,Consumer<String> done) {
-        TLObject q=ChatHistory.query(mc.getInputPeer(j.dialog),j.topic,offset,j.minimum,
+        TLMethod<?> q=ChatHistory.query(mc.getInputPeer(j.dialog),j.topic,offset,j.minimum,
             j.paged?j.limit-100:Math.min(100,j.limit));
         if (offset==0) {
-            if (q instanceof TLRPC.TL_messages_getHistory h) h.offset_date=j.to;
-            else if (q instanceof TLRPC.TL_messages_getReplies replies) replies.offset_date=j.to;
+            if (q instanceof TLMethod_messages_getHistory h) h.offset_date=j.to;
+            else if (q instanceof TLMethod_messages_getReplies replies) replies.offset_date=j.to;
         }
         send(q,data -> collect(j,c,budget,rows,data,done,() -> {
-            if (data instanceof TLRPC.messages_Messages part && j.cut && !j.full && j.limit>100 && !j.paged && available(j.dialog)) {
+            if (data instanceof TLGen_messages_Messages part && j.cut && !j.full && j.limit>100 && !j.paged && available(j.dialog)) {
                 j.paged=true;
                 page(part.messages.get(part.messages.size()-1).id,j,c,budget,rows,done);
             } else answer(j,rows,done);
@@ -608,9 +609,9 @@ class ChatTools {
 
     /** Adds what was read to rows, then goes on with ready. A failure ends the call at once. */
     private void collect(Job j,Conversation c,int budget,JsonArray rows,TLObject data,Consumer<String> done,Runnable ready) {
-        if (!(data instanceof TLRPC.messages_Messages part)) { done.accept("Could not read."); return; }
+        if (!(data instanceof TLGen_messages_Messages part)) { done.accept("Could not read."); return; }
         Set<Long> restricted=new HashSet<>();
-        for (TLRPC.Chat group:part.chats) if (group.noforwards) restricted.add(-group.id);
+        for (TLGen_Chat group:part.chats) if (group.noforwards) restricted.add(-group.id);
         mc.putUsers(part.users,false);
         mc.putChats(part.chats,false);
         int asked=j.search || j.limit<100?j.limit:j.paged?j.limit-100:100;

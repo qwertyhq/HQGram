@@ -30,6 +30,7 @@ import org.telegram.messenger.secretmedia.EncryptedFileInputStream;
 import org.telegram.tgnet.SerializedData;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -554,8 +555,8 @@ public final class AyuMessagesController {
 
     public static final class DisplayPage {
         public final ArrayList<TLRPC.Message> messages;
-        public final ArrayList<TLRPC.User> users = new ArrayList<>();
-        public final ArrayList<TLRPC.Chat> chats = new ArrayList<>();
+        public final ArrayList<TLGen_User> users = new ArrayList<>();
+        public final ArrayList<TLGen_Chat> chats = new ArrayList<>();
         public boolean hasMore;
         public DisplayPage(ArrayList<TLRPC.Message> messages) { this.messages = messages; }
     }
@@ -636,13 +637,13 @@ public final class AyuMessagesController {
         for (TLRPC.Message message : page.messages) MessagesStorage.addUsersAndChatsFromMessage(message, users, chats, null);
         MessagesController controller = MessagesController.getInstance(account);
         users.removeIf(id -> {
-            TLRPC.User user = controller.getUser(id);
+            TLGen_User user = controller.getUser(id);
             if (user == null) return false;
             page.users.add(user);
             return true;
         });
         chats.removeIf(id -> {
-            TLRPC.Chat chat = controller.getChat(id);
+            TLGen_Chat chat = controller.getChat(id);
             if (chat == null) return false;
             page.chats.add(chat);
             return true;
@@ -682,8 +683,8 @@ public final class AyuMessagesController {
     }
 
     private static int forumFlags(int account, long dialogId) {
-        TLRPC.Chat chat = MessagesController.getInstance(account).getChat(-dialogId);
-        TLRPC.User user = MessagesController.getInstance(account).getUser(dialogId);
+        TLGen_Chat chat = MessagesController.getInstance(account).getChat(-dialogId);
+        TLGen_User user = MessagesController.getInstance(account).getUser(dialogId);
         int flags = 0;
         if (chat != null && chat.forum) flags |= MessagesStorage.FORUM_TYPE_CHAT;
         if (chat != null && chat.monoforum) flags |= MessagesStorage.FORUM_TYPE_DIRECT;

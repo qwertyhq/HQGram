@@ -12,7 +12,7 @@ import android.widget.*;
 import com.google.gson.*;
 import org.telegram.messenger.*;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_iv;
+import org.telegram.tlgen.*;
 import org.telegram.ui.Cells.ChatMessageCell;
 import org.telegram.ui.Components.URLSpanMono;
 import org.telegram.ui.ActionBar.*;
@@ -543,7 +543,7 @@ final class AssistantSheet {
             Map<String,String> labels=new HashMap<>();
             for(int n=1;n<=prepared.references.size();n++)labels.put("["+n+"]","["+n+"]");
             Utilities.globalQueue.postRunnable(()->{
-                TL_iv.RichMessage rich=new AssistantMarkup(labels,Collections.emptySet(),false)
+                TLGen_RichMessage rich=new AssistantMarkup(labels,Collections.emptySet(),false)
                     .build(prepared.text,"",Collections.emptyList(),false,false);
                 AndroidUtilities.runOnUIThread(()->{
                     if(closed || version!=stamp || getParent()==null)return;
@@ -553,7 +553,7 @@ final class AssistantSheet {
                     message.date=host.getConnectionsManager().getCurrentTime();
                     message.dialog_id=history==null?host.getUserConfig().getClientUserId():history.owner;
                     message.peer_id=host.getMessagesController().getPeer(message.dialog_id);
-                    message.from_id=new TLRPC.TL_peerUser();
+                    message.from_id=new TLGen_Peer_peerUser();
                     message.message="";message.media=new TLRPC.TL_messageMediaEmpty();
                     message.flags=512|256|8192;message.rich_message=rich;
                     article=new MessageObject(host.getCurrentAccount(),message,false,true) {

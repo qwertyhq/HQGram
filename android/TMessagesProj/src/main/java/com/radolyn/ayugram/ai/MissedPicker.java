@@ -17,7 +17,7 @@ import java.util.*;
 import java.util.function.Consumer;
 import org.telegram.messenger.*;
 import org.telegram.tgnet.TLObject;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.Theme;
@@ -287,15 +287,15 @@ final class MissedPicker extends BottomSheet {
     private void scan() {
         if (!live() || scanning) return;
         AndroidUtilities.cancelRunOnUIThread(poll);scanning=true;
-        List<TLRPC.Dialog> dialogs=new ArrayList<>(host.getMessagesController().getAllDialogs());
+        List<TLGen_Dialog> dialogs=new ArrayList<>(host.getMessagesController().getAllDialogs());
         collect(dialogs,0,new HashSet<>(),new int[4]);
     }
 
     private static int kind(TLObject peer) {
-        return peer instanceof TLRPC.User user?(user.bot?3:0):peer instanceof TLRPC.Chat chat && ChatObject.isChannelAndNotMegaGroup(chat)?2:1;
+        return peer instanceof TLGen_User user?(user.bot?3:0):peer instanceof TLGen_Chat chat && ChatObject.isChannelAndNotMegaGroup(chat)?2:1;
     }
 
-    private void collect(List<TLRPC.Dialog> dialogs,int start,Set<Long> present,int[] forbidden) {
+    private void collect(List<TLGen_Dialog> dialogs,int start,Set<Long> present,int[] forbidden) {
         if (!live()) { scanning=false;return; }
         MessagesController mc=host.getMessagesController();
         long until=SystemClock.elapsedRealtime()+7;
@@ -307,15 +307,15 @@ final class MissedPicker extends BottomSheet {
                 if (!pagesDone || !topicsLoading.isEmpty()) AndroidUtilities.runOnUIThread(poll,500);
                 return;
             }
-            TLRPC.Dialog dialog=dialogs.get(index++);
+            TLGen_Dialog dialog=dialogs.get(index++);
             if (maximum==0 && !mc.isForum(dialog.id) && dialog.unread_count<=0) continue;
             TLObject peer=mc.getUserOrChat(dialog.id);
-            TLRPC.Chat group=mc.getChat(-dialog.id);
+            TLGen_Chat group=mc.getChat(-dialog.id);
             if (!ChatHistory.peer(host,dialog.id,group)) {
                 if ((maximum>0 || dialog.unread_count>0 || mc.getDialogUnreadCount(dialog)>0) && ChatHistory.onlyCopying(host,dialog.id,group)) forbidden[kind(peer)]++;
                 continue;
             }
-            String title=peer instanceof TLRPC.User user?UserObject.getUserName(user):peer instanceof TLRPC.Chat chat?chat.title:"";
+            String title=peer instanceof TLGen_User user?UserObject.getUserName(user):peer instanceof TLGen_Chat chat?chat.title:"";
             if (title.isEmpty()) title=getString(R.string.HqAiParticipant);
             int kind=kind(peer);
             int count=dialog.unread_count,topicCount=0;

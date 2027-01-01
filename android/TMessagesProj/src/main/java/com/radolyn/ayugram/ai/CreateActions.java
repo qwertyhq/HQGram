@@ -6,6 +6,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import org.telegram.messenger.*;
 import org.telegram.tgnet.*;
+import org.telegram.tlgen.*;
 import static org.telegram.messenger.NotificationCenter.*;
 
 /** Confirmed creations use Telegram's sender and update handling. */
@@ -27,18 +28,18 @@ final class CreateActions extends TelegramActions {
         return id>0 && id!=owner && id!=777000 && available && !bot && !deleted;
     }
 
-    static TLRPC.TL_messages_createChat group(String title,List<TLRPC.InputUser> users,int limit) {
+    static TLMethod_messages_createChat group(String title,List<TLGen_InputUser> users,int limit) {
         if (title==null || title.trim().isEmpty() || title.length()>128 || users==null
                 || users.isEmpty() || users.size()>Math.min(30,limit)) throw new IllegalArgumentException();
-        TLRPC.TL_messages_createChat request=new TLRPC.TL_messages_createChat();
+        TLMethod_messages_createChat request=new TLMethod_messages_createChat();
         request.title=title;
         request.users.addAll(users);
         return request;
     }
 
-    static Set<Long> missing(Set<Long> selected,List<TLRPC.TL_missingInvitee> declined) {
+    static Set<Long> missing(Set<Long> selected,List<TLGen_MissingInvitee> declined) {
         Set<Long> ids=new LinkedHashSet<>();
-        if (declined!=null) for (TLRPC.TL_missingInvitee user:declined)
+        if (declined!=null) for (TLGen_MissingInvitee user:declined)
             if (user!=null && selected.contains(user.user_id)) ids.add(user.user_id);
         return ids;
     }
@@ -48,7 +49,7 @@ final class CreateActions extends TelegramActions {
                 || options==null || options.size()<2 || options.size()>10) throw new IllegalArgumentException();
         Set<String> distinct=new HashSet<>();
         TLRPC.TL_messageMediaPoll media=new TLRPC.TL_messageMediaPoll();
-        media.poll=new TLRPC.TL_poll();
+        media.poll=new TLGen_Poll_poll();
         media.poll.creator=true;
         media.poll.public_voters=!anonymous;
         media.poll.multiple_choice=several;
@@ -63,7 +64,7 @@ final class CreateActions extends TelegramActions {
             answer.option=new byte[]{(byte)(48+media.poll.answers.size())};
             media.poll.answers.add(answer);
         }
-        media.results=new TLRPC.TL_pollResults();
+        media.results=new TLGen_PollResults_pollResults();
         return media;
     }
 
@@ -87,15 +88,15 @@ final class CreateActions extends TelegramActions {
             if (x.text==null || x.text.trim().isEmpty() || x.text.length()>128 || x.selected.isEmpty()
                     || x.selected.size()>Math.min(30,Math.max(0,mc.maxGroupCount-1)) || !x.peers.containsAll(x.selected)) return "invalid group";
             for (long id:x.selected) {
-                TLRPC.User user=mc.getUser(id);
+                TLGen_User user=mc.getUser(id);
                 if (!person(id,owner,tools.available(id),user==null || user.bot,user==null || user.deleted)) return "unavailable";
             }
             return null;
         }
         if (!tools.available(x.dialog)) return "unavailable";
         if ("create_poll".equals(x.kind)) {
-            TLRPC.Chat chat=x.dialog<0?mc.getChat(-x.dialog):null;
-            TLRPC.User user=x.dialog>0?mc.getUser(x.dialog):null;
+            TLGen_Chat chat=x.dialog<0?mc.getChat(-x.dialog):null;
+            TLGen_User user=x.dialog>0?mc.getUser(x.dialog):null;
             if (chat==null?user==null || !user.bot && user.id!=owner:!ChatObject.canSendPolls(chat)) return "cannot send poll";
             if (ChatObject.isChannelAndNotMegaGroup(chat) && !x.anonymous) return "public poll";
             if (x.options.size()>Math.min(10,mc.config.pollAnswersMax.get())) return "invalid poll";
@@ -107,7 +108,7 @@ final class CreateActions extends TelegramActions {
         String invalid=files(x.files);
         if (invalid!=null) return invalid;
         if (x.dialog<0) {
-            TLRPC.Chat chat=mc.getChat(-x.dialog);
+            TLGen_Chat chat=mc.getChat(-x.dialog);
             if (chat.slowmode_enabled && !ChatObject.hasAdminRights(chat)
                     && x.files.size()+(x.text.length()>mc.maxCaptionLength?1:0)>1) return "slow mode";
             for (Attachment file:x.files)
@@ -133,13 +134,13 @@ final class CreateActions extends TelegramActions {
     }
 
     private void createGroup(Action x,Consumer<String> done) {
-        ArrayList<TLRPC.InputUser> people=new ArrayList<>();
+        ArrayList<TLGen_InputUser> people=new ArrayList<>();
         for (long id:x.selected) people.add(mc.getInputUser(mc.getUser(id)));
-        TLRPC.TL_messages_createChat request=group(x.text,people,Math.min(30,mc.maxGroupCount-1));
+        TLMethod_messages_createChat request=group(x.text,people,Math.min(30,mc.maxGroupCount-1));
         Set<Long> selected=new LinkedHashSet<>(x.selected);
         // Same request and update processing as MessagesController.createChat, preserving invite results.
         tools.host.getConnectionsManager().sendRequest(request,(response,error)->{
-            if (!(response instanceof TLRPC.TL_messages_invitedUsers result) || result.updates==null) {
+            if (!(response instanceof TLGen_messages_InvitedUsers result) || result.updates==null) {
                 AndroidUtilities.runOnUIThread(()->done.accept("cannot create"));
                 return;
             }

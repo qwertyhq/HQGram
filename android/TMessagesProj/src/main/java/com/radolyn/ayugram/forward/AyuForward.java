@@ -24,6 +24,7 @@ import org.telegram.messenger.DispatchQueue;
 import org.telegram.messenger.secretmedia.EncryptedFileInputStream;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ChatActivity;
@@ -120,7 +121,7 @@ public final class AyuForward implements NotificationCenter.NotificationCenterDe
                             showResult(source, getString(R.string.AyuForwardPaidDestination));
                             return false;
                         }
-                        TLRPC.Chat chat = did < 0 ? MessagesController.getInstance(account).getChat(-did) : null;
+                        TLGen_Chat chat = did < 0 ? MessagesController.getInstance(account).getChat(-did) : null;
                         if (chat != null) {
                             for (MessageObject message : selection) {
                                 int error = SendMessagesHelper.canSendMessageToChat(chat, message);
@@ -318,13 +319,13 @@ public final class AyuForward implements NotificationCenter.NotificationCenterDe
         } else {
             TLRPC.MessageMedia media = MessageObject.getMedia(source.messageOwner);
             if (media instanceof TLRPC.TL_messageMediaContact) {
-                TLRPC.TL_user user = new TLRPC.TL_user();
+                TLGen_User_user user = new TLGen_User_user();
                 user.id = media.user_id;
                 user.phone = media.phone_number;
                 user.first_name = media.first_name;
                 user.last_name = media.last_name;
                 if (media.vcard != null && !media.vcard.isEmpty()) {
-                    TLRPC.RestrictionReason reason = new TLRPC.RestrictionReason();
+                    TLGen_RestrictionReason reason = new TLGen_RestrictionReason();
                     reason.text = media.vcard;
                     reason.platform = "";
                     reason.reason = "";

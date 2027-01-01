@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import org.telegram.messenger.*;
 import org.telegram.tgnet.TLRPC.*;
+import org.telegram.tlgen.*;
 import java.io.*;
 import java.text.SimpleDateFormat;
 import java.util.*;
@@ -56,7 +57,7 @@ final class ExportPage implements Closeable {
         int kind,dc;
         long size;
         String raw;
-        InputFileLocation loc;
+        TLGen_InputFileLocation loc;
         if (media.photo != null && media.photo.sizes != null) {
             Photo p = media.photo;
             PhotoSize full = FileLoader.getClosestPhotoSizeWithSize(p.sizes,Integer.MAX_VALUE / 2);
@@ -65,7 +66,7 @@ final class ExportPage implements Closeable {
             dc = p.dc_id;
             kind = 0;
             raw = "photo.jpg";
-            loc = new TL_inputPhotoFileLocation();
+            loc = new TLGen_InputFileLocation_inputPhotoFileLocation();
             loc.id = p.id;
             loc.access_hash = p.access_hash;
             loc.file_reference = p.file_reference;
@@ -86,7 +87,7 @@ final class ExportPage implements Closeable {
                 case 4 -> "sticker.webp";
                 default -> "file";
             };
-            loc = new TL_inputDocumentFileLocation();
+            loc = new TLGen_InputFileLocation_inputDocumentFileLocation();
             loc.id = d.id;
             loc.access_hash = d.access_hash;
             loc.file_reference = d.file_reference;
@@ -147,14 +148,14 @@ final class ExportPage implements Closeable {
         row.addProperty("date",stamp);
         row.addProperty("date_unixtime",Integer.toString(msg.date));
         row.addProperty(service ? "actor" : "from",author);
-        row.addProperty(service ? "actor_id" : "from_id",peer(sender,msg.from_id instanceof TL_peerChannel || msg.from_id == null && msg.peer_id instanceof TL_peerChannel));
+        row.addProperty(service ? "actor_id" : "from_id",peer(sender,msg.from_id instanceof TLGen_Peer_peerChannel || msg.from_id == null && msg.peer_id instanceof TLGen_Peer_peerChannel));
         if (msg.reply_to != null && msg.reply_to.reply_to_msg_id != 0) row.addProperty("reply_to_message_id",msg.reply_to.reply_to_msg_id);
         if (msg.edit_date > 0) {
             row.addProperty("edited",date.format(new Date(msg.edit_date*1000L)));
             row.addProperty("edited_unixtime",Integer.toString(msg.edit_date));
         }
         if (service && msg.action != null) {
-            String action = msg.action.getClass().getSimpleName().replace("TL_messageAction","")
+            String action = msg.action.getName().replaceFirst("^(?:TL_)?messageAction","")
                 .replaceAll("([a-z])([A-Z])","$1_$2").toLowerCase(Locale.ROOT);
             row.addProperty("action",action);
             if (text.isEmpty()) text = action;

@@ -2,6 +2,7 @@ package com.radolyn.ayugram.ai;
 
 import org.commonmark.node.*;
 import org.telegram.tgnet.tl.TL_iv;
+import org.telegram.tlgen.*;
 import org.telegram.ui.Components.MarkdownParser;
 import java.util.*;
 import java.util.regex.*;
@@ -189,8 +190,8 @@ final class AssistantMarkup {
         return "…"+(space<0?s:s.substring(space+1));
     }
 
-    TL_iv.RichMessage build(String answer,String title,List<String> history,boolean thinking,boolean open) {
-        TL_iv.RichMessage message=new TL_iv.RichMessage();
+    TLGen_RichMessage build(String answer,String title,List<String> history,boolean thinking,boolean open) {
+        TLGen_RichMessage message=new TLGen_RichMessage();
         if (thinking) {
             TL_iv.pageBlockThinking head=new TL_iv.pageBlockThinking();
             head.text=plain(title);

@@ -1,4 +1,4 @@
-# HQGram 13.4.6 for Android
+# HQGram 13.5.0 for Android
 
 This arm64 build installs as `com.hqgram.messenger`. Telegram for Android supplies the UI, including the tablet layout and News feed. See [NOTICE](NOTICE) for the source revisions.
 

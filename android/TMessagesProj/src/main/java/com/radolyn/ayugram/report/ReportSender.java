@@ -3,9 +3,10 @@ package com.radolyn.ayugram.report;
 import androidx.collection.LongSparseArray;
 import com.radolyn.ayugram.LocalDocument;
 import org.telegram.messenger.*;
+import org.telegram.tgnet.TLMethod;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_forum;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ChatActivity;
 import org.telegram.ui.Components.Forum.ForumUtilities;
 import org.telegram.ui.Components.JoinGroupAlert;
@@ -28,12 +29,12 @@ final class ReportSender {
     }
 
     void start() {
-        TLRPC.TL_contacts_resolveUsername resolve = new TLRPC.TL_contacts_resolveUsername();
+        TLMethod_contacts_resolveUsername resolve = new TLMethod_contacts_resolveUsername();
         resolve.username = GROUP;
         AndroidUtilities.runOnUIThread(timeout, 20000);
         request(resolve, response -> {
-            if (response instanceof TLRPC.TL_contacts_resolvedPeer peer && peer.peer != null) {
-                for (TLRPC.Chat chat : peer.chats) {
+            if (response instanceof TLGen_contacts_ResolvedPeer peer && peer.peer != null) {
+                for (TLGen_Chat chat : peer.chats) {
                     if (chat.id != peer.peer.channel_id || !chat.megagroup || !chat.forum || chat.min) continue;
                     messages.putUsers(peer.users, false);
                     messages.putChats(peer.chats, false);
@@ -51,7 +52,7 @@ final class ReportSender {
         });
     }
 
-    private void request(TLObject query, Consumer<TLObject> result) {
+    private void request(TLMethod<?> query, Consumer<TLObject> result) {
         token = page.getConnectionsManager().sendRequest(query, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
             if (cancelled) return;
             token = 0;
@@ -61,12 +62,12 @@ final class ReportSender {
         page.getConnectionsManager().bindRequestToGuid(token, page.getClassGuid());
     }
 
-    private void topic(TLRPC.Chat chat) {
-        TL_forum.TL_messages_getForumTopicsByID query = new TL_forum.TL_messages_getForumTopicsByID();
+    private void topic(TLGen_Chat chat) {
+        TLMethod_messages_getForumTopicsByID query = new TLMethod_messages_getForumTopicsByID();
         query.peer = MessagesController.getInputPeer(chat);
         query.topics.add(TOPIC);
         request(query, response -> {
-            if (response instanceof TLRPC.TL_messages_forumTopics result) {
+            if (response instanceof TLGen_messages_ForumTopics result) {
                 for (TLRPC.TL_forumTopic topic : result.topics) {
                     if (topic.id != TOPIC || topic instanceof TLRPC.TL_forumTopicDeleted || topic.closed) continue;
                     messages.putUsers(result.users, false);
@@ -87,7 +88,7 @@ final class ReportSender {
     }
 
     private void send(long id, ChatActivity target, File file) {
-        TLRPC.Chat chat = messages.getChat(id);
+        TLGen_Chat chat = messages.getChat(id);
         if (!ChatObject.isInChat(chat) || !ChatObject.canSendDocument(chat) || messages.getSendPaidMessagesStars(-id) > 0) {
             ProblemReports.io.execute(file::delete);
             fail();

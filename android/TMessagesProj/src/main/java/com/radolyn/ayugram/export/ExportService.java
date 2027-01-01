@@ -10,6 +10,7 @@ import androidx.core.app.NotificationCompat;
 import com.radolyn.ayugram.notifications.AyuNotificationIcons;
 import org.telegram.messenger.*;
 import org.telegram.tgnet.TLRPC.*;
+import org.telegram.tlgen.*;
 import java.io.*;
 import java.util.*;
 import java.util.zip.ZipOutputStream;
@@ -159,14 +160,14 @@ public final class ExportService extends Service {
 
     private void export(ExportPage page,int from,int until) throws Exception {
         int last = 0;
-        for (TL_messageRange range : task.ranges()) {
+        for (TLGen_MessageRange range : task.ranges()) {
             int next = 0;
             while (true) {
                 task.check();
-                messages_Messages batch = task.page(range,next,from);
+                TLGen_messages_Messages batch = task.page(range,next,from);
                 Map<Long,String> names = new HashMap<>();
-                for (User user : batch.users) names.put(user.id,UserObject.getUserName(user));
-                for (Chat chat : batch.chats) names.put(-chat.id,chat.title);
+                for (TLGen_User user : batch.users) names.put(user.id,UserObject.getUserName(user));
+                for (TLGen_Chat chat : batch.chats) names.put(-chat.id,chat.title);
                 ArrayList<org.telegram.tgnet.TLRPC.Message> messages = new ArrayList<>(batch.messages);
                 int first = Math.max(1,next);
                 messages.removeIf(message -> message.id < first);

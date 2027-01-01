@@ -29,6 +29,7 @@ import com.radolyn.ayugram.messages.AyuMessagesController;
 import com.radolyn.ayugram.ui.AyuPaneDialogs;
 import org.telegram.messenger.*;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ChatActivity;
 import org.telegram.ui.DialogsActivity;
 import org.telegram.ui.ActionBar.*;
@@ -121,7 +122,7 @@ public final class MessageExport extends BaseFragment {
         if (object==null || object.messageOwner==null || object.currentAccount!=account) return false;
         TLRPC.Message m=object.messageOwner;
         TLRPC.MessageMedia media=m.media;
-        TLRPC.Chat chat=dialog<0?MessagesController.getInstance(account).getChat(-dialog):null;
+        TLGen_Chat chat=dialog<0?MessagesController.getInstance(account).getChat(-dialog):null;
         return ExportPolicy.allowed(dialog,object.getDialogId(),DialogObject.isEncryptedDialog(dialog),
             ChatLocks.configured(account,dialog),ChatLocks.unavailable(account),
             MessagesController.getInstance(account).isPeerNoForwards(dialog) || chat!=null && chat.noforwards,
@@ -332,8 +333,8 @@ public final class MessageExport extends BaseFragment {
     }
     private String author(Entry e) {
         long sender=e.source.getSenderId();MessagesController mc=MessagesController.getInstance(account);
-        if (sender>0) { TLRPC.User user=mc.getUser(sender);return user==null?getString(R.string.AyuImageUnknown):ContactsController.formatName(user.first_name,user.last_name); }
-        TLRPC.Chat chat=mc.getChat(-sender);return chat==null?getString(R.string.AyuImageUnknown):chat.title;
+        if (sender>0) { TLGen_User user=mc.getUser(sender);return user==null?getString(R.string.AyuImageUnknown):ContactsController.formatName(user.first_name,user.last_name); }
+        TLGen_Chat chat=mc.getChat(-sender);return chat==null?getString(R.string.AyuImageUnknown):chat.title;
     }
     private void drawAvatar(Canvas canvas,Entry entry,int x,int y,int size) {
         long sender=entry.source.getSenderId();MessagesController mc=MessagesController.getInstance(account);
@@ -347,8 +348,8 @@ public final class MessageExport extends BaseFragment {
             canvas.drawCircle(x+size/2f,y+size/2f,size/2f,neutral);
         }
         File file=null;
-        if (sender>0) {TLRPC.User user=mc.getUser(sender);if (user!=null && user.photo!=null) file=FileLoader.getInstance(account).getPathToAttach(user.photo.photo_small,true);}
-        else {TLRPC.Chat chat=mc.getChat(-sender);if (chat!=null && chat.photo!=null) file=FileLoader.getInstance(account).getPathToAttach(chat.photo.photo_small,true);}
+        if (sender>0) {TLGen_User user=mc.getUser(sender);if (user!=null && user.photo!=null) file=FileLoader.getInstance(account).getPathToAttach(user.photo.photo_small,true);}
+        else {TLGen_Chat chat=mc.getChat(-sender);if (chat!=null && chat.photo!=null) file=FileLoader.getInstance(account).getPathToAttach(chat.photo.photo_small,true);}
         if (file==null || !file.isFile()) return;
         BitmapFactory.Options o=new BitmapFactory.Options();o.inSampleSize=2;Bitmap image=BitmapFactory.decodeFile(file.getAbsolutePath(),o);
         if (image==null) return;
@@ -422,7 +423,7 @@ public final class MessageExport extends BaseFragment {
             if (!permitted() || targets.size()!=1 || repeat!=0 || !file.isFile()) return false;
             long target=targets.get(0).dialogId;MessagesController mc=MessagesController.getInstance(account);
             if (DialogObject.isEncryptedDialog(target) || ChatLocks.configured(account,target) || mc.getSendPaidMessagesStars(target)>0) return false;
-            TLRPC.Chat group=target<0?mc.getChat(-target):null;
+            TLGen_Chat group=target<0?mc.getChat(-target):null;
             if (group!=null && (ChatObject.isNotInChat(group) || (ChatObject.isChannelAndNotMegaGroup(group)?!ChatObject.canPost(group):
                     !ChatObject.canSendMessages(group) || !(photo?ChatObject.canSendPhoto(group):ChatObject.canSendDocument(group))))) return false;
             SendMessagesHelper.SendingMediaInfo media=new SendMessagesHelper.SendingMediaInfo();media.path=file.getAbsolutePath();media.highQuality=photo;

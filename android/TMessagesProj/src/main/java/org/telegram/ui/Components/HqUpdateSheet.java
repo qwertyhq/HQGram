@@ -36,6 +36,7 @@ import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SvgHelper;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.Theme;
 
@@ -49,7 +50,7 @@ public class HqUpdateSheet extends BottomSheet implements NotificationCenter.Not
     private LineProgressView progressLine;
     private boolean loading;
 
-    private TLRPC.TL_help_appUpdate appUpdate;
+    private TLGen_help_AppUpdate_appUpdate appUpdate;
     private int accountNum;
     private RadialProgress radialProgress;
     private FrameLayout radialProgressView;
@@ -148,7 +149,7 @@ public class HqUpdateSheet extends BottomSheet implements NotificationCenter.Not
         }
     }
 
-    public HqUpdateSheet(Context context, TLRPC.TL_help_appUpdate update, int account) {
+    public HqUpdateSheet(Context context, TLGen_help_AppUpdate_appUpdate update, int account) {
         super(context, false);
         if (context instanceof LaunchActivity activity) {
             for (INavigationLayout layout:new INavigationLayout[]{activity.getLayersActionBarLayout(),

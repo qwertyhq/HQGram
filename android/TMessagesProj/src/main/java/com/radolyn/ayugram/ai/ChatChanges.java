@@ -5,7 +5,7 @@ import java.util.*;
 import java.util.function.Consumer;
 import org.telegram.messenger.*;
 import org.telegram.messenger.MessagesController.DialogFilter;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.FilterCreateActivity;
 import com.radolyn.ayugram.ghost.AyuGhost;
 import com.radolyn.ayugram.ghost.AyuExclusions;
@@ -62,7 +62,7 @@ final class ChatChanges extends TelegramActions {
         Set<Long> localOnly=new HashSet<>();
         for (long d:checked) {
             if (!current(d)) return "unavailable";
-            TLRPC.Chat group=d<0?mc.getChat(-d):null;
+            TLGen_Chat group=d<0?mc.getChat(-d):null;
             if (x.kind.endsWith("archive") && (d==owner || mc.isPromoDialog(d,false))) return "cannot archive";
             if (removal) {
                 String error=ChatChangePolicy.removal(x.kind,d==owner,d==777000,group!=null,group!=null && group.creator,
@@ -80,14 +80,14 @@ final class ChatChanges extends TelegramActions {
         if (x.kind.equals("pin")) {
             Map<Integer,Integer> adding=new HashMap<>();
             for (long d:checked) {
-                TLRPC.Dialog dialog=mc.getDialog(d);
+                TLGen_Dialog dialog=mc.getDialog(d);
                 if (!dialog.pinned) adding.merge(dialog.folder_id,1,Integer::sum);
             }
             for (Map.Entry<Integer,Integer> part:adding.entrySet()) {
                 int folder=part.getKey();
                 int count=0;
-                for (TLRPC.Dialog d:mc.getDialogs(folder))
-                    if (d.pinned && !(d instanceof TLRPC.TL_dialogFolder) && !DialogObject.isEncryptedDialog(d.id)) count++;
+                for (TLGen_Dialog d:mc.getDialogs(folder))
+                    if (d.pinned && !(d instanceof TLGen_Dialog_dialogFolder) && !DialogObject.isEncryptedDialog(d.id)) count++;
                 int max=folder==0?(premium()?mc.config.maxPinnedDialogsCountPremium:mc.config.maxPinnedDialogsCountDefault).get():
                     premium()?mc.maxFolderPinnedDialogsCountPremium:mc.maxFolderPinnedDialogsCountDefault;
                 if (!ChatChangePolicy.pins(count,part.getValue(),max)) return "pin limit";
@@ -126,9 +126,9 @@ final class ChatChanges extends TelegramActions {
 
     private boolean canRevoke(Action x,long d) {
         if (!(x.kind.equals("clear_history") || x.kind.equals("delete_chat"))) return false;
-        TLRPC.User user=d>0?mc.getUser(d):null;
-        TLRPC.Chat group=d<0?mc.getChat(-d):null;
-        TLRPC.ChatFull full=d<0?mc.getChatFull(-d):null;
+        TLGen_User user=d>0?mc.getUser(d):null;
+        TLGen_Chat group=d<0?mc.getChat(-d):null;
+        TLGen_ChatFull full=d<0?mc.getChatFull(-d):null;
         return ChatChangePolicy.revoke(x.everyone,user!=null,user!=null && (user.bot || user.deleted),
             ChatObject.isChannel(group),mc.canRevokePmInbox,mc.revokeTimePmLimit,
             x.kind.equals("clear_history") && full!=null && full.can_delete_channel);
@@ -165,9 +165,9 @@ final class ChatChanges extends TelegramActions {
     }
 
     private String state(String kind,long d) {
-        TLRPC.Dialog dialog=mc.getDialog(d);
+        TLGen_Dialog dialog=mc.getDialog(d);
         if (dialog==null) return "gone";
-        TLRPC.Chat group=d<0?mc.getChat(-d):null;
+        TLGen_Chat group=d<0?mc.getChat(-d):null;
         String access=group==null?"person":group.id+":"+group.creator+":"+group.left+":"+group.kicked;
         return access+switch (kind) {
             case "pin","unpin","archive","unarchive" -> "/"+dialog.folder_id+":"+dialog.pinned+":"+dialog.pinnedNum;
@@ -189,7 +189,7 @@ final class ChatChanges extends TelegramActions {
 
     private String pins(int folder) {
         TreeMap<Long,Integer> result=new TreeMap<>();
-        for (TLRPC.Dialog d:mc.getDialogs(folder)) if (d.pinned) result.put(d.id,d.pinnedNum);
+        for (TLGen_Dialog d:mc.getDialogs(folder)) if (d.pinned) result.put(d.id,d.pinnedNum);
         return result.toString();
     }
 
@@ -204,7 +204,7 @@ final class ChatChanges extends TelegramActions {
         String failure=null;
         changes:
         for (long d:x.selected) {
-            TLRPC.Dialog dialog=mc.getDialog(d);
+            TLGen_Dialog dialog=mc.getDialog(d);
             switch (x.kind) {
                 case "mark_read" -> {
                     if (mc.isForum(d)) {
@@ -280,7 +280,7 @@ final class ChatChanges extends TelegramActions {
                 && after.entrySet().stream().allMatch(e->e.getValue().equals(pins(e.getKey()))),()->{
                 oldPins.forEach((d,old)->{
                     mc.pinDialog(d,old[1]!=0,null,0);
-                    TLRPC.Dialog dialog=mc.getDialog(d);dialog.pinnedNum=old[2];
+                    TLGen_Dialog dialog=mc.getDialog(d);dialog.pinnedNum=old[2];
                     tools.host.getMessagesStorage().setDialogPinned(d,old[2]);
                 });
                 mc.sortDialogs(null);
@@ -302,7 +302,7 @@ final class ChatChanges extends TelegramActions {
 
     /** Undo only the manual unread marker, leaving actual unread messages and read receipts unchanged. */
     private void clearUnreadMark(long d) {
-        TLRPC.Dialog dialog=mc.getDialog(d);
+        TLGen_Dialog dialog=mc.getDialog(d);
         if (dialog==null || !dialog.unread_mark) return;
         dialog.unread_mark=false;
         if (dialog.unread_count==0 && !mc.isDialogMuted(d,0)) mc.unreadUnmutedDialogs=Math.max(0,mc.unreadUnmutedDialogs-1);
@@ -310,9 +310,9 @@ final class ChatChanges extends TelegramActions {
         mc.sortDialogs(null);
         tools.host.getNotificationCenter().postNotificationName(NotificationCenter.updateInterfaces,MessagesController.UPDATE_MASK_READ_DIALOG_MESSAGE);
         tools.host.getNotificationCenter().postNotificationName(NotificationCenter.dialogsNeedReload);
-        TLRPC.TL_messages_markDialogUnread req=new TLRPC.TL_messages_markDialogUnread();
+        TLMethod_messages_markDialogUnread req=new TLMethod_messages_markDialogUnread();
         req.unread=false;
-        TLRPC.TL_inputDialogPeer peer=new TLRPC.TL_inputDialogPeer();peer.peer=mc.getInputPeer(d);req.peer=peer;
+        TLGen_InputDialogPeer_inputDialogPeer peer=new TLGen_InputDialogPeer_inputDialogPeer();peer.peer=mc.getInputPeer(d);req.peer=peer;
         tools.host.getConnectionsManager().sendRequest(req,(response,error)->{});
     }
 
@@ -337,7 +337,7 @@ final class ChatChanges extends TelegramActions {
                     }
                 }
                 case "leave","delete_chat" -> {
-                    TLRPC.Chat group=d<0?mc.getChat(-d):null;
+                    TLGen_Chat group=d<0?mc.getChat(-d):null;
                     boolean revoke=Boolean.TRUE.equals(x.changes.revoke.get(d));
                     if (group!=null && !ChatObject.isNotInChat(group))
                         mc.deleteParticipantFromChat(-d,mc.getUser(owner),null,false,revoke);
@@ -426,14 +426,14 @@ final class ChatChanges extends TelegramActions {
                        java.util.function.BooleanSupplier valid,Consumer<String> done) {
         if (live==null) { submit(null,next,delete,icon[0],done); return; }
         String expected=snapshot(live);
-        tools.host.getConnectionsManager().sendRequest(new TLRPC.TL_messages_getDialogFilters(),(response,error)->
+        tools.host.getConnectionsManager().sendRequest(new TLMethod_messages_getDialogFilters(),(response,error)->
             AndroidUtilities.runOnUIThread(()->{
                 if (!valid.getAsBoolean() || !ownerAlive() || mc.dialogFiltersById.get(next.id)!=live
-                        || !expected.equals(snapshot(live)) || !(response instanceof TLRPC.TL_messages_dialogFilters filters)) {
+                        || !expected.equals(snapshot(live)) || !(response instanceof TLGen_messages_DialogFilters filters)) {
                     done.accept("changed"); return;
                 }
-                for (TLRPC.DialogFilter f:filters.filters) if (f.id==next.id && f instanceof TLRPC.TL_dialogFilter) {
-                    String current=f.emoticon==null?"":f.emoticon;
+                for (TLGen_DialogFilter f:filters.filters) if (f.id==next.id && f instanceof TLGen_DialogFilter_dialogFilter folder) {
+                    String current=folder.emoticon==null?"":folder.emoticon;
                     if (undo && !Objects.equals(icon[0],current)) { done.accept("changed"); return; }
                     icon[0]=current;
                     submit(live,next,delete,current,done);
@@ -443,16 +443,16 @@ final class ChatChanges extends TelegramActions {
             }));
     }
 
-    static void icon(TLRPC.DialogFilter filter,String value) {
-        if (value==null || value.isEmpty()) return;
-        filter.flags|=1<<25;
-        filter.emoticon=value;
+    static void icon(TLGen_DialogFilter filter,String value) {
+        if (value==null || value.isEmpty() || !(filter instanceof TLGen_DialogFilter_dialogFilter folder)) return;
+        folder.flags|=1<<25;
+        folder.emoticon=value;
     }
 
     private void submit(DialogFilter live,DialogFilter next,boolean delete,String emoji,Consumer<String> done) {
         String before=live==null?null:snapshot(live);
-        TLRPC.TL_messages_updateDialogFilter req;
-        if (delete) { req=new TLRPC.TL_messages_updateDialogFilter();req.id=next.id; }
+        TLMethod_messages_updateDialogFilter req;
+        if (delete) { req=new TLMethod_messages_updateDialogFilter();req.id=next.id; }
         else {
             for (List<Long> ids:Arrays.asList(next.alwaysShow,next.neverShow)) for (long d:ids)
                 if (!DialogObject.isEncryptedDialog(d) && mc.getUserOrChat(d)==null) { done.accept("unavailable"); return; }
@@ -461,7 +461,7 @@ final class ChatChanges extends TelegramActions {
             icon(req.filter,emoji);
         }
         tools.host.getConnectionsManager().sendRequest(req,(response,error)->AndroidUtilities.runOnUIThread(()->{
-            if (error!=null || !(response instanceof TLRPC.TL_boolTrue)) { done.accept("folder failed"); return; }
+            if (error!=null || !TLGen_Bool.boolTrue.is(response)) { done.accept("folder failed"); return; }
             DialogFilter current=mc.dialogFiltersById.get(next.id);
             if (!ownerAlive() || current!=live || !Objects.equals(before,current==null?null:snapshot(current))) {
                 done.accept("unknown"); return;

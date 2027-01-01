@@ -16,9 +16,10 @@ import org.telegram.messenger.utils.tlutils.TlUtils;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.RequestDelegate;
 import org.telegram.tgnet.RequestDelegateTimestamp;
+import org.telegram.tgnet.TLMethod;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_account;
+import org.telegram.tlgen.*;
 
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -75,7 +76,7 @@ public final class AyuGhost {
     }
 
     private static void sendOfflinePacket(int account) {
-        TL_account.updateStatus offline = new TL_account.updateStatus();
+        TLMethod_account_updateStatus offline = new TLMethod_account_updateStatus();
         offline.offline = true;
         ConnectionsManager.getInstance(account).sendRequest(offline, (response, error) -> {});
     }
@@ -117,9 +118,9 @@ public final class AyuGhost {
                 kind == AyuGhostPolicy.Kind.ONLINE && AyuConfig.hideOnline(account),
                 kind == AyuGhostPolicy.Kind.TYPING && AyuExclusions.hideTyping(account, AyuGhostRequests.dialog(request)));
         if (action == AyuGhostPolicy.Action.OFFLINE) {
-            ((TL_account.updateStatus) request).offline = true;
+            ((TLMethod_account_updateStatus) request).offline = true;
         } else if (action == AyuGhostPolicy.Action.NO_INCREMENT) {
-            ((TLRPC.TL_messages_getMessagesViews) request).increment = false;
+            ((TLMethod_messages_getMessagesViews) request).increment = false;
         } else if (action == AyuGhostPolicy.Action.BLOCK) {
             TLObject response = AyuGhostRequests.localResponse(request);
             Utilities.stageQueue.postRunnable(() -> {
@@ -184,30 +185,31 @@ public final class AyuGhost {
                     reactionTarget.maxId, 0, reactionTarget.topicId));
             return;
         }
-        TLRPC.InputPeer peer = TlUtils.getInputPeerFromSendMessageRequest(request);
-        TLRPC.InputReplyTo reply = TlUtils.getInputReplyToFromSendMessageRequest(request);
+        TLGen_InputPeer peer = TlUtils.getInputPeerFromSendMessageRequest(request);
+        TLGen_InputReplyTo reply = TlUtils.getInputReplyToFromSendMessageRequest(request);
         int target = 0;
-        if (request instanceof TLRPC.TL_messages_sendReaction) {
-            TLRPC.TL_messages_sendReaction reaction = (TLRPC.TL_messages_sendReaction) request;
+        if (request instanceof TLMethod_messages_sendReaction) {
+            TLMethod_messages_sendReaction reaction = (TLMethod_messages_sendReaction) request;
             peer = reaction.peer;
             target = reaction.msg_id;
-        } else if (request instanceof TLRPC.TL_messages_sendPaidReaction) {
-            TLRPC.TL_messages_sendPaidReaction reaction = (TLRPC.TL_messages_sendPaidReaction) request;
+        } else if (request instanceof TLMethod_messages_sendPaidReaction) {
+            TLMethod_messages_sendPaidReaction reaction = (TLMethod_messages_sendPaidReaction) request;
             peer = reaction.peer;
             target = reaction.msg_id;
         }
-        if (reply instanceof TLRPC.TL_inputReplyToMessage) {
+        if (reply instanceof TLGen_InputReplyTo_inputReplyToMessage) {
             if (reply.reply_to_peer_id == null || peer != null
                     && DialogObject.getPeerDialogId(reply.reply_to_peer_id) == DialogObject.getPeerDialogId(peer)) {
                 target = reply.reply_to_msg_id;
             }
         }
-        if (peer != null && (target > 0 || reply instanceof TLRPC.TL_inputReplyToMessage)) {
+        if (peer != null && (target > 0 || reply instanceof TLGen_InputReplyTo_inputReplyToMessage)) {
             long dialogId = DialogObject.getPeerDialogId(peer);
             if (AyuExclusions.get(account, dialogId, AyuExclusions.READ) != AyuExclusions.DEFAULT) return;
             int maxId = target;
             long topicId = reply != null && reply.monoforum_peer_id != null
-                    ? DialogObject.getPeerDialogId(reply.monoforum_peer_id) : reply != null ? reply.top_msg_id : 0;
+                    ? DialogObject.getPeerDialogId(reply.monoforum_peer_id)
+                    : reply instanceof TLGen_InputReplyTo_inputReplyToMessage message ? message.top_msg_id : 0;
             AndroidUtilities.runOnUIThread(() -> {
                 Integer localMax = MessagesController.getInstance(account).dialogs_read_inbox_max.get(dialogId);
                 markRead(account, dialogId, topicId == 0 && localMax != null ? Math.max(maxId, localMax) : maxId, 0, topicId);
@@ -255,14 +257,14 @@ public final class AyuGhost {
 
     public static void markRead(int account, long dialogId, int maxId, int maxDate, long topicId) {
         MessagesController controller = MessagesController.getInstance(account);
-        TLObject request;
+        TLMethod<?> request;
         if (DialogObject.isEncryptedDialog(dialogId)) {
             TLRPC.EncryptedChat chat = controller.getEncryptedChat(DialogObject.getEncryptedChatId(dialogId));
             if (chat == null || maxDate <= 0) {
                 return;
             }
-            TLRPC.TL_messages_readEncryptedHistory read = new TLRPC.TL_messages_readEncryptedHistory();
-            read.peer = new TLRPC.TL_inputEncryptedChat();
+            TLMethod_messages_readEncryptedHistory read = new TLMethod_messages_readEncryptedHistory();
+            read.peer = new TLGen_InputEncryptedChat();
             read.peer.chat_id = chat.id;
             read.peer.access_hash = chat.access_hash;
             read.max_date = maxDate;
@@ -270,19 +272,19 @@ public final class AyuGhost {
         } else if (maxId <= 0) {
             return;
         } else if (topicId != 0 && controller.isMonoForum(dialogId)) {
-            TLRPC.TL_messages_readSavedHistory read = new TLRPC.TL_messages_readSavedHistory();
+            TLMethod_messages_readSavedHistory read = new TLMethod_messages_readSavedHistory();
             read.parent_peer = controller.getInputPeer(dialogId);
             read.peer = controller.getInputPeer(topicId);
             read.max_id = maxId;
             request = read;
         } else if (topicId != 0) {
-            TLRPC.TL_messages_readDiscussion read = new TLRPC.TL_messages_readDiscussion();
+            TLMethod_messages_readDiscussion read = new TLMethod_messages_readDiscussion();
             read.peer = controller.getInputPeer(dialogId);
             read.msg_id = (int) topicId;
             read.read_max_id = maxId;
             request = read;
         } else {
-            TLRPC.InputPeer peer = controller.getInputPeer(dialogId);
+            TLGen_InputPeer peer = controller.getInputPeer(dialogId);
             request = AyuGhostRequests.history(peer, maxId);
         }
         synchronized (explicitReads) {
@@ -290,8 +292,8 @@ public final class AyuGhost {
         }
         ConnectionsManager.getInstance(account).sendRequest(request, (response, error) -> {
             if (error == null && topicId == 0 && maxId > 0) acknowledged(account, dialogId, maxId);
-            if (error == null && response instanceof TLRPC.TL_messages_affectedMessages) {
-                TLRPC.TL_messages_affectedMessages result = (TLRPC.TL_messages_affectedMessages) response;
+            if (error == null && response instanceof TLGen_messages_AffectedMessages) {
+                TLGen_messages_AffectedMessages result = (TLGen_messages_AffectedMessages) response;
                 controller.processNewDifferenceParams(-1, result.pts, -1, result.pts_count);
             }
         });

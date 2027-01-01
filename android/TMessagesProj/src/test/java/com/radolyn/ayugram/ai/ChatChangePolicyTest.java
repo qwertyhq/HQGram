@@ -1,11 +1,12 @@
 package com.radolyn.ayugram.ai;
 import java.util.*;
 import org.junit.Test;
+import org.telegram.tlgen.*;
 import static org.junit.Assert.*;
 
 public class ChatChangePolicyTest {
     @Test public void folderIconUsesTelegramFlagWithoutChangingOtherFlags() {
-        var filter=new org.telegram.tgnet.TLRPC.TL_dialogFilter();
+        var filter=new TLGen_DialogFilter_dialogFilter();
         filter.flags=3;
         ChatChanges.icon(filter,"📁");
         assertEquals(3|(1<<25),filter.flags);

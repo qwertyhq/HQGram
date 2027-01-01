@@ -4,6 +4,7 @@ import org.junit.Test;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_iv;
 import org.telegram.tgnet.tl.TL_keyboard;
+import org.telegram.tlgen.*;
 import java.lang.reflect.*;
 import java.util.*;
 import static org.junit.Assert.*;
@@ -12,7 +13,7 @@ public class TranslationDocumentTest {
     private TL_iv.textPlain plain(String value) {var text=new TL_iv.textPlain();text.text=value;return text;}
     private TLRPC.TL_textWithEntities result(String value) {var text=new TLRPC.TL_textWithEntities();text.text=value;return text;}
     @Test public void richStructureAndLinkTargetSurviveWithoutMutatingSource() {
-        TLRPC.Message source=new TLRPC.TL_message();source.rich_message=new TL_iv.RichMessage();
+        TLRPC.Message source=new TLRPC.TL_message();source.rich_message=new TLGen_RichMessage();
         var paragraph=new TL_iv.pageBlockParagraph();var bold=new TL_iv.textBold();var url=new TL_iv.textUrl();
         url.url="https://example.org/a";url.text=plain("hello");bold.text=url;paragraph.text=bold;source.rich_message.blocks.add(paragraph);
         TranslationDocument document=new TranslationDocument(source);
@@ -24,7 +25,7 @@ public class TranslationDocumentTest {
         assertEquals("hello",((TL_iv.textPlain)url.text).text);
     }
     @Test public void codeInRichMessageStaysLiteral() {
-        TLRPC.Message source=new TLRPC.TL_message();source.rich_message=new TL_iv.RichMessage();
+        TLRPC.Message source=new TLRPC.TL_message();source.rich_message=new TLGen_RichMessage();
         var paragraph=new TL_iv.pageBlockParagraph();var code=new TL_iv.textFixed();code.text=plain("print(42)");paragraph.text=code;
         source.rich_message.blocks.add(paragraph);
         TranslationDocument document=new TranslationDocument(source);
@@ -35,7 +36,7 @@ public class TranslationDocumentTest {
         TL_iv.textUnderline.class,TL_iv.textStrike.class,TL_iv.textUrl.class,TL_iv.textConcat.class,TL_iv.textSubscript.class,
         TL_iv.textSuperscript.class,TL_iv.textMarked.class,TL_iv.textAnchor.class,TL_iv.textSpoiler.class);
     private List<String> sent(TL_iv.PageBlock block) {
-        TLRPC.Message source=new TLRPC.TL_message();source.rich_message=new TL_iv.RichMessage();source.rich_message.blocks.add(block);
+        TLRPC.Message source=new TLRPC.TL_message();source.rich_message=new TLGen_RichMessage();source.rich_message.blocks.add(block);
         List<String> out=new ArrayList<>();for(var text:new TranslationDocument(source).texts())out.add(text.text);return out;
     }
     private List<String> sent(TL_iv.RichText text) {var block=new TL_iv.pageBlockParagraph();block.text=text;return sent(block);}
@@ -80,7 +81,7 @@ public class TranslationDocumentTest {
         var math=new TL_iv.pageBlockMath();math.source="secret";assertEquals(List.of(),sent(math));
     }
     @Test public void literalNeighboursKeepTheirPlace() {
-        TLRPC.Message source=new TLRPC.TL_message();source.rich_message=new TL_iv.RichMessage();
+        TLRPC.Message source=new TLRPC.TL_message();source.rich_message=new TLGen_RichMessage();
         var card=new TL_iv.textBankCard();card.text=plain("4242 4242");
         var line=new TL_iv.textConcat();line.texts.add(plain("pay to "));line.texts.add(card);line.texts.add(plain(" today"));
         var block=new TL_iv.pageBlockParagraph();block.text=line;source.rich_message.blocks.add(block);
@@ -92,17 +93,17 @@ public class TranslationDocumentTest {
         assertEquals(" сегодня",((TL_iv.textPlain)texts.get(2)).text);
     }
     @Test public void listsTablesQuotesAndCaptionsAreTranslated() {
-        var list=new TL_iv.pageBlockList();var item=new TL_iv.TL_pageListItemText();item.text=plain("item");list.items.add(item);
+        var list=new TL_iv.pageBlockList();var item=new TLGen_PageListItem_pageListItemText();item.text=plain("item");list.items.add(item);
         assertEquals(List.of("item"),sent(list));
-        var table=new TL_iv.pageBlockTable();table.title=plain("title");var row=new TL_iv.pageTableRow();var cell=new TL_iv.pageTableCell();
+        var table=new TL_iv.pageBlockTable();table.title=plain("title");var row=new TLGen_PageTableRow();var cell=new TLGen_PageTableCell();
         cell.text=plain("cell");cell.flags=1<<7;row.cells.add(cell);table.rows.add(row);assertEquals(Set.of("title","cell"),new HashSet<>(sent(table)));
         var quote=new TL_iv.pageBlockBlockquote();quote.text=plain("quote");quote.caption=plain("author");
         assertEquals(Set.of("quote","author"),new HashSet<>(sent(quote)));
-        var photo=new TL_iv.pageBlockPhoto();photo.caption=new TL_iv.PageCaption();photo.caption.text=plain("photo");photo.caption.credit=plain("credit");
+        var photo=new TL_iv.pageBlockPhoto();photo.caption=new TLGen_PageCaption();photo.caption.text=plain("photo");photo.caption.credit=plain("credit");
         assertEquals(Set.of("photo","credit"),new HashSet<>(sent(photo)));
     }
     @Test public void longArticleIsNotRejected() {
-        TLRPC.Message source=new TLRPC.TL_message();source.rich_message=new TL_iv.RichMessage();
+        TLRPC.Message source=new TLRPC.TL_message();source.rich_message=new TLGen_RichMessage();
         for(int i=0;i<1500;i++) {var block=new TL_iv.pageBlockParagraph();block.text=plain("p"+i);source.rich_message.blocks.add(block);}
         assertEquals(1500,new TranslationDocument(source).texts().size());
     }

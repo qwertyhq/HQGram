@@ -18,7 +18,7 @@ package com.radolyn.ayugram.folders;
 import android.content.Context;
 import android.content.SharedPreferences;
 import org.telegram.messenger.*;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import java.util.*;
 
 /** Local role rules belong to a Telegram user, never to a reused account slot. */
@@ -62,7 +62,7 @@ public final class FolderRoles {
     public static boolean hasAny(int account) {
         return !admin(account).isEmpty();
     }
-    public static boolean allows(int account,int filter,TLRPC.Chat chat) {
+    public static boolean allows(int account,int filter,TLGen_Chat chat) {
         return chat!=null && FolderPolicy.role(getMode(account,filter),chat.creator,ChatObject.hasAdminRights(chat));
     }
     public static void setMode(int account,int filter,int flags,int requested) {

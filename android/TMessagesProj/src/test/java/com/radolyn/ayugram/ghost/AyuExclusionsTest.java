@@ -1,7 +1,7 @@
 package com.radolyn.ayugram.ghost;
 
 import org.junit.Test;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 import java.util.Arrays;
 import java.util.Collections;
@@ -41,7 +41,7 @@ public class AyuExclusionsTest {
     }
 
     @Test public void mixedContentsRetainOnlyAllowedIdsInOrder() {
-        TLRPC.TL_messages_readMessageContents batch = new TLRPC.TL_messages_readMessageContents();
+        TLMethod_messages_readMessageContents batch = new TLMethod_messages_readMessageContents();
         batch.id.addAll(Arrays.asList(10, 11, 12, 13));
         AyuGhostRequests.bindContents(batch, 10, 42);
         AyuGhostRequests.bindContents(batch, 11, -7);
@@ -52,7 +52,7 @@ public class AyuExclusionsTest {
 
     @Test public void unresolvedPeerUsesFallbackAndEmptyBatchIsBlocked() {
         for (boolean hidden : new boolean[]{true, false}) {
-            TLRPC.TL_messages_readMessageContents batch = new TLRPC.TL_messages_readMessageContents();
+            TLMethod_messages_readMessageContents batch = new TLMethod_messages_readMessageContents();
             batch.id.add(55);
             assertEquals(hidden, AyuGhostRequests.blockRead(batch, dialog -> {
                 assertEquals(0, dialog);
@@ -63,10 +63,10 @@ public class AyuExclusionsTest {
     }
 
     @Test public void mixedFeedReportsUseEachEventPeer() {
-        TLRPC.TL_messages_reportFeedEvents batch = new TLRPC.TL_messages_reportFeedEvents();
+        TLMethod_messages_reportFeedEvents batch = new TLMethod_messages_reportFeedEvents();
         for (long id : new long[]{1, 2, 3}) {
-            TLRPC.TL_inputFeedEvent event = new TLRPC.TL_inputFeedEvent();
-            event.peer = new TLRPC.TL_inputPeerChannel();
+            TLGen_InputFeedEvent event = new TLGen_InputFeedEvent();
+            event.peer = new TLGen_InputPeer_inputPeerChannel();
             event.peer.channel_id = id;
             batch.events.add(event);
         }
@@ -76,28 +76,40 @@ public class AyuExclusionsTest {
     }
 
     @Test public void typingAndReadUseSameSignedDialogId() {
-        TLRPC.TL_messages_setTyping typing = new TLRPC.TL_messages_setTyping();
-        typing.peer = new TLRPC.TL_inputPeerChat();
+        TLMethod_messages_setTyping typing = new TLMethod_messages_setTyping();
+        typing.peer = new TLGen_InputPeer_inputPeerChat();
         typing.peer.chat_id = 7;
         assertEquals(-7, AyuGhostRequests.dialog(typing));
         assertEquals(-7, AyuGhostRequests.dialog(AyuGhostRequests.history(typing.peer, 22)));
     }
 
+    @Test public void unreadStateUsesParentDialogForMonoforumTopics() {
+        TLMethod_messages_markDialogUnread read = new TLMethod_messages_markDialogUnread();
+        TLGen_InputDialogPeer_inputDialogPeer topic = new TLGen_InputDialogPeer_inputDialogPeer();
+        topic.peer = new TLGen_InputPeer_inputPeerUser();
+        topic.peer.user_id = 12;
+        read.peer = topic;
+        assertEquals(12, AyuGhostRequests.dialog(read));
+        read.parent_peer = new TLGen_InputPeer_inputPeerChannel();
+        read.parent_peer.channel_id = 42;
+        assertEquals(-42, AyuGhostRequests.dialog(read));
+    }
+
     @Test public void channelReadDoesNotAdvanceToTheNewestVisibleId() {
-        TLRPC.InputPeer peer = new TLRPC.TL_inputPeerChannelFromMessage();
+        TLGen_InputPeer peer = new TLGen_InputPeer_inputPeerChannelFromMessage();
         peer.channel_id = 11;
         peer.msg_id = 100;
-        peer.peer = new TLRPC.TL_inputPeerUser();
-        TLRPC.TL_channels_readHistory read = (TLRPC.TL_channels_readHistory) AyuGhostRequests.history(peer, 89);
+        peer.peer = new TLGen_InputPeer_inputPeerUser();
+        TLMethod_channels_readHistory read = (TLMethod_channels_readHistory) AyuGhostRequests.history(peer, 89);
         assertEquals(89, read.max_id);
         assertEquals(11, read.channel.channel_id);
-        assertSame(peer.peer, ((TLRPC.TL_inputChannelFromMessage) read.channel).peer);
+        assertSame(peer.peer, ((TLGen_InputChannel_inputChannelFromMessage) read.channel).peer);
     }
 
     @Test public void selectedMessageIsInclusiveBoundary() {
-        TLRPC.InputPeer peer = new TLRPC.TL_inputPeerUser();
+        TLGen_InputPeer peer = new TLGen_InputPeer_inputPeerUser();
         peer.user_id = 12;
-        TLRPC.TL_messages_readHistory read = (TLRPC.TL_messages_readHistory) AyuGhostRequests.history(peer, 89);
+        TLMethod_messages_readHistory read = (TLMethod_messages_readHistory) AyuGhostRequests.history(peer, 89);
         assertSame(peer, read.peer);
         assertEquals(89, read.max_id);
     }

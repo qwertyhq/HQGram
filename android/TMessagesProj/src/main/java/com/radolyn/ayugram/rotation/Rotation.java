@@ -6,7 +6,7 @@ import android.widget.Toast;
 import com.google.gson.Gson;
 import org.telegram.messenger.*;
 import org.telegram.tgnet.*;
-import org.telegram.tgnet.tl.TL_account;
+import org.telegram.tlgen.*;
 import java.util.*;
 import java.time.ZoneId;
 import com.radolyn.ayugram.rotation.RotationSchedule.Entry;
@@ -281,21 +281,21 @@ public final class Rotation extends BroadcastReceiver {
             // Persist a retry before leaving the process for either request.
             s.due = now()+60;
             save(a,owner,emoji);
-            TLRPC.TL_users_getFullUser read = new TLRPC.TL_users_getFullUser();
-            read.id = new TLRPC.TL_inputUserSelf();
+            TLMethod_users_getFullUser read = new TLMethod_users_getFullUser();
+            read.id = new TLGen_InputUser_inputUserSelf();
             request(read,data -> {
-                if (!(data instanceof TLRPC.TL_users_userFull full) || full.full_user == null) { stop(R.string.HqRotateError); return; }
-                TLRPC.User me = null;
+                if (!(data instanceof TLGen_users_UserFull full) || full.full_user == null) { stop(R.string.HqRotateError); return; }
+                TLGen_User me = null;
                 for (var user : full.users) if (user.id == owner) me=user;
                 if (me == null || emoji && !me.premium) { stop(R.string.HqRotateError); return; }
                 String current = emoji ? status(me.emoji_status) : Objects.toString(full.full_user.about,"");
                 apply(current);
             });
         }
-        void request(TLObject req,java.util.function.Consumer<TLObject> ok) {
+        void request(TLMethod<?> req,java.util.function.Consumer<TLObject> ok) {
             ConnectionsManager.getInstance(a).sendRequest(req,(response,error) -> AndroidUtilities.runOnUIThread(() -> {
                 if (!valid()) { finish(); return; }
-                if (error == null && response != null && !(response instanceof TLRPC.TL_boolFalse)) ok.accept(response);
+                if (error == null && response != null && !TLGen_Bool.boolFalse.is(response)) ok.accept(response);
                 else if (error != null && error.text != null && error.text.matches("FLOOD_WAIT_[0-9]{1,9}")) {
                     long wait = Long.parseLong(error.text.substring(11));
                     if (!s.scheduled) s.backoff = RotationPolicy.backoff(s.delay(),wait);
@@ -343,15 +343,14 @@ public final class Rotation extends BroadcastReceiver {
             }
             long allowed = s.earliest(System.currentTimeMillis(), android.os.SystemClock.elapsedRealtime());
             if (allowed > now()) { laterAt(allowed); return; }
-            TLObject write;
+            TLMethod<?> write;
             if (emoji) {
-                TL_account.updateEmojiStatus update = new TL_account.updateEmojiStatus();
+                TLMethod_account_updateEmojiStatus update = new TLMethod_account_updateEmojiStatus();
                 update.emoji_status = input(value);
                 write = update;
             } else {
                 if (value.codePointCount(0,value.length()) > MessagesController.getInstance(a).getAboutLimit()) { stop(R.string.HqRotateError); return; }
-                TL_account.updateProfile update = new TL_account.updateProfile();
-                update.flags = 4;
+                TLMethod_account_updateProfile update = new TLMethod_account_updateProfile();
                 update.about = value;
                 write = update;
             }

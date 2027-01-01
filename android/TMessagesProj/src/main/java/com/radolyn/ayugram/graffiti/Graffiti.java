@@ -10,6 +10,7 @@ import com.radolyn.ayugram.SendConfirmation;
 import com.radolyn.ayugram.lock.*;
 import org.telegram.messenger.*;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.*;
 import org.telegram.ui.ChatActivity;
 import org.telegram.ui.Components.*;
@@ -412,7 +413,7 @@ public final class Graffiti extends BaseFragment implements LockScreen.Protected
         doc.attributes.add(size);
         TLRPC.TL_documentAttributeSticker sticker = new TLRPC.TL_documentAttributeSticker();
         sticker.alt = "🎨";
-        sticker.stickerset = new TLRPC.TL_inputStickerSetEmpty();
+        sticker.stickerset = new TLGen_InputStickerSet_inputStickerSetEmpty();
         doc.attributes.add(sticker);
         LocalDocument.send(chat,doc,file,stars);
     }

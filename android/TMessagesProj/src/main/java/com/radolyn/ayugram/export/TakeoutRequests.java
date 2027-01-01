@@ -16,10 +16,9 @@ package com.radolyn.ayugram.export;
 
 import org.telegram.tgnet.InputSerializedData;
 import org.telegram.tgnet.OutputSerializedData;
+import org.telegram.tgnet.TLMethod;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLParseException;
-import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.Vector;
 
 public final class TakeoutRequests {
 
@@ -53,7 +52,7 @@ public final class TakeoutRequests {
         }
     }
 
-    public static class TL_account_initTakeoutSession extends TLObject {
+    public static class TL_account_initTakeoutSession extends TLMethod<TL_account_takeout> {
         public static final int constructor = 0x8ef3eab0;
 
         public int flags;
@@ -66,7 +65,12 @@ public final class TakeoutRequests {
         public long file_max_size;
 
         @Override
-        public TLObject deserializeResponse(InputSerializedData stream, int constructor, boolean exception) {
+        public String getName() {
+            return "account.initTakeoutSession";
+        }
+
+        @Override
+        public TL_account_takeout deserializeResponseT(InputSerializedData stream, int constructor, boolean exception) {
             return TL_account_takeout.TLdeserialize(stream, constructor, exception);
         }
 
@@ -85,76 +89,4 @@ public final class TakeoutRequests {
             }
         }
     }
-
-    public static class TL_account_finishTakeoutSession extends TLObject {
-        public static final int constructor = 0x1d2652ee;
-
-        public int flags;
-        public boolean success;
-
-        @Override
-        public TLObject deserializeResponse(InputSerializedData stream, int constructor, boolean exception) {
-            return TLRPC.Bool.TLdeserialize(stream, constructor, exception);
-        }
-
-        @Override
-        public void serializeToStream(OutputSerializedData stream) {
-            stream.writeInt32(constructor);
-            flags = success ? (flags | 1) : (flags & ~1);
-            stream.writeInt32(flags);
-        }
-    }
-
-    public static class TL_invokeWithTakeout extends TLObject {
-        public static final int constructor = 0xaca9fd2e;
-
-        public long takeout_id;
-        public TLObject query;
-
-        @Override
-        public TLObject deserializeResponse(InputSerializedData stream, int constructor, boolean exception) {
-            return query.deserializeResponse(stream, constructor, exception);
-        }
-
-        @Override
-        public void serializeToStream(OutputSerializedData stream) {
-            stream.writeInt32(constructor);
-            stream.writeInt64(takeout_id);
-            query.serializeToStream(stream);
-        }
-    }
-
-    public static class TL_invokeWithMessagesRange extends TLObject {
-        public static final int constructor = 0x365275f2;
-
-        public TLRPC.TL_messageRange range;
-        public TLObject query;
-
-        @Override
-        public TLObject deserializeResponse(InputSerializedData stream, int constructor, boolean exception) {
-            return query.deserializeResponse(stream, constructor, exception);
-        }
-
-        @Override
-        public void serializeToStream(OutputSerializedData stream) {
-            stream.writeInt32(constructor);
-            range.serializeToStream(stream);
-            query.serializeToStream(stream);
-        }
-    }
-
-    public static class TL_messages_getSplitRanges extends TLObject {
-        public static final int constructor = 0x1cff7e08;
-
-        @Override
-        public TLObject deserializeResponse(InputSerializedData stream, int constructor, boolean exception) {
-            return Vector.TLDeserialize(stream, constructor, exception, TLRPC.TL_messageRange::TLdeserialize);
-        }
-
-        @Override
-        public void serializeToStream(OutputSerializedData stream) {
-            stream.writeInt32(constructor);
-        }
-    }
-
 }
