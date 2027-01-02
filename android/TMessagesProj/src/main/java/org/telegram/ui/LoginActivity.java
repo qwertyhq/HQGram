@@ -796,6 +796,14 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                     savedInstanceState = null;
                     clearCurrentState();
                 }
+            } else if (currentViewNum == VIEW_NEW_PASSWORD_STAGE_1 || currentViewNum == VIEW_NEW_PASSWORD_STAGE_2) {
+                // The code from the e-mail is gone with the process, the recovery starts again.
+                Bundle params = savedInstanceState.getBundle("recoveryview_params" + (currentViewNum == VIEW_NEW_PASSWORD_STAGE_1 ? 0 : 1));
+                if (params == null || params.getString("emailCode") == null) {
+                    currentViewNum = VIEW_PHONE_INPUT;
+                    savedInstanceState = null;
+                    clearCurrentState();
+                }
             }
         }
 
@@ -1091,11 +1099,51 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         }
     }
 
+    /** Codes and passwords typed here. They are never written to the disk and live only as long as the process. */
+    private static final HashMap<String, HashMap<String, Object>> typedSecrets = new HashMap<>();
+
+    private static boolean isSecret(String key) {
+        String name = key.substring(key.lastIndexOf('|') + 1);
+        if (name.startsWith("_")) {
+            name = name.substring(1);
+        }
+        switch (name) {
+            case "code":
+            case "phoneCode":
+            case "emailCode":
+            case "new_password":
+            case "passview_code":
+            case "emailcode_code":
+            case "recoveryview_code":
+                return true;
+            default:
+                return name.startsWith("smsview_code_");
+        }
+    }
+
+    private static String stateName(boolean newAccount, int currentAccount) {
+        return "logininfo2" + (newAccount ? "_" + currentAccount : "");
+    }
+
     public static Bundle loadCurrentState(boolean newAccount, int currentAccount) {
         try {
             Bundle bundle = new Bundle();
-            SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("logininfo2" + (newAccount ? "_" + currentAccount : ""), Context.MODE_PRIVATE);
-            Map<String, ?> params = preferences.getAll();
+            SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences(stateName(newAccount, currentAccount), Context.MODE_PRIVATE);
+            HashMap<String, Object> params = new HashMap<>(preferences.getAll());
+            SharedPreferences.Editor old = null;
+            for (String key : new ArrayList<>(params.keySet())) {
+                if (isSecret(key)) { // Left by a version that kept them on the disk.
+                    params.remove(key);
+                    old = (old == null ? preferences.edit() : old).remove(key);
+                }
+            }
+            if (old != null) {
+                old.commit();
+            }
+            HashMap<String, Object> typed = typedSecrets.get(stateName(newAccount, currentAccount));
+            if (typed != null) {
+                params.putAll(typed);
+            }
             for (Map.Entry<String, ?> entry : params.entrySet()) {
                 String key = entry.getKey();
                 Object value = entry.getValue();
@@ -1131,36 +1179,30 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
     }
 
     private void clearCurrentState() {
-        SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("logininfo2" + (newAccount ? "_" + currentAccount : ""), Context.MODE_PRIVATE);
+        typedSecrets.remove(stateName(newAccount, currentAccount));
+        SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences(stateName(newAccount, currentAccount), Context.MODE_PRIVATE);
         SharedPreferences.Editor editor = preferences.edit();
         editor.clear();
         editor.commit();
     }
 
-    private void putBundleToEditor(Bundle bundle, SharedPreferences.Editor editor, String prefix) {
+    private static void putBundleToEditor(Bundle bundle, SharedPreferences.Editor editor, HashMap<String, Object> secrets, String prefix) {
         Set<String> keys = bundle.keySet();
         for (String key : keys) {
             Object obj = bundle.get(key);
-            if (obj instanceof String) {
-                if (prefix != null) {
-                    editor.putString(prefix + "_|_" + key, (String) obj);
-                } else {
-                    editor.putString(key, (String) obj);
+            String name = prefix != null ? prefix + "_|_" + key : key;
+            if (obj instanceof Bundle) {
+                putBundleToEditor((Bundle) obj, editor, secrets, key);
+            } else if (isSecret(name)) {
+                if (obj != null) {
+                    secrets.put(name, obj);
                 }
+            } else if (obj instanceof String) {
+                editor.putString(name, (String) obj);
             } else if (obj instanceof Integer) {
-                if (prefix != null) {
-                    editor.putInt(prefix + "_|_" + key, (Integer) obj);
-                } else {
-                    editor.putInt(key, (Integer) obj);
-                }
+                editor.putInt(name, (Integer) obj);
             } else if (obj instanceof Boolean) {
-                if (prefix != null) {
-                    editor.putBoolean(prefix + "_|_" + key, (Boolean) obj);
-                } else {
-                    editor.putBoolean(key, (Boolean) obj);
-                }
-            } else if (obj instanceof Bundle) {
-                putBundleToEditor((Bundle) obj, editor, key);
+                editor.putBoolean(name, (Boolean) obj);
             }
         }
     }
@@ -1688,11 +1730,13 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                     v.saveStateParams(bundle);
                 }
             }
-            SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("logininfo2" + (newAccount ? "_" + currentAccount : ""), Context.MODE_PRIVATE);
+            SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences(stateName(newAccount, currentAccount), Context.MODE_PRIVATE);
             SharedPreferences.Editor editor = preferences.edit();
             editor.clear();
-            putBundleToEditor(bundle, editor, null);
+            HashMap<String, Object> secrets = new HashMap<>();
+            putBundleToEditor(bundle, editor, secrets, null);
             editor.commit();
+            typedSecrets.put(stateName(newAccount, currentAccount), secrets);
         } catch (Exception e) {
             FileLog.e(e);
         }
@@ -3204,9 +3248,6 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                     }
                     if (settings.logout_tokens == null) {
                         settings.logout_tokens = new ArrayList<>();
-                    }
-                    if (BuildVars.DEBUG_VERSION) {
-                        FileLog.d("login token to check " + new String(loginTokens.get(i).future_auth_token, StandardCharsets.UTF_8));
                     }
                     settings.logout_tokens.add(loginTokens.get(i).future_auth_token);
                     if (settings.logout_tokens.size() >= 20) {

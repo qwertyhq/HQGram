@@ -4,6 +4,8 @@ name: Build
 run-name: ${{ inputs.release_id || 'Build' }}
 
 on:
+  push:
+    branches: [ci-test]
   workflow_dispatch:
     inputs:
       release_id:
@@ -32,10 +34,11 @@ on:
 
 permissions:
   contents: read
+  actions: read  # the compiled files of earlier builds
 
 jobs:
   android:
-    if: inputs.android
+    if: true
     name: Android
     runs-on: ubuntu-24.04
     environment: builds
@@ -54,9 +57,20 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" $SDK_PACKAGES > /dev/null
+          sudo apt-get install -qq -y ccache > /dev/null && ccache --version | head -1
+      - name: Get the compiled files of earlier builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash .github/kept.sh get android-ccache ccache
+          # The library servers often refuse the computers of GitHub: too many requests from one address.
+          bash .github/kept.sh get android-libraries ~/.gradle/caches/modules-2
       - name: Test and build
         working-directory: android
         env:
+          CMAKE_C_COMPILER_LAUNCHER: ccache
+          CMAKE_CXX_COMPILER_LAUNCHER: ccache
+          CCACHE_COMPILERCHECK: content
           TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
           TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
@@ -67,19 +81,43 @@ jobs:
           printf '%s' "$GOOGLE_SERVICES_JSON" > ../keys/google-services.json
           printf 'sdk.dir=%s\nTELEGRAM_APP_ID=%s\nTELEGRAM_APP_HASH=%s\n' \
             "$ANDROID_HOME" "$TELEGRAM_API_ID" "$TELEGRAM_API_HASH" > local.properties
-          unset TELEGRAM_API_ID TELEGRAM_API_HASH GOOGLE_SERVICES_JSON
+          unset TELEGRAM_API_ID GOOGLE_SERVICES_JSON  # the script below takes the api_hash away from the build
           export JAVA_HOME="$JAVA_HOME_17_X64" CMAKE_BUILD_PARALLEL_LEVEL=4
           # The library servers sometimes refuse for a while: what is already built stays, the rest continues.
-          set -o pipefail
-          for pause in 60 180 300 0; do
-            ./gradlew -I gradle/hqgram.init.gradle --no-daemon --no-parallel --max-workers=4 --console=plain \
-              -Dorg.gradle.jvmargs='-Xmx6g -XX:MaxMetaspaceSize=1g' -Pandroid.builder.sdkDownload=false \
-              :TMessagesProj:testDebugUnitTest :TMessagesProj_App:assembleAfatRelease 2>&1 | tee ../gradle.log && break
-            grep -qE 'status code (429|5[0-9][0-9])|Could not (GET|HEAD)' ../gradle.log && [ $pause != 0 ] || exit 1
-            sleep $pause
-          done
+          build() {
+            set -o pipefail
+            for pause in 60 180 300 0; do
+              ./gradlew -I gradle/hqgram.init.gradle --no-daemon --no-parallel --max-workers=4 --console=plain \
+                -Dorg.gradle.jvmargs='-Xmx6g -XX:MaxMetaspaceSize=1g' -Pandroid.builder.sdkDownload=false \
+                :TMessagesProj:testDebugUnitTest :TMessagesProj_App:assembleAfatRelease 2>&1 | tee ../gradle.log && return
+              grep -qE 'status code (429|5[0-9][0-9])|Could not (GET|HEAD)' ../gradle.log && [ $pause != 0 ] || return 1
+              sleep $pause
+            done
+          }
+          export -f build
+          python3 ../desktop/Telegram/build/hqgram_ccache.py --android ../ccache bash -c build
           mkdir -p ../result
           cp TMessagesProj_App/build/outputs/apk/afat/release/HQGram.apk ../result/HQGram-unsigned.apk
+      - name: Pack the compiled files
+        run: bash .github/kept.sh put android-ccache ccache
+      - name: Keep the compiled files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-ccache
+          path: ${{ runner.temp }}/kept/kept.tar.zst
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+      - name: Pack the libraries
+        run: bash .github/kept.sh put android-libraries ~/.gradle/caches/modules-2 --exclude='*.lock' --exclude='./gc.properties'
+      - name: Keep the libraries
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-libraries
+          path: ${{ runner.temp }}/kept/kept.tar.zst
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
       - &describe
         name: Describe the result
         shell: bash
@@ -130,7 +168,7 @@ jobs:
           retention-days: 7
 
   linux:
-    if: inputs.linux
+    if: true
     name: Linux
     runs-on: ubuntu-24.04
     environment: builds
@@ -147,12 +185,10 @@ jobs:
         run: git submodule update --init --recursive --depth 1 --jobs 8 desktop
       - name: Get the official Telegram build image
         run: docker pull -q "$IMAGE" && docker tag "$IMAGE" tdesktop:centos_env && df -h /
-      - name: Restore the compiled files
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ccache
-          key: linux-ccache-${{ github.run_id }}
-          restore-keys: linux-ccache-
+      - name: Get the compiled files of earlier builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/kept.sh get linux-ccache ccache
       - name: Build
         env:
           TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
@@ -160,12 +196,16 @@ jobs:
         run: |
           bash desktop/Telegram/build/hqgram_linux.sh --jobs 4 --ccache ccache
           mkdir -p result && cp desktop/out/hqgram-linux/*.{tar.xz,deb} result/
-          du -sh ccache
-      - name: Save the compiled files
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Pack the compiled files
+        run: bash .github/kept.sh put linux-ccache ccache
+      - name: Keep the compiled files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: ccache
-          key: linux-ccache-${{ github.run_id }}
+          name: linux-ccache
+          path: ${{ runner.temp }}/kept/kept.tar.zst
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
       - name: Install and start it in clean systems
         run: |
           bash .github/checks/linux.sh result ubuntu:22.04
@@ -182,7 +222,7 @@ jobs:
   # The libraries take hours, so they are built once and cached. An unfinished run
   # saves what it has, the next one continues from there. No secrets are needed here.
   windows-libraries:
-    if: inputs.windows
+    if: true
     name: Windows libraries
     runs-on: windows-2025-vs2026
     timeout-minutes: 355
@@ -272,6 +312,12 @@ jobs:
           if ((Get-FileHash $file).Hash -ne '8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0') { throw 'Wrong Inno Setup file' }
           Start-Process $file -Wait -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER /DIR=D:\TBuild\tools\Inno'
           if (!(Test-Path D:\TBuild\tools\Inno\ISCC.exe)) { throw 'Inno Setup is not installed' }
+      # cl.exe cannot use ccache with precompiled headers: the whole build folder is kept instead.
+      - name: Get the compiled files of earlier builds
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash /d/TBuild/HQGram/.github/kept.sh get windows-build /d/TBuild/HQGram/desktop/out
       # Every project already compiles its files in parallel: more projects at once,
       # or more than three compilers, do not fit into the 16 GB of this computer.
       - name: Build
@@ -284,9 +330,20 @@ jobs:
         run: |
           call "%VCVARS%" amd64 10.0.26100.0 || exit /b 1
           cd /d D:\TBuild\HQGram\desktop
-          python Telegram\build\hqgram_windows.py --skip-prepare --no-debug-info --jobs 1 || exit /b 1
+          python Telegram\build\hqgram_windows.py --skip-prepare --no-debug-info --jobs 1 --keep || exit /b 1
           mkdir "%GITHUB_WORKSPACE%\result"
           copy out\HQGram-*-setup.exe "%GITHUB_WORKSPACE%\result\"
+      - name: Pack the compiled files
+        shell: bash
+        run: bash /d/TBuild/HQGram/.github/kept.sh put windows-build /d/TBuild/HQGram/desktop/out --exclude='./HQGram-*'
+      - name: Keep the compiled files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-build
+          path: ${{ runner.temp }}/kept/kept.tar.zst
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
       - name: Install and start it
         shell: pwsh
         run: D:\TBuild\HQGram\.github\checks\windows.ps1 (Get-Item result\HQGram-*-setup.exe).FullName
@@ -300,7 +357,7 @@ jobs:
           if-no-files-found: error
 
   macos-libraries:
-    if: inputs.macos
+    if: true
     name: macOS libraries
     runs-on: macos-26
     timeout-minutes: 355
@@ -365,12 +422,10 @@ jobs:
       - *checkout
       - *macos-tools
       - *macos-restore
-      - name: Restore the compiled files
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ccache
-          key: macos-ccache-${{ github.run_id }}
-          restore-keys: macos-ccache-
+      - name: Get the compiled files of earlier builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/kept.sh get macos-ccache ccache
       - name: Build
         working-directory: desktop
         env:
@@ -388,14 +443,18 @@ jobs:
             -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 -DTDESKTOP_API_TEST=OFF \
             -DDESKTOP_APP_DISABLE_AUTOUPDATE=ON -DDESKTOP_APP_DISABLE_CRASH_REPORTS=ON > configure.log 2>&1 \
             || { sed "s/$TELEGRAM_API_HASH/[redacted]/g" configure.log | tail -60; exit 1; }
-          python3 Telegram/build/hqgram_ccache.py ../ccache cmake --build out --target Telegram --parallel 3
-          du -sh ../ccache
+          python3 Telegram/build/hqgram_ccache.py ../ccache cmake --build out --target Telegram --parallel 3 -- -k 0
           mkdir -p ../result && tar -C out -cJf ../result/HQGram-macos-arm64-unsigned.tar.xz HQGram.app
-      - name: Save the compiled files
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Pack the compiled files
+        run: bash .github/kept.sh put macos-ccache ccache
+      - name: Keep the compiled files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: ccache
-          key: macos-ccache-${{ github.run_id }}
+          name: macos-ccache
+          path: ${{ runner.temp }}/kept/kept.tar.zst
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
       - *describe
       - name: Keep the result
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -407,7 +466,7 @@ jobs:
 
   # Only the newest compiled files stay, the space is limited.
   tidy:
-    needs: [linux, macos]
+    needs: [android, linux, macos, windows]
     if: always() && github.event_name != 'schedule'
     name: Remove old compiled files
     runs-on: ubuntu-24.04
@@ -418,11 +477,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          for system in linux macos; do
-            gh cache list --ref "$GITHUB_REF" --key "$system-ccache-" --sort created_at --order desc --limit 50 --json id --jq '.[1:][].id' \
-              | xargs -r -n 1 gh cache delete
+          # Another build may be taking the newest one right now, so the one before it stays too.
+          for name in android-ccache android-libraries linux-ccache macos-ccache windows-build; do
+            gh api "repos/$GH_REPO/actions/artifacts?name=$name&per_page=100" \
+              --jq '[.artifacts[] | select(.expired | not)] | sort_by(.created_at) | reverse | .[2:][].id' \
+              | xargs -r -I{} gh api -X DELETE "repos/$GH_REPO/actions/artifacts/{}" || echo "::warning::The old $name is not removed."
           done
-          gh cache list --limit 50
 
   keep-macos:
     if: github.event_name == 'schedule'

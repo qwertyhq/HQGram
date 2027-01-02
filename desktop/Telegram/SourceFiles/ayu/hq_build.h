@@ -2,6 +2,6 @@
 
 namespace Ayu {
 
-inline constexpr auto kHQBuild = 7610100;
+inline constexpr auto kHQBuild = 7610109;
 
 } // namespace Ayu

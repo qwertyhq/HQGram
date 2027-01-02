@@ -8,7 +8,6 @@ import android.content.SharedPreferences;
 import org.telegram.tgnet.SerializedData;
 import org.telegram.tlgen.*;
 
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 
 public class AuthTokensHelper {
@@ -81,9 +80,6 @@ public class AuthTokensHelper {
     }
 
     public static void saveLogInToken(TLGen_auth_Authorization_authorization token) {
-        if (BuildVars.DEBUG_VERSION) {
-            FileLog.d("saveLogInToken " + new String(token.future_auth_token, StandardCharsets.UTF_8));
-        }
         ArrayList<TLGen_auth_Authorization_authorization> tokens = getSavedLogInTokens();
         if (tokens == null) {
             tokens = new ArrayList<>();

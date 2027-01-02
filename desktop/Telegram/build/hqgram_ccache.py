@@ -41,28 +41,32 @@ def forget(folder, before):
     return removed
 
 
-def finish(folder, secret, started):
+def finish(folder, secret, started, expected=True):
     """Keep only what this build has used, without the api_hash."""
     print('Cached files of older builds removed:', forget(folder, started - 60), flush=True)
     subprocess.run(['ccache', '--cleanup'], check=True, stdout=subprocess.DEVNULL)
     subprocess.run(['ccache', '--show-stats'], check=True)
     removed = clean(folder, secret)
     print('Cached files with the api_hash removed:', removed, flush=True)
-    if not removed:
+    if not removed and expected:
         # config_api.cpp is compiled every time, so the search itself must be broken.
         shutil.rmtree(folder, ignore_errors=True)
         raise ValueError('The compiler cache could not be checked for the api_hash.')
 
 
 def main():
-    """hqgram_ccache.py FOLDER COMMAND…: run a build with the cache."""
+    """hqgram_ccache.py [--android] FOLDER COMMAND…: run a build with the cache."""
+    android = sys.argv[1] == '--android'  # Its api_hash is in Java, the compiler never sees it.
+    if android:
+        del sys.argv[1]
+    secret = os.environ.pop('TELEGRAM_API_HASH') if android else os.environ['TELEGRAM_API_HASH']
     folder = Path(sys.argv[1]).resolve()
     folder.mkdir(parents=True, exist_ok=True)
     os.environ.update(environment(folder))
     subprocess.run(['ccache', '--zero-stats'], check=True, stdout=subprocess.DEVNULL)
     started = time.time()
     subprocess.run(sys.argv[2:], check=True)
-    finish(folder, os.environ['TELEGRAM_API_HASH'], started)
+    finish(folder, secret, started, expected=not android)
 
 
 if __name__ == '__main__':

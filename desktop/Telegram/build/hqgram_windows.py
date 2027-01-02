@@ -68,6 +68,8 @@ def main():
                         help='skip installer and checksum creation')
     parser.add_argument('--no-debug-info', action='store_true',
                         help='smaller and faster: a check build needs no .pdb')
+    parser.add_argument('--keep', action='store_true',
+                        help='go on from the out folder of an earlier build and leave it ready for the next one')
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error('--jobs must be positive')
@@ -81,6 +83,9 @@ def main():
                             'PSModulePath': os.path.join(os.environ['SystemRoot'],
                                                         r'System32\WindowsPowerShell\v1.0\Modules'),
                             'GIT_CEILING_DIRECTORIES': str(DESKTOP.parent)})
+    if args.keep:
+        import hqgram_kept_build
+        state = hqgram_kept_build.begin(DESKTOP, OUT)
     run_build_step([
         sys.executable, 'Telegram/configure.py', 'x64', '-Tv145',
         '-C', str(DESKTOP / 'Telegram/build/hqgram_windows.cmake'),
@@ -94,6 +99,8 @@ def main():
     ], values, env={**os.environ, '_LINK_': '/DEBUG:NONE /OPT:REF,NOICF'})  # The .pdb is too big to link.
     if not args.build_only:
         package(OUT)
+    if args.keep:
+        hqgram_kept_build.finish(OUT, values['TELEGRAM_API_HASH'], state)
 
 
 if __name__ == '__main__':
