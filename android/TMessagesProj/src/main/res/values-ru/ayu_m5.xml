@@ -26,6 +26,7 @@
     <string name="HqMobile">Загрузка в архив по мобильной сети</string>
     <string name="HqCached">Только из кэша</string>
     <string name="HqBackupDone">Готово</string>
+    <string name="HqBackupOmitted">Пропущено сообщений и файлов — %1$d</string>
     <string name="HqHideBlocked">Скрывать заблокированных в группах</string>
     <string name="HqHidePeer">Скрыть у себя</string>
     <string name="HqUnhide">Больше не скрывать</string>

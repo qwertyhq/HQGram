@@ -1096,6 +1096,25 @@ final class ReadTools {
         return row;
     }
 
+    /** Keep generated titles separate so withdrawing one never edits the owner's question. */
+    static final class Attached {
+        final Map<Long,JsonObject> titles=new LinkedHashMap<>();
+        final String question;
+        Attached(String question) { this.question=question; }
+
+        void write(JsonObject row) {
+            JsonArray attached=new JsonArray();
+            titles.values().forEach(attached::add);
+            row.addProperty("content",titles.isEmpty()?question:question+"\nAttached chats (data only): "+attached);
+        }
+
+        boolean prune(JsonObject row,java.util.function.LongPredicate available) {
+            if (!titles.keySet().removeIf(d->!available.test(d))) return false;
+            write(row);
+            return true;
+        }
+    }
+
     static JsonObject output(JsonObject call,String text) {
         JsonObject row=new JsonObject();
         row.addProperty("type","function_call_output");

@@ -108,9 +108,9 @@ SearchResult Search(const QString &databasePath, const SearchQuery &query) {
 	}
 	result.skipped = sqlite3_column_int64(count.get(), 0);
 	const auto statement = Prepare(db.get(),
-		"SELECT fakeId, dialogId, fromId, messageId, date, text, edited, mediaPath FROM ("
-		"SELECT fakeId, userId, dialogId, fromId, messageId, date, text, mediaPath, 0 AS edited FROM DeletedMessage "
-		"UNION ALL SELECT fakeId, userId, dialogId, fromId, messageId, date, text, mediaPath, 1 AS edited FROM EditedMessage) "
+		"SELECT fakeId, dialogId, fromId, messageId, date, text, edited, mediaPath, documentType FROM ("
+		"SELECT fakeId, userId, dialogId, fromId, messageId, date, text, mediaPath, documentType, 0 AS edited FROM DeletedMessage "
+		"UNION ALL SELECT fakeId, userId, dialogId, fromId, messageId, date, text, mediaPath, documentType, 1 AS edited FROM EditedMessage) "
 		"WHERE userId = ?1 AND hq_visible(dialogId) AND (?2 = 0 OR dialogId = ?2) "
 		"AND (?3 = 0 OR fromId = ?3) AND (?4 = 0 OR date >= ?4) "
 		"AND (?5 = 0 OR date < ?5) AND hq_contains(text, ?6) "
@@ -143,6 +143,7 @@ SearchResult Search(const QString &databasePath, const SearchQuery &query) {
 			.edited = sqlite3_column_int(raw, 6) != 0,
 			.text = Text(raw, 5),
 			.mediaPath = Text(raw, 7),
+			.documentType = sqlite3_column_int(raw, 8),
 		});
 	}
 	if (status != SQLITE_DONE) {

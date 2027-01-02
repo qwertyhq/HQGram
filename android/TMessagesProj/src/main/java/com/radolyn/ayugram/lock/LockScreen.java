@@ -179,21 +179,52 @@ public final class LockScreen {
         visible.add(f);
         secure();
         if (!ChatLocks.configured(a,id)) { reveal(f); return; }
-        Activity host = f.getParentActivity();
         if (ChatLocks.closed(a,id)) {
             mask(f);
-            AndroidUtilities.runOnUIThread(() -> {
-                if (visible.contains(f) && ChatLocks.closed(a,id)) authenticate(host,a,() -> {
-                    if (ChatLocks.open(a,id)) {
-                        reveal(f);
-                        if (f instanceof ProtectedScreen screen) screen.onChatUnlocked();
-                    }
-                },f::finishFragment);
-            });
+            AndroidUtilities.runOnUIThread(() -> ask(f));
         } else {
             ChatLocks.open(a,id);
             reveal(f);
         }
+    }
+
+    /** One answer serves every pane of this chat. A pane of another closed chat stays covered and asks after it. */
+    private static void ask(BaseFragment f) {
+        int a = f.getCurrentAccount();
+        long id = peer(f);
+        if (!visible.contains(f) || !ChatLocks.closed(a,id)) return;
+        authenticate(f.getParentActivity(),a,() -> {
+            if (!ChatLocks.open(a,id)) return;
+            for (BaseFragment pane : panes(a,id)) {
+                if (pane != f && !covered(pane)) continue;
+                reveal(pane);
+                if (pane instanceof ProtectedScreen screen) screen.onChatUnlocked();
+            }
+            askNext(a,id);
+        },() -> {
+            for (BaseFragment pane : panes(a,id)) if (visible.contains(pane)) pane.finishFragment();
+            askNext(a,id);
+        });
+    }
+
+    private static List<BaseFragment> panes(int a, long id) {
+        List<BaseFragment> result = new ArrayList<>();
+        for (BaseFragment f : visible) if (f.getCurrentAccount() == a && peer(f) == id) result.add(f);
+        return result;
+    }
+
+    /** The answered chat is left out: its panes may still be sliding away. */
+    private static void askNext(int a, long answered) {
+        AndroidUtilities.runOnUIThread(() -> {
+            if (SharedConfig.appLocked) return;
+            for (BaseFragment f : new ArrayList<>(visible)) {
+                int account = f.getCurrentAccount();
+                long id = peer(f);
+                if (account == a && id == answered || !covered(f) || !ChatLocks.closed(account,id)) continue;
+                ask(f);
+                return;
+            }
+        });
     }
 
     public static void pause(BaseFragment f) {

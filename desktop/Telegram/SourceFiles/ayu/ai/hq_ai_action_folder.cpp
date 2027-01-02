@@ -80,10 +80,10 @@ QJsonArray UpdatedOrder(QJsonArray order, int id, bool remove) {
 	return order;
 }
 
-bool FolderAllowed(const Data::ChatFilter &filter) {
+bool FolderAllowed(const Data::ChatFilter &filter, bool removing = false) {
 	return filter.id() && !filter.chatlist() && !filter.hasMyLinks()
-		&& std::all_of(filter.pinned().begin(), filter.pinned().end(), [](History *history) {
-			return Allowed(history);
+		&& std::all_of(filter.pinned().begin(), filter.pinned().end(), [=](History *history) {
+			return history->peer->isSecretChat() ? !removing : Allowed(history);
 		});
 }
 
@@ -188,7 +188,9 @@ QString PrepareArrangement(Main::Session *session, const ToolLabels &labels, Act
 		}
 		usedIds.insert(id);
 		creating += !existing;
-		auto original = existing ? *existing : Data::ChatFilter(id, {{name}, false}, {}, {}, {}, {}, {}, {});
+		auto original = existing
+			? existing->withoutSecretChats()
+			: Data::ChatFilter(id, {{name}, false}, {}, {}, {}, {}, {}, {});
 		auto always = original.always();
 		auto never = original.never();
 		auto chosen = std::vector<History*>();
@@ -301,7 +303,8 @@ void Arrangement::next() {
 		stop(u"changed"_q);
 		return;
 	}
-	if (const auto current = FolderById(session, id); current && !FolderAllowed(*current)) {
+	const auto current = FolderById(session, id);
+	if (current && !FolderAllowed(*current, remove)) {
 		stop(u"changed"_q);
 		return;
 	}
@@ -338,7 +341,7 @@ void Arrangement::next() {
 		if (remove) {
 			self->session->data().chatsFilters().remove(id);
 		} else {
-			self->session->data().chatsFilters().set(target);
+			self->session->data().chatsFilters().setFromServer(target);
 		}
 		self->expectedOrder = UpdatedOrder(self->expectedOrder, id, remove);
 		self->completed.append(QJsonObject{
@@ -374,7 +377,8 @@ void SubmitArrangement(Main::Session *session, ActionCard card, ActionDone done)
 			return;
 		}
 		ids.insert(id);
-		if (const auto current = FolderById(session, id); current && !FolderAllowed(*current)) {
+		const auto current = FolderById(session, id);
+		if (current && !FolderAllowed(*current, targetState.isEmpty())) {
 			done({ false, {}, u"changed"_q });
 			return;
 		}
@@ -470,8 +474,8 @@ QString PrepareFolder(Main::Session *session, const ToolLabels &labels, ActionCa
 	card.sources.clear();
 	card.lines.clear();
 	card.detail.clear();
-	if (folder && !FolderAllowed(*folder)) {
-		return u"folder unavailable"_q;
+	if (folder && !FolderAllowed(*folder, !rename)) {
+		return rename ? u"folder unavailable"_q : u"changed"_q;
 	}
 	auto id = folder ? int(folder->id()) : 2;
 	while (create && FolderById(session, id)) {
@@ -534,6 +538,11 @@ void SubmitFolder(Main::Session *session, ActionCard card, ActionDone done) {
 	const auto order = state["order"].toArray();
 	auto target = Data::ChatFilter();
 	const auto remove = undoing ? before.isEmpty() : card.args["change"] == u"delete"_q;
+	const auto current = FolderById(session, id);
+	if (current && !FolderAllowed(*current, remove)) {
+		done({ false, {}, u"changed"_q });
+		return;
+	}
 	if (undoing && !before.isEmpty()) {
 		const auto saved = UnpackFolder(before);
 		if (!saved) {
@@ -542,18 +551,17 @@ void SubmitFolder(Main::Session *session, ActionCard card, ActionDone done) {
 		}
 		target = Data::ChatFilter::FromTL(*saved, &session->data());
 	} else if (!undoing && !remove) {
-		if (const auto current = FolderById(session, id)) {
-			target = current->withTitle({ { card.args["new_name"].toString() }, current->staticTitle() });
+		if (current) {
+			target = current->withoutSecretChats().withTitle({
+				{ card.args["new_name"].toString() },
+				current->staticTitle(),
+			});
 		} else {
 			target = Data::ChatFilter(id, { { card.args["folder"].toString() }, false }, {}, {}, {}, {}, {}, {});
 		}
 	}
-	if (const auto current = FolderById(session, id); current && !FolderAllowed(*current)) {
-		done({ false, {}, u"changed"_q });
-		return;
-	}
 	if (!remove && (target.id() != id || !FolderAllowed(target)
-		|| (!FolderById(session, id) && (!CanAddFolder(session)
+		|| (!current && (!CanAddFolder(session)
 			|| target.always().size() > Data::PremiumLimits(session).dialogFiltersChatsCurrent())))) {
 		done({ false, {}, u"folder unavailable or limit reached"_q });
 		return;
@@ -580,7 +588,7 @@ void SubmitFolder(Main::Session *session, ActionCard card, ActionDone done) {
 		if (remove) {
 			filters.remove(id);
 		} else {
-			filters.set(target);
+			filters.setFromServer(target);
 		}
 		if (!undoing || FolderOrder(session) == order) {
 			finish();

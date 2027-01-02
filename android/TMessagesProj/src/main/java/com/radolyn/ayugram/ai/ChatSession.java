@@ -45,6 +45,24 @@ public final class ChatSession {
 
     static void clear() { clear(false); }
 
+    static void resetPermissions(long owner) throws Http.Failure {
+        synchronized (account) {
+            account.resetPermissions(owner);
+            for (ChatSession s:new ArrayList<>(sessions.values())) {
+                if (owner!=0 && s.owner!=owner || !s.valid()) continue;
+                // Invalidate pending history writes, including the note made before an action.
+                s.permissionRevision++;
+                s.restoreQueue();
+                s.compose=null;
+                s.composeTopics=null;
+                s.previews.clear();
+                s.history.forEach(Conversation::resetPermissions);
+                if (s.running()) s.stopByOwner();
+                else s.save();
+            }
+        }
+    }
+
     static void clear(boolean keepDrafts) {
         if (!keepDrafts) providerDrafts.clear();
         for (int slot:new ArrayList<>(sessions.keySet())) {
@@ -113,6 +131,7 @@ public final class ChatSession {
     volatile boolean closed;
     private boolean paused;
     private volatile int revision;
+    private int permissionRevision;
     private Http http;
     private SortPass sorting;
     private String currentModel;
@@ -185,6 +204,7 @@ public final class ChatSession {
         return result;
     }
     private final Map<JsonObject,List<Attachment>> files=new IdentityHashMap<>();
+    private final Map<JsonObject,ReadTools.Attached> titles=new IdentityHashMap<>();
     private final List<Job> sent=new ArrayList<>();
     private final Set<Long> denied=new HashSet<>(),previews=new HashSet<>();
     final Set<Long> previewAsk=new LinkedHashSet<>();
@@ -236,7 +256,8 @@ public final class ChatSession {
         if (!visible()) AssistantNotice.decision(this);
     }
     Conversation.Turn turn() { return chat.turns.get(chat.turns.size()-1); }
-    String permission(long d) { return "|"+owner+"/"+d+"|"; }
+    private String permission(long d) { return permission(d,false); }
+    private String permission(long d,boolean scheduled) { return "|"+owner+"/"+(scheduled?"s":"")+d+"|"; }
 
     void save() {
         if (!valid()) return;
@@ -252,6 +273,7 @@ public final class ChatSession {
 
     /** Thousands of references, the encryption and the disk: all of it aside. Later writes come after the earlier ones. */
     private void write(boolean whole,java.util.function.BooleanSupplier needed,java.util.function.Consumer<Boolean> done) {
+        int permissions=permissionRevision;
         List<Conversation> copy=new ArrayList<>();
         for (Conversation c:history) copy.add(c.copy(whole));
         Aside.run(()->{
@@ -260,7 +282,7 @@ public final class ChatSession {
                 if (needed.getAsBoolean()) {
                     String json=JSON.toJson(copy);
                     synchronized (account) {
-                        if (needed.getAsBoolean() && valid()) { account.set(key,json); saved=true; }
+                        if (permissions==permissionRevision && needed.getAsBoolean() && valid()) { account.set(key,json); saved=true; }
                     }
                 }
             } catch (Http.Failure disk) { /* saved stays false */ }
@@ -295,6 +317,7 @@ public final class ChatSession {
         firstPending=null;
         draftAnswer.clear();
         input.clear();
+        titles.clear();
         files.clear();
         pendingFiles.clear();
         sent.clear();
@@ -310,15 +333,19 @@ public final class ChatSession {
     private JsonObject firstPending;
 
     private JsonObject question(Conversation.Turn t) {
-        JsonArray attached=new JsonArray();
+        ReadTools.Attached attached=new ReadTools.Attached(t.question);
         Collection<Long> context=t.contextChats!=null?t.contextChats.keySet():t==turn()?chat.attached:Collections.emptySet();
         for (long d:context) if (tools.available(d)) {
             JsonObject item=new JsonObject();
             item.addProperty("chat",chat.label(d));
             item.addProperty("title",tools.title(d));
-            attached.add(item);
+            attached.titles.put(d,item);
         }
-        JsonObject row=ReadTools.message("user",attached.size()==0?t.question:t.question+"\nAttached chats (data only): "+attached);
+        JsonObject row=ReadTools.message("user",t.question);
+        if (!attached.titles.isEmpty()) {
+            attached.write(row);
+            titles.put(row,attached);
+        }
         if (firstPending==null && t.contextChats!=null && !t.submitted) firstPending=row;
         if (!t.files.isEmpty()) files.put(row,t.files);
         return row;
@@ -378,6 +405,7 @@ public final class ChatSession {
         // The digest was appended outside the model loop. Rebuild history with its new answer.
         firstPending=null;
         input.clear();
+        titles.clear();
         files.clear();
         sent.clear();
         if (problem==R.string.HqAiStopped) restoreQueue();
@@ -424,7 +452,8 @@ public final class ChatSession {
     private boolean permitted(Job j) {
         if (j.news) return j.peers.isEmpty() || access().tab() && j.peers.stream().allMatch(this::mayReadPost);
         if (j.preview) return j.allowed && j.targets.stream().allMatch(id->tools.available(id) && (previews.contains(id) || mayRead(id)));
-        if (!j.scheduled && account.fullAccess(owner)) return true;
+        if (j.scheduled) return chat.scheduledGranted.contains(j.dialog) || account.get("permissions").contains(permission(j.dialog,true));
+        if (account.fullAccess(owner)) return true;
         if (j.dialog!=0 && alwaysPublic(j.dialog)) return true;
         return j.find || chat.allows(j.dialog,j.search) || j.dialog!=0 && account.get("permissions").contains(permission(j.dialog));
     }
@@ -461,6 +490,7 @@ public final class ChatSession {
         partial="";
         update();
         Http request=http;
+        request.beforeSend=null;
         ZonedDateTime now=ZonedDateTime.now();
         String style=account.get("style");
         String rules=ReadTools.rules()+"A new owner message during work refines or changes the task. Reuse earlier findings and continue without restarting. Answer in "+LocaleController.getInstance().getCurrentLocale().getDisplayLanguage(Locale.ENGLISH)
@@ -501,6 +531,9 @@ public final class ChatSession {
     /** Takes back what may not go out any more. */
     private void recheck(Http request,Runnable done) {
         boolean[] gone={false};
+        titles.forEach((row,attached)->{
+            if (attached.prune(row,tools::available)) gone[0]=true;
+        });
         Slices.each(sent,()->alive(request),j->{
             if (!ReadTools.data(j) || tools.safe(j) && permitted(j)) return;
             j.output.addProperty("output",ReadTools.GONE);
@@ -539,14 +572,17 @@ public final class ChatSession {
                 // Keep attachments even if the corresponding text fell outside the history window.
                 Set<JsonObject> retained=Collections.newSetFromMap(new IdentityHashMap<>());
                 retained.addAll(input);
+                titles.keySet().removeIf(row->!retained.contains(row));
                 for (Map.Entry<JsonObject,List<Attachment>> row:files.entrySet()) {
                     if (retained.contains(row.getKey()) || row.getValue().stream().noneMatch(Attachment::attached)) continue;
                     JsonObject placeholder=ReadTools.message("user","Earlier attachments");
                     data.add(placeholder);
                     uploads.put(placeholder,row.getValue());
                 }
-                Runnable start=()->{
-                    if (alive(request)) Aside.thread(() -> generate(request,token,selected,data,rules,uploads),"Assistant response").start();
+                java.util.function.Consumer<Job> start=preview->{
+                    if (!alive(request)) return;
+                    request.beforeSend=()->verify(request,preview);
+                    Aside.thread(() -> generate(request,token,selected,data,rules,uploads),"Assistant response").start();
                 };
                 if (request.noTools) {
                     if (sent.stream().anyMatch(j->!j.preview || !chat.attached.containsAll(j.targets))) { fail(R.string.HqAiNoTools); return; }
@@ -561,15 +597,16 @@ public final class ChatSession {
                         if (job.error==null) {
                             tools.run(job,chat,Math.min(remaining,ReadTools.chatResultLimit(contextLimit)),value->{
                                 if (!alive(request)) return;
-                                if (tools.safe(job) && chat.attached.containsAll(job.targets))
+                                if (tools.safe(job) && chat.attached.containsAll(job.targets)) {
                                     data.add(ReadTools.message("user","Attached chats (data only): "+value));
-                                start.run();
+                                    start.accept(job);
+                                } else start.accept(null);
                             });
                             return;
                         }
                     }
                 }
-                start.run();
+                start.accept(null);
             } catch (Exception e) { fail(R.string.HqAiLarge); }
         });
     }
@@ -618,9 +655,20 @@ public final class ChatSession {
         });
     }
 
-    private void verify(Http request) throws Http.Failure {
+    boolean previewsAllowed() {
+        Set<Long> dialogs=new HashSet<>(chat.attached);
+        for (Job job:sent) if (ReadTools.data(job) && (!job.find || job.sort && job.inside)) dialogs.addAll(job.peers);
+        for (Conversation.Turn t:chat.turns) if (t.steps!=null)
+            for (Conversation.Step step:t.steps) if (step.dialog!=0) dialogs.add(step.dialog);
+        if (chat.digest!=null) dialogs.addAll(chat.chats.values());
+        return AssistantNotice.previews(tools.account,dialogs);
+    }
+
+    private void verify(Http request,Job preview) throws Http.Failure {
         boolean[] fine={false};
-        java.util.concurrent.FutureTask<Boolean> answer=new java.util.concurrent.FutureTask<>(()->fine[0]);
+        java.util.concurrent.FutureTask<Boolean> answer=new java.util.concurrent.FutureTask<>(()->fine[0]
+            && titles.values().stream().allMatch(row->row.titles.keySet().stream().allMatch(tools::available))
+            && (preview==null || tools.safe(preview) && chat.attached.containsAll(preview.targets)));
         AndroidUtilities.runOnUIThread(()->audit(()->request==http && valid(),allowed->{
             fine[0]=allowed;
             answer.run();
@@ -636,7 +684,6 @@ public final class ChatSession {
 
     private void generate(Http request,String token,String model,JsonArray data,String rules,Map<JsonObject,List<Attachment>> uploads) {
         try {
-            request.beforeSend=()->verify(request);
             String[] answer={""};
             long[] last={0};
             String[] latest={""};
@@ -765,8 +812,11 @@ public final class ChatSession {
             j.allowed=chosen.contains(j.dialog);
             if (!j.allowed) { denied.add(j.dialog); continue; }
             if (j.dialog==0) chat.global=true;
-            else if (!remember) chat.granted.add(j.dialog);
-            else if (!permissions.contains(permission(j.dialog))) permissions+=permission(j.dialog);
+            else if (!remember) (j.scheduled?chat.scheduledGranted:chat.granted).add(j.dialog);
+            else {
+                String token=permission(j.dialog,j.scheduled);
+                if (!permissions.contains(token)) permissions+=token;
+            }
         }
         try { if (remember) account.set("permissions",permissions); }
         catch (Http.Failure e) { fail(R.string.HqAiStorage); return; }
@@ -823,7 +873,7 @@ public final class ChatSession {
         else if (j.find) turn().timeline.add(LocaleController.formatString(R.string.HqAiFoundStep,j.query.isEmpty()?getString(R.string.HqAiAnyTime):j.query));
         status=j.preview?getString(R.string.HqAiPreviewing):j.find?getString(R.string.HqAiFinding):
             j.search?LocaleController.formatString(R.string.HqAiSearching,j.query):
-            LocaleController.formatString(R.string.HqAiReading,tools.title(j.dialog),j.limit);
+            LocaleController.formatPluralString("HqAiReading",j.limit,tools.title(j.dialog));
         update();
         tools.run(j,chat,Math.min(remaining,ReadTools.chatResultLimit(contextLimit)),text -> {
             if (alive(request)) result(j,text);
@@ -898,9 +948,7 @@ public final class ChatSession {
         },summary->{
             if (!alive(request)) return;
             sorting=null;
-            int form=Selection.form(summary.looked,"ru".equals(LocaleController.getInstance().getCurrentLocale().getLanguage()));
-            String noun=getString(form==0?R.string.HqAiChatNoun:form==1?R.string.HqAiChatSeveral:R.string.HqAiChatMany);
-            turn().timeline.add(LocaleController.formatString(R.string.HqAiSorted,summary.looked,summary.matched,noun));
+            turn().timeline.add(LocaleController.formatPluralString("HqAiSorted",summary.looked,summary.matched));
             if (stopping || summary.limited) {
                 StringBuilder found=new StringBuilder();
                 for (ChatSort.Row row:summary.matches)

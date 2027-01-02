@@ -740,6 +740,34 @@ void PopupMenu::hideEvent(QHideEvent *e) {
 	}
 }
 
+// When the application loses the focus Qt closes every popup, and a closed
+// popup loses its platform window at once while the QWindow stays. Inside
+// show() the platform window is still at work: on macOS it went on reading
+// its own freed memory. So a close that comes at that moment waits.
+void PopupMenu::closeEvent(QCloseEvent *e) {
+	if (_showingWindow) {
+		_closeAfterShow = true;
+		e->ignore();
+	} else {
+		RpWidget::closeEvent(e);
+	}
+}
+
+bool PopupMenu::showWindow() {
+	const auto weak = base::make_weak(this);
+	_showingWindow = true;
+	show();
+	if (!weak) {
+		return false;
+	}
+	_showingWindow = false;
+	if (base::take(_closeAfterShow)) {
+		hideMenu(true);
+		return false;
+	}
+	return true;
+}
+
 void PopupMenu::keyPressEvent(QKeyEvent *e) {
 	forwardKeyPress(e);
 }
@@ -925,10 +953,10 @@ void PopupMenu::showStarted() {
 	if (isHidden()) {
 		// Same as in showPrepared(): show() can end with this menu gone.
 		const auto weak = base::make_weak(this);
-		show();
-		if (weak) {
-			startShowAnimation();
+		if (!showWindow()) {
+			return;
 		}
+		startShowAnimation();
 		if (weak) {
 			Integration::Instance().preparePopupMenu(this);
 		}
@@ -1305,8 +1333,7 @@ void PopupMenu::showPrepared(TriggeredSource source) {
 	// its own setVisible() is the reported shape - so nothing below may touch
 	// the menu without checking that it is still there.
 	const auto weak = base::make_weak(this);
-	show();
-	if (!weak) {
+	if (!showWindow()) {
 		return;
 	}
 	Platform::ShowOverAll(this);

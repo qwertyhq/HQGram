@@ -108,6 +108,15 @@ final class RoundVideoTranscoder {
         }
     }
 
+    static boolean endOfInput(long timeUs, long endUs, boolean sync) {
+        // A non-sync sample beyond the cut may precede a retained frame in decode order.
+        return timeUs < 0 || timeUs >= endUs && sync;
+    }
+
+    static boolean inRange(long timeUs, long startUs, long endUs) {
+        return timeUs >= startUs && timeUs < endUs;
+    }
+
     private static int run(
             @NonNull MediaExtractor extractor,
             @NonNull MediaCodec decoder,
@@ -132,9 +141,7 @@ final class RoundVideoTranscoder {
                 if (index >= 0) {
                     long sampleTimeUs = extractor.getSampleTime();
                     boolean sync = (extractor.getSampleFlags() & MediaExtractor.SAMPLE_FLAG_SYNC) != 0;
-                    // Stop at the first sync sample past the range, so frames reordered before
-                    // it in decode order are still decoded.
-                    if (sampleTimeUs < 0 || sampleTimeUs >= endUs && sync) {
+                    if (endOfInput(sampleTimeUs, endUs, sync)) {
                         decoder.queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
                         inputDone = true;
                     } else {
@@ -155,9 +162,7 @@ final class RoundVideoTranscoder {
                 int index = decoder.dequeueOutputBuffer(decoderInfo, CODEC_TIMEOUT_US);
                 if (index >= 0) {
                     long presentationUs = decoderInfo.presentationTimeUs;
-                    boolean render = decoderInfo.size > 0
-                            && presentationUs >= startUs
-                            && presentationUs < endUs;
+                    boolean render = decoderInfo.size > 0 && inRange(presentationUs, startUs, endUs);
                     decoder.releaseOutputBuffer(index, render);
                     if (render) {
                         renderer.awaitFrame();

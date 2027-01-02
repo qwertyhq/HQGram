@@ -169,7 +169,7 @@ final class MissedPicker extends BottomSheet {
         list.setOnItemClickListener((view,position)->{
             if (position<visible.size() && visible.get(position) instanceof MissedSelection.Row row) {
                 if (maximum>0 && selection.chosen.size()>=maximum && !selection.chosen.contains(row.id)) {
-                    Toast.makeText(context,LocaleController.formatString(R.string.HqAiDigestChatsLimit,maximum),Toast.LENGTH_SHORT).show();
+                    Toast.makeText(context,LocaleController.formatPluralString("HqAiDigestChatsLimit",maximum),Toast.LENGTH_SHORT).show();
                     return;
                 }
                 selection.toggle(row.id);refresh(false);
@@ -382,18 +382,14 @@ final class MissedPicker extends BottomSheet {
     }
 
     private static String count(long number,boolean chats) {
-        int value=(int)Math.min(Integer.MAX_VALUE,number);
-        int form=Selection.form(value,"ru".equals(LocaleController.getInstance().getCurrentLocale().getLanguage()));
-        return number+" "+getString(chats?(form==0?R.string.HqAiChatNoun:form==1?R.string.HqAiChatSeveral:R.string.HqAiChatMany):
-            (form==0?R.string.HqAiOne:form==1?R.string.HqAiFew:R.string.HqAiMany));
+        return AssistantSheet.count(number,chats);
     }
 
     private String detail(MissedSelection.Row row) {
         if (maximum>0) return row.unread==0?"":LocaleController.formatString(R.string.HqAiDigestUnread,row.unread);
         String messages=count(row.unread,false);
         if (row.topics==0) return messages;
-        int form=Selection.form(row.topics,"ru".equals(LocaleController.getInstance().getCurrentLocale().getLanguage()));
-        return row.topics+" "+getString(form==0?R.string.HqAiMissedTopicOne:form==1?R.string.HqAiMissedTopicFew:R.string.HqAiMissedTopicMany)+" · "+messages;
+        return LocaleController.formatPluralString("HqAiTopics",row.topics)+" · "+messages;
     }
 
     private final class Rows extends RecyclerListView.SelectionAdapter {

@@ -21,10 +21,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "webrtc/webrtc_device_common.h"
 #include "window/section_widget.h"
 
-// AyuGram includes
-#include "ayu/ayu_settings.h"
-
-
 namespace Core {
 namespace {
 
@@ -624,8 +620,6 @@ void Settings::addFromSerialized(
 		return;
 	}
 
-	AyuSettings::load();
-
 	QDataStream stream(serialized);
 	stream.setVersion(QDataStream::Qt_5_1);
 
@@ -1165,7 +1159,8 @@ void Settings::addFromSerialized(
 	if (!stream.atEnd()) {
 		stream >> chatFiltersTabsMode;
 	}
-	if (!stream.atEnd()) {
+	// Before 7.6.1 the language format marker followed the tabs mode.
+	if (writerVersion >= 7006001 && !stream.atEnd()) {
 		stream >> secretChatsLinkPreviews;
 	}
 	if (!stream.atEnd()) {

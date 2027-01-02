@@ -40,6 +40,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_account.h"
 #include "ui/toast/toast.h"
 
+// AyuGram includes
+#include "ayu/hq_lock.h"
+
+
 namespace SecretChats {
 struct Instance::ExistingDocumentSend {
 	not_null<SecretChatData*> peer;
@@ -358,6 +362,7 @@ Task<bool> Instance::deleteChat(
 	peer->setState(SecretChatState::Closed);
 	wipeChatMedia(id, mediaCachePath);
 	_session->data().deleteConversationLocally(peer);
+	AyuLock::ForgetDeletedSecretChats(_session);
 	co_return true;
 }
 

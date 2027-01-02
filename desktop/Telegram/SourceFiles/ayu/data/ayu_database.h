@@ -21,8 +21,9 @@ public:
 namespace AyuDatabase {
 
 void initialize();
+[[nodiscard]] bool available();
 
-void addEditedMessage(const EditedMessage &message);
+bool addEditedMessage(const EditedMessage &message);
 [[nodiscard]] std::vector<EditedMessage> getEditedMessages(
 	ID userId,
 	ID dialogId,
@@ -33,7 +34,8 @@ void addEditedMessage(const EditedMessage &message);
 [[nodiscard]] bool hasRevisions(ID userId, ID dialogId, ID messageId);
 void removeEditedMessage(ID fakeId);
 
-void addDeletedMessage(const DeletedMessage &message);
+[[nodiscard]] bool addDeletedMessages(const std::vector<DeletedMessage> &messages);
+bool addDeletedMessage(const DeletedMessage &message);
 [[nodiscard]] std::vector<DeletedMessage> getDeletedMessages(
 	ID userId,
 	ID dialogId,
@@ -45,7 +47,7 @@ void addDeletedMessage(const DeletedMessage &message);
 [[nodiscard]] bool hasDeletedMessages(ID userId, ID dialogId, ID topicId);
 void removeDeletedMessage(ID userId, ID dialogId, ID messageId);
 void clearDeletedMessages(ID userId, ID dialogId, ID topicId);
-void clearAccountArchive(ID userId);
+bool clearAccountArchive(ID userId);
 [[nodiscard]] std::optional<QStringList> getAttachmentPaths(ID userId);
 
 [[nodiscard]] std::vector<RegexFilter> getAllRegexFilters();
@@ -72,6 +74,11 @@ void deleteAllExclusions();
 [[nodiscard]] bool hasFilters();
 [[nodiscard]] bool hasPerDialogFilters();
 
-void moveCurrentDatabase();
+[[nodiscard]] bool importFilters(
+	const std::vector<RegexFilter> &newFilters,
+	const std::vector<std::vector<char>> &removeFiltersById,
+	const std::vector<RegexFilter> &filtersOverrides,
+	const std::vector<RegexFilterGlobalExclusion> &newExclusions,
+	const std::vector<RegexFilterGlobalExclusion> &removeExclusions);
 
 } // namespace AyuDatabase

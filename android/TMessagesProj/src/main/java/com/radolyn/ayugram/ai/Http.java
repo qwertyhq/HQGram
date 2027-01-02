@@ -56,7 +56,21 @@ class Http {
         if (!(e instanceof Failure)) return e.getClass().getSimpleName();
         Failure f = (Failure)e;
         String code = f.reason.isEmpty() ? f.code : f.reason;
-        if (!code.matches("[A-Za-z0-9_.-]{1,64}")) code = "unknown";
+        // A provider can echo a key even in a short, alphanumeric error code.
+        switch (code) {
+            case "busy", "cancelled", "network_error", "tls_error", "redirect_rejected", "endpoint_rejected",
+                "request_rejected", "request_too_large", "invalid_address", "invalid_models", "no_models",
+                "invalid_response", "invalid_stream", "stream_interrupted", "response_too_large", "response_empty",
+                "response_incomplete", "response_refused", "response_failed", "response_error", "server_error",
+                "server_is_overloaded", "slow_down", "rate_limit_exceeded", "context_length_exceeded", "provider",
+                "model_unsupported", "file_unsupported", "insufficient_quota", "subscription_sharing_usage_limit_exceeded",
+                "subscription_sharing_unsupported_capability", "unsupported_country_region_territory", "access_denied",
+                "subscription_sharing_user_not_eligible", "subscription_sharing_route_not_supported", "subscription_sharing_invalid_user",
+                "chatpass_v2_scope_not_authorized", "chatpass_v2_invalid_authorization_context",
+                "invalid_grant", "invalid_request", "invalid_refresh_token", "sign_in_required", "other_account",
+                "login", "declined", "save", "renew", "offline" -> {}
+            default -> code="unknown";
+        }
         return f.status==0 ? code : code+", "+f.status;
     }
 
@@ -398,8 +412,23 @@ class Http {
         else request(Login.RESOURCE+"/responses",token,body.toString(),snapshot);
     }
 
+    long nanos() { return System.nanoTime(); }
+
+    // Socket timeouts alone cannot stop a proxy that keeps sending comments after the model went away.
+    final class Events extends FilterInputStream {
+        private long last=nanos();
+        Events(InputStream in) { super(in); }
+        void data() { last=nanos(); }
+        @Override public int read(byte[] b,int off,int len) throws IOException {
+            int n=super.read(b,off,len);
+            if (nanos()-last>=java.util.concurrent.TimeUnit.MINUTES.toNanos(5)) throw new Failure("stream_interrupted");
+            return n;
+        }
+    }
+
     void stream(InputStream input, Consumer<String> snapshot) throws IOException {
-        BufferedInputStream in = new BufferedInputStream(input);
+        Events events=new Events(input);
+        BufferedInputStream in = new BufferedInputStream(events);
         ByteArrayOutputStream line = new ByteArrayOutputStream();
         StringBuilder text = new StringBuilder(), data = new StringBuilder();
         StringBuilder thoughts=new StringBuilder();
@@ -425,7 +454,10 @@ class Http {
                 String value = colon < 0 ? "" : s.substring(colon+1);
                 if (value.startsWith(" ")) value = value.substring(1);
                 if (field.equals("event")) event = value;
-                if (field.equals("data")) data.append(value).append('\n');
+                if (field.equals("data")) {
+                    events.data();
+                    data.append(value).append('\n');
+                }
                 continue;
             }
             String fallback = event;

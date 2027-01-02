@@ -58,7 +58,7 @@ The launcher offers eight HQGram icon styles. If a selected alias no longer exis
 
 Use HQGram in the chat menu, the profile menu or the chat list selection menu to lock a chat with the Telegram app passcode. Settings → HQGram → Locked chats controls the list and the time before relocking. Backgrounding the app revokes access. This setting only hides chats in HQGram on this device. It does not change Telegram storage or access from other clients. Turning off the app passcode clears locks for all accounts.
 
-Locked chats keep their name, avatar and unread count in the chat list. Notifications omit identifying details. Archive backups skip closed chats and their indexed attachments. When recents have no source chat information, the recent files, stickers and GIF lists are hidden while any chat in the account is closed.
+Locked chats keep their name, avatar and unread count in the chat list. Notifications omit identifying details. Archive backups skip closed chats and the files only they use. Storage Usage keeps a closed chat's row and sizes and does not list its files. Recent files, stickers and GIFs carry no source chat, so they stay visible while a chat is closed.
 
 ## App updates
 

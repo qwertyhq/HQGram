@@ -13,6 +13,7 @@ class TelegramActions {
     final MessagesController mc;
     final long owner;
     final int slot;
+    private MessageObject topic;
     TelegramActions(ChatTools t) {
         tools=t;
         mc=t.mc;
@@ -59,6 +60,19 @@ class TelegramActions {
             return null;
         }
         long d=x.dialog;
+        topic=null;
+        if (x.thread!=0) {
+            if (d>=0 || !ChatObject.isForum(mc.getChat(-d))) return "unavailable";
+            TLRPC.TL_forumTopic target=mc.getTopicsController().findTopic(-d,x.thread);
+            if (target==null || target.closed || target.topicStartMessage==null || target.topicStartMessage.id!=x.thread
+                    || target.title==null || repeat && !target.title.equals(x.topicTitle)) return "changed";
+            if (!x.kind.equals("forward_messages")) for (Action.Source source:x.sources)
+                if (MessageObject.getTopicId(slot,source.message,true)!=x.thread) return "changed";
+            x.topicTitle=target.title;
+            topic=new MessageObject(slot,target.topicStartMessage,false,false);
+            topic.isTopicMainMessage=true;
+            topic.replyToForumTopic=target;
+        }
         if (mc.getSendPaidMessagesStars(d)>0) return "paid";
         long as=owner;
         if (d>0) {
@@ -154,7 +168,7 @@ class TelegramActions {
             int[] remaining={batches.values().stream().mapToInt(Map::size).sum()};
             boolean[] failed={false};
             batches.forEach((peer,groups)->groups.forEach((all,ids)->
-                mc.deleteMessages(ids,null,null,peer,all,0,false,0,null,0,false,0,ok->{
+                mc.deleteMessages(com.radolyn.ayugram.messages.AyuDeletion.local(slot,peer,ids),null,null,peer,all,0,false,0,null,0,false,0,ok->{
                     if (!ok) failed[0]=true;
                     if (--remaining[0]==0) done.accept(failed[0]?"delete failed":null);
                 })));
@@ -165,14 +179,20 @@ class TelegramActions {
         Ack ack=new Ack(x.dialog,done);
         int before=tools.host.getUserConfig().lastSendMessageId;
         if (x.kind.equals("forward_messages")) {
-            int result=tools.host.getSendMessagesHelper().sendMessage(messages,x.dialog,false,false,true,0,0L);
+            int result=tools.host.getSendMessagesHelper().sendMessage(messages,x.dialog,false,false,true,0,topic,-1,0L);
             if (result!=0) { done.accept("forward failed"); return; }
             ack.watch(before,tools.host.getUserConfig().lastSendMessageId,messages.size());
             return;
         }
-        tools.host.getSendMessagesHelper().sendMessage(SendMessagesHelper.SendMessageParams.of(
+        send(SendMessagesHelper.SendMessageParams.of(
             x.text,x.dialog,messages.isEmpty()?null:messages.get(0),null,null,false,null,null,null,true,x.date,0,null,false));
         ack.watch(before,tools.host.getUserConfig().lastSendMessageId,1);
+    }
+
+    void send(SendMessagesHelper.SendMessageParams params) {
+        params.replyToTopMsg=topic;
+        if (params.replyToMsg==null) params.replyToMsg=topic;
+        tools.host.getSendMessagesHelper().sendMessage(params.keepDraft());
     }
 
     // SendMessagesHelper assigns decreasing local ids synchronously on the UI thread.

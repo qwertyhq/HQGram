@@ -75,6 +75,7 @@ public:
 	[[nodiscard]] ChatFilter withColorIndex(std::optional<uint8>) const;
 	[[nodiscard]] ChatFilter withSecretPinnedFrom(
 		const ChatFilter &local) const;
+	[[nodiscard]] ChatFilter withoutSecretChats() const;
 	[[nodiscard]] ChatFilter withChatlist(
 		bool chatlist,
 		bool hasMyLinks) const;
@@ -162,6 +163,7 @@ public:
 	void reload();
 	void apply(const MTPUpdate &update);
 	void set(ChatFilter filter);
+	void setFromServer(ChatFilter filter);
 	void remove(FilterId id);
 	[[nodiscard]] std::weak_ptr<const ChatFilter> removeTemporarily(
 		FilterId id);

@@ -34,6 +34,8 @@ namespace Data { enum class ItemNotificationType { Message, Reaction }; }
 struct Topic {};
 struct PeerData {
  bool closed = false;
+ bool secret = false;
+ bool isSecretChat() const { return secret; }
  bool isSelf() const { return false; }
  bool isBroadcast() const { return false; }
  int slowmodeSecondsLeft() const { return 0; }
@@ -84,6 +86,10 @@ int main() {
  auto shown = manager.getNotificationOptions(&item, kind);
  assert(!shown.hideNameAndPhoto && !shown.hideMessageText);
  assert(!shown.hideReplyButton && !shown.hideMarkAsRead);
+ peer.secret = true;
+ auto secret = manager.getNotificationOptions(&item, kind);
+ assert(secret.hideMessageText && secret.hideReplyButton && !secret.hideNameAndPhoto);
+ peer.secret = false;
  peer.closed = true;
  auto hidden = manager.getNotificationOptions(&item, kind);
  assert(hidden.chatClosed && hidden.hideNameAndPhoto && hidden.hideMessageText);

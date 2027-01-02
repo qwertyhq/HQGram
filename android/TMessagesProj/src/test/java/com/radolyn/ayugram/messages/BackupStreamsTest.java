@@ -9,6 +9,10 @@ public class BackupStreamsTest {
         for (String s : new String[]{"../a","/etc/file","a/../b","..","a\\b","*"}) assertFalse(BackupStreams.safeName(s));
         assertTrue(BackupStreams.safeName("4_10.mp4"));
     }
+    @Test public void extensionsInAnyLanguageAreKept() {
+        for (String s : new String[]{"2_5.док","2_5.03 итог","2_5.pdf (1)","-7_12.jpg","2_5"}) assertTrue(s, BackupStreams.safeName(s));
+        for (String s : new String[]{"",".rows","a\u0000b","a\nb","a\u202Eb","a:b","2_5." + "д".repeat(130)}) assertFalse(s, BackupStreams.safeName(s));
+    }
     @Test public void encryptedStream() throws Exception {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (DataOutputStream out = BackupStreams.output(bytes, "password".toCharArray())) {

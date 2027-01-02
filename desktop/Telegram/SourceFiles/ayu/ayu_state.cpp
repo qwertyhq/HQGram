@@ -6,50 +6,42 @@
 // Copyright @Radolyn, 2026
 #include "ayu/ayu_state.h"
 
-#include "ayu/ayu_settings.h"
+#include "main/main_session.h"
+
+#include <unordered_map>
+#include <unordered_set>
 
 namespace AyuState {
 namespace {
 
-std::unordered_map<PeerId, std::unordered_set<MsgId>> hiddenMessages;
-Main::Session *disableGhostModeOnStoryCloseSession = nullptr;
+using HiddenMessages = std::unordered_map<
+	PeerId,
+	std::unordered_set<MsgId>>;
+
+// Message ids in private chats and groups are different for each account.
+std::unordered_map<uint64, HiddenMessages> hiddenMessages;
 
 } // namespace
 
-void hide(PeerId peerId, MsgId messageId) {
-	if (!peerIsSecretChat(peerId)) {
-		hiddenMessages[peerId].insert(messageId);
-	}
-}
-
 void hide(not_null<HistoryItem*> item) {
-	hide(item->history()->peer->id, item->id);
-}
-
-bool isHidden(PeerId peerId, MsgId messageId) {
-	const auto it = hiddenMessages.find(peerId);
-	if (it != hiddenMessages.end()) {
-		return it->second.contains(messageId);
+	const auto peerId = item->history()->peer->id;
+	if (!peerIsSecretChat(peerId)) {
+		const auto accountId = item->history()->session().uniqueId();
+		hiddenMessages[accountId][peerId].insert(item->id);
 	}
-	return false;
 }
 
 bool isHidden(not_null<HistoryItem*> item) {
-	return isHidden(item->history()->peer->id, item->id);
-}
-
-void setDisableGhostModeOnStoryClose(Main::Session *session) {
-	disableGhostModeOnStoryCloseSession = session;
-}
-
-void disableGhostModeOnStoryClose(Main::Session *session) {
-	if (disableGhostModeOnStoryCloseSession != session) {
-		return;
+	if (hiddenMessages.empty()) {
+		return false;
 	}
-	disableGhostModeOnStoryCloseSession = nullptr;
-	if (session) {
-		AyuSettings::ghost(session).setGhostModeEnabled(false);
+	const auto account = hiddenMessages.find(
+		item->history()->session().uniqueId());
+	if (account == hiddenMessages.end()) {
+		return false;
 	}
+	const auto it = account->second.find(item->history()->peer->id);
+	return (it != account->second.end()) && it->second.contains(item->id);
 }
 
 } // namespace AyuState

@@ -2090,6 +2090,19 @@ public class MessagesController extends BaseController implements NotificationCe
 
             AndroidUtilities.runOnUIThread(() -> {
                 if (remote != 2) {
+                    if (remote == 1 && dialogFiltersLoaded) {
+                        for (DialogFilter added : filters) {
+                            if (dialogFiltersById.get(added.id) == null) {
+                                invalidateFolderId(added.id);
+                            }
+                        }
+                        for (int i = 0; i < dialogFiltersById.size(); i++) {
+                            int id = dialogFiltersById.keyAt(i);
+                            if (id > 1 && filters.stream().noneMatch(f -> f.id == id)) {
+                                invalidateFolderId(id);
+                            }
+                        }
+                    }
                     dialogFilters = filters;
                     dialogFiltersById.clear();
                     for (int a = 0, N = dialogFilters.size(); a < N; a++) {
@@ -2379,7 +2392,19 @@ public class MessagesController extends BaseController implements NotificationCe
         }
     }
 
+    // Telegram can reuse a deleted folder's id. Local consent must not follow it.
+    public long folderGeneration(int id) {
+        return mainPreferences.getLong("folderGeneration_" + id, 0);
+    }
+
+    private void invalidateFolderId(int id) {
+        if (id > 1) {
+            mainPreferences.edit().putLong("folderGeneration_" + id, folderGeneration(id) + 1).apply();
+        }
+    }
+
     public void addFilter(DialogFilter filter, boolean atBegin) {
+        invalidateFolderId(filter.id);
         if (atBegin) {
             int order = 254;
             for (int a = 0, N = dialogFilters.size(); a < N; a++) {
@@ -2538,6 +2563,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void removeFilter(DialogFilter filter) {
+        invalidateFolderId(filter.id);
         FolderRoles.forget(currentAccount, filter.id);
         dialogFilters.remove(filter);
         dialogFiltersById.remove(filter.id);
@@ -19048,6 +19074,10 @@ public class MessagesController extends BaseController implements NotificationCe
                         TLGen_Update_updateTheme update = (TLGen_Update_updateTheme) baseUpdate;
                         Theme.setThemeUploadInfo(null, null, update.theme, currentAccount, true);
                     } else if (baseUpdate instanceof TLGen_Update_updateDialogFilter) {
+                        TLGen_Update_updateDialogFilter update = (TLGen_Update_updateDialogFilter) baseUpdate;
+                        if (update.filter == null) {
+                            invalidateFolderId(update.id);
+                        }
                         loadRemoteFilters(true);
                     } else if (baseUpdate instanceof TLGen_Update_updateDialogFilterOrder) {
                         loadRemoteFilters(true);

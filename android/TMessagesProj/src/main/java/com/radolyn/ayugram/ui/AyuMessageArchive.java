@@ -11,6 +11,8 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 
+import com.radolyn.ayugram.lock.ChatLocks;
+
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -49,7 +51,7 @@ abstract class AyuMessageArchive extends BaseFragment implements com.radolyn.ayu
     private View changeFilters;
     private boolean destroyed;
     private boolean loading;
-    private boolean endReached;
+    private PageCursor cursor;
     private int loadGeneration;
     private final java.util.HashSet<Integer> selectedIds = new java.util.HashSet<>();
     private ActionBarMenuItem deleteSelectedItem;
@@ -58,6 +60,19 @@ abstract class AyuMessageArchive extends BaseFragment implements com.radolyn.ayu
     protected long archiveDialogId() { return 0; }
 
     protected int pageSize() { return Integer.MAX_VALUE; }
+    protected int scannedRows(int visible) { return visible; }
+
+    static final class PageCursor {
+        int offset;
+        boolean endReached;
+
+        boolean needsNextPage(int scanned, int visible, int limit) {
+            // SQL counts rows before locked or purged messages are filtered out.
+            offset += scanned;
+            endReached = scanned < limit;
+            return visible == 0 && !endReached;
+        }
+    }
 
     AyuMessageArchive(int account, int title, int emptyText) {
         setCurrentAccount(account);
@@ -139,18 +154,21 @@ abstract class AyuMessageArchive extends BaseFragment implements com.radolyn.ayu
         emptyView.showProgress();
         messages.clear();
         selectedIds.clear();
-        loading = endReached = false;
+        cursor = new PageCursor();
+        loading = false;
         loadNextPage();
         return fragmentView;
     }
 
     void reloadArchive() {
-        if (destroyed || adapter == null) return;
+        if (destroyed || adapter == null || fragmentView == null) return;
         loadGeneration++;
+        if (this instanceof ArchiveSearch) listView.setVisibility(View.INVISIBLE);
         selectedIds.clear();
         updateSelection();
         messages.clear();
-        loading = endReached = false;
+        cursor = new PageCursor();
+        loading = false;
         adapter.notifyDataSetChanged();
         if (changeFilters != null) changeFilters.setVisibility(View.GONE);
         emptyView.setVisibility(View.VISIBLE);
@@ -159,17 +177,21 @@ abstract class AyuMessageArchive extends BaseFragment implements com.radolyn.ayu
     }
 
     private void loadNextPage() {
-        if (destroyed || loading || endReached) return;
+        if (destroyed || loading || cursor == null || cursor.endReached || fragmentView == null) return;
         loading = true;
         ArchiveAdapter target = adapter;
         int generation = loadGeneration;
-        int offset = messages.size();
-        loadMessages(offset, pageSize(), result -> {
-            if (destroyed || target != adapter || generation != loadGeneration) return;
+        loadMessages(cursor.offset, pageSize(), result -> {
+            if (destroyed || target != adapter || generation != loadGeneration || fragmentView == null) return;
             loading = false;
-            endReached = result.size() < pageSize();
+            if (cursor.needsNextPage(scannedRows(result.size()), result.size(), pageSize())) {
+                loadNextPage();
+                return;
+            }
+            int offset = messages.size();
             messages.addAll(result);
             if (!result.isEmpty()) adapter.notifyItemRangeInserted(offset, result.size());
+            if (this instanceof ArchiveSearch) listView.setVisibility(View.VISIBLE);
             emptyView.showTextView();
             if (changeFilters != null) changeFilters.setVisibility(messages.isEmpty() ? View.VISIBLE : View.GONE);
             emptyView.setVisibility(messages.isEmpty() ? View.VISIBLE : View.GONE);
@@ -197,7 +219,7 @@ abstract class AyuMessageArchive extends BaseFragment implements com.radolyn.ayu
     }
 
     private void openMedia(MessageObject message) {
-        if (getParentActivity() == null) {
+        if (getParentActivity() == null || ChatLocks.hidden(message)) {
             return;
         }
         if (message.isPhoto() || message.isVideo() || message.isGif()) {
@@ -226,7 +248,7 @@ abstract class AyuMessageArchive extends BaseFragment implements com.radolyn.ayu
     }
 
     private void showMessageMenu(MessageObject message) {
-        if (getParentActivity() == null) {
+        if (getParentActivity() == null || ChatLocks.hidden(message)) {
             return;
         }
         if (!selectedIds.isEmpty()) { toggleSelection(message); return; }
@@ -252,7 +274,9 @@ abstract class AyuMessageArchive extends BaseFragment implements com.radolyn.ayu
         }
         if (!actions.isEmpty()) {
             showDialog(new AlertDialog.Builder(getParentActivity(), getResourceProvider())
-                    .setItems(labels.toArray(new CharSequence[0]), (dialog, index) -> actions.get(index).run())
+                    .setItems(labels.toArray(new CharSequence[0]), (dialog, index) -> {
+                        if (!ChatLocks.hidden(message)) actions.get(index).run();
+                    })
                     .create());
         }
     }
@@ -301,6 +325,7 @@ abstract class AyuMessageArchive extends BaseFragment implements com.radolyn.ayu
 
                 @Override
                 public boolean needPlayMessage(ChatMessageCell cell, MessageObject message, boolean muted) {
+                    if (ChatLocks.hidden(message)) return false;
                     if (!selectedIds.isEmpty()) { toggleSelection(message); return false; }
                     return MediaController.getInstance().playMessage(message);
                 }

@@ -361,6 +361,7 @@ void start() {
 
 	_basePath = cWorkingDir() + u"tdata/"_q;
 	if (!QDir().exists(_basePath)) QDir().mkpath(_basePath);
+	AyuSettings::load();
 
 	ReadSettingsContext context;
 	FileReadDescriptor settingsData;

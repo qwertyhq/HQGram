@@ -72,12 +72,15 @@ int main() {
 		++leaving;
 	}
 	assert(leaving == 20);
-	for (const auto &change : {"clear_history", "delete_chat"}) {
-		auto current = channel;
-		current["last"] = "200";
-		current["edited"] = 123;
-		assert(RemoveSnapshot(channel, change) == RemoveSnapshot(current, change));
-	}
+	auto current = channel;
+	current["last"] = "200";
+	assert(RemoveSnapshot(channel, "clear_history") != RemoveSnapshot(current, "clear_history"));
+	assert(RemoveSnapshot(channel, "delete_chat") == RemoveSnapshot(current, "delete_chat"));
+	current["known"] = false;
+	assert(!RemovePolicyError(RemoveSnapshot(current, "clear_history"), "clear_history").isEmpty());
+	assert(RemoveLeaves(channel, "delete_chat"));
+	assert(!RemoveLeaves(channel, "clear_history"));
+	assert(!RemoveLeaves(personal, "delete_chat"));
 	auto changedRole = channel;
 	changedRole["owner"] = true;
 	assert(RemoveSnapshot(channel, "leave") != RemoveSnapshot(changedRole, "leave"));
@@ -86,6 +89,10 @@ int main() {
 	blocked["blocked"] = true;
 	assert(RemoveSnapshot(personal, "block") != RemoveSnapshot(blocked, "block"));
 	const auto undo = QJsonObject{{"before", false}, {"after", true}};
+	const auto partial = QJsonObject{{"2", undo}};
+	assert(RemoveSelected({}, "1"));
+	assert(!RemoveSelected(partial, "1"));
+	assert(RemoveSelected(partial, "2"));
 	assert(RemoveUndoMatches(undo, {{"blocked", true}}));
 	assert(!RemoveUndoMatches(undo, {{"blocked", false}}));
 	assert(!RemoveUndoMatches({}, {{"blocked", false}}));

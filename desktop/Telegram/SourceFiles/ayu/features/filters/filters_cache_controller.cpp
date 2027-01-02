@@ -13,11 +13,15 @@
 #include "data/data_session.h"
 #include "history/history.h"
 #include "history/history_item.h"
+#include "main/main_session.h"
 #include "rpl/event_stream.h"
 
+#include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <unordered_set>
+#include <utility>
 
 namespace FiltersCacheController {
 
@@ -37,8 +41,15 @@ rpl::producer<> updates() {
 
 std::shared_ptr<const Cache> cache;
 
-std::unordered_map<long long, std::unordered_map<int64, bool>> filteredMessages;
-std::unordered_set<BareId> dialogsWithHiddenBlockedMessages; // purely for show / hide filtered messages
+// Message ids in private chats and groups are different for each account.
+using DialogKey = std::pair<uint64, uint64>;
+
+[[nodiscard]] DialogKey dialogKey(not_null<PeerData*> peer) {
+	return { peer->session().uniqueId(), peer->id.value };
+}
+
+std::map<DialogKey, std::unordered_map<int64, bool>> filteredMessages;
+std::set<DialogKey> dialogsWithHiddenBlockedMessages; // purely for show / hide filtered messages
 
 std::shared_ptr<const Cache> buildCache() {
 	const auto filters = AyuDatabase::getAllRegexFilters();
@@ -147,7 +158,7 @@ std::shared_ptr<const Cache> snapshot() {
 
 std::optional<bool> isFiltered(not_null<HistoryItem*> item) {
 	const auto lock = std::lock_guard(filteredMessagesMutex);
-	const auto dialogIt = filteredMessages.find(item->history()->peer->id.value);
+	const auto dialogIt = filteredMessages.find(dialogKey(item->history()->peer));
 
 	if (dialogIt == filteredMessages.end()) {
 		return std::nullopt;
@@ -163,10 +174,10 @@ std::optional<bool> isFiltered(not_null<HistoryItem*> item) {
 
 bool hasFilteredMessages(not_null<PeerData*> peer) {
 	const auto lock = std::lock_guard(filteredMessagesMutex);
-	if (dialogsWithHiddenBlockedMessages.contains(peer->id.value)) {
+	if (dialogsWithHiddenBlockedMessages.contains(dialogKey(peer))) {
 		return true;
 	}
-	const auto dialogIt = filteredMessages.find(peer->id.value);
+	const auto dialogIt = filteredMessages.find(dialogKey(peer));
 	if (dialogIt == filteredMessages.end()) {
 		return false;
 	}
@@ -180,7 +191,7 @@ bool hasFilteredMessages(not_null<PeerData*> peer) {
 
 void putHiddenBlockedMessage(not_null<HistoryItem*> item) {
 	const auto lock = std::lock_guard(filteredMessagesMutex);
-	dialogsWithHiddenBlockedMessages.insert(item->history()->peer->id.value);
+	dialogsWithHiddenBlockedMessages.insert(dialogKey(item->history()->peer));
 }
 
 void putFiltered(
@@ -194,7 +205,7 @@ void putFiltered(
 	}
 
 	const auto filteredLock = std::lock_guard(filteredMessagesMutex);
-	auto &dialog = filteredMessages[item->history()->peer->id.value];
+	auto &dialog = filteredMessages[dialogKey(item->history()->peer)];
 	dialog[item->id.bare] = res;
 	if (group && res) {
 		for (const auto &groupItem : group->items) {
@@ -204,7 +215,7 @@ void putFiltered(
 }
 
 void invalidateSingle(not_null<HistoryItem*> item) {
-	const auto dialogIt = filteredMessages.find(item->history()->peer->id.value);
+	const auto dialogIt = filteredMessages.find(dialogKey(item->history()->peer));
 
 	if (dialogIt == filteredMessages.end()) {
 		return;

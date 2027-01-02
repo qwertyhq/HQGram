@@ -211,7 +211,7 @@ final class CreateActions extends TelegramActions {
         receipt.start();
         for (SendMessagesHelper.SendMessageParams params:prepared) {
             int before=tools.host.getUserConfig().lastSendMessageId;
-            try { tools.host.getSendMessagesHelper().sendMessage(params); }
+            try { send(params); }
             catch (RuntimeException failure) { receipt.finish("send failed"); return; }
             int after=tools.host.getUserConfig().lastSendMessageId;
             if (before-after!=1) { receipt.finish("unknown"); return; }

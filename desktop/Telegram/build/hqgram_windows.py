@@ -32,11 +32,11 @@ def package(out):
     compiler = shutil.which('ISCC.exe') or DESKTOP.parents[1] / 'tools/Inno/ISCC.exe'
     if not Path(compiler).is_file():
         sys.exit('Install Inno Setup and add its directory to PATH.')
-    header = DESKTOP / 'Telegram/SourceFiles/ayu/hq_build.h'
-    build = re.search(r'kHQBuild = ([0-9]+);', header.read_text()).group(1)
-    subprocess.run([compiler, f'/DHQBuild={build}',
+    from hqgram_release import release_version
+    version, build = release_version()
+    subprocess.run([compiler, f'/DHQBuild={build}', f'/DVersionString={version}',
                     Path(__file__).with_name('hqgram_setup.iss')], check=True)
-    installer = out / f'HQGram-7.6.0-{build}-windows-x64-setup.exe'
+    installer = out / f'HQGram-{version}-{build}-windows-x64-setup.exe'
     digest = hashlib.sha256()
     with installer.open('rb') as stream:
         for block in iter(lambda: stream.read(1024 * 1024), b''):

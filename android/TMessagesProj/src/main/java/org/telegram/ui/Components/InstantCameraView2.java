@@ -151,7 +151,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
     private boolean muted;
     private boolean sent;
     private boolean opened;
-    private int decidedSize, decidedTop;
+    private int decidedSize, decidedTop, decidedWindow;
     private boolean setVisibilityFromPause;
     private boolean drawInitialPlaceholder;
     private boolean cameraFlipInProgress;
@@ -391,12 +391,14 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         shapeIsland.setSelected(currentShape);
         shapeIsland.setListener(new VideoMessageShapeIsland.Listener() {
             @Override
+            public boolean mayOpen() {
+                if (!shapesLocked) return true;
+                Toast.makeText(ApplicationLoader.applicationContext, LocaleController.getString(R.string.HqRoundShapesPremium), Toast.LENGTH_LONG).show();
+                return false;
+            }
+
+            @Override
             public void onShapeSelected(int shape) {
-                if (shapesLocked && shape != RoundVideoShapes.CIRCLE) {
-                    shapeIsland.setSelected(RoundVideoShapes.CIRCLE);
-                    Toast.makeText(ApplicationLoader.applicationContext, LocaleController.getString(R.string.HqRoundShapesPremium), Toast.LENGTH_LONG).show();
-                    return;
-                }
                 currentShape = shape;
                 if (session != null) session.setDisplayShape(shape);
                 MessagesController.getGlobalMainSettings().edit().putInt("vm_last_shape", shape).apply();
@@ -1094,13 +1096,17 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         final boolean anchored = delegate.getRecordControlsAnchor(anchorLoc);
         int newSize = measureCircle(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.getSize(heightMeasureSpec));
         int top = circleTop;
-        if (session == null) {
+        // the keyboard changes neither of these, a fold, a turn and the split screen do
+        final int windowKey = MeasureSpec.getSize(widthMeasureSpec) * 10000 + getResources().getConfiguration().screenHeightDp;
+        if (session == null || windowKey != decidedWindow) {
             decidedSize = 0;
-        } else if (decidedSize > 0) {
+        }
+        decidedWindow = windowKey;
+        if (decidedSize > 0) {
             // decided at the start: the keyboard going or coming mid-recording doesn't resize the circle
             newSize = decidedSize;
             top = decidedTop;
-        } else if (anchored) {
+        } else if (session != null && anchored) {
             decidedSize = newSize;
             decidedTop = top;
         }
@@ -1306,7 +1312,10 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
             keptZoom = 1f;
             clearZoomControls();
         }
-        else cancelPipTouch();
+        else {
+            cancelPipTouch();
+            session.setDisplayDual(false, false); // at once: no frame of the hidden camera may reach the file
+        }
         if (!dualOn && !dualSwapped && pipK > 0.95f && swapK < 0.001f) startPipExit();
         if (!dualOn && dualSwapped) startSwap(); // tucked away: the main camera is the main picture again
         syncShapeCut();
@@ -2514,7 +2523,8 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
 
     private void switchCamera() {
         if (session == null || stateInfo == null || capabilities == null
-                || !stateInfo.canControlCamera() || cameraFlipInProgress) {
+                || !stateInfo.canControlCamera() || cameraFlipInProgress
+                || dualRestoreUntil != 0) { // the second camera is on its way back, a flip would take its session
             return;
         }
         RoundVideoSession.CameraFacing facing =
@@ -2825,7 +2835,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
     private void onSliderZoom(float ratio) {
         if (!canZoom() || pinchZoomActive || zoomDragActive || holdZoomActive) return;
         if (zoomResetAnimator != null) zoomResetAnimator.cancel();
-        keptZoom = ratio;
+        keptZoom = zoomSlider.getTargetZoom();
         zoomProgress = capabilities.progressForZoom(ratio);
         session.setZoom(zoomProgress);
     }
@@ -2949,8 +2959,8 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
             setGestureZoom(keptZoom);
             return;
         }
-        // Pinched out from the main lens: the wide one stays when it is the nearer of the two.
-        if (keptZoom >= 1f && ratio < 1f) keptZoom = ratio * ratio < boundMin ? boundMin : 1f;
+        // Pinched out as far as the wide lens: it stays when it is nearer than the main one.
+        if (keptZoom >= 1f && ratio < 1f && ratio * ratio < boundMin) keptZoom = boundMin;
         animateZoomReset();
     }
 

@@ -73,6 +73,9 @@ public:
 	Main::Session *owner = nullptr;
 	int id = 0;
 	bool allowed = true;
+	bool secret = false;
+	History *peer = this;
+	bool isSecretChat() const { return secret; }
 	Main::Session &session() { return *owner; }
 
 };
@@ -127,6 +130,23 @@ public:
 		result._title = title;
 		return result;
 	}
+	ChatFilter withoutSecretChats() const {
+		auto result = *this;
+		const auto secret = [](History *history) { return history->secret; };
+		std::erase_if(result._always, secret);
+		std::erase_if(result._pinned, secret);
+		std::erase_if(result._never, secret);
+		return result;
+	}
+	void keepLocalPins(const ChatFilter &local) {
+		for (auto i = size_t(0); i < local.pinned().size(); ++i) {
+			const auto history = local.pinned()[i];
+			if (history->secret) {
+				_pinned.insert(_pinned.begin() + std::min(i, _pinned.size()), history);
+				_always.insert(history);
+			}
+		}
+	}
 	MTPDialogFilter tl() const;
 	static ChatFilter FromTL(const MTPDialogFilter &filter, Session *session);
 
@@ -161,6 +181,12 @@ public:
 	void set(ChatFilter filter) {
 		for (auto &old : filters) if (old.id() == filter.id()) { old = filter; return; }
 		filters.push_back(filter);
+	}
+	void setFromServer(ChatFilter filter) {
+		for (const auto &old : filters) {
+			if (old.id() == filter.id()) filter.keepLocalPins(old);
+		}
+		set(std::move(filter));
 	}
 	void remove(FilterId id) {
 		std::erase_if(filters, [=](const auto &filter) { return filter.id() == id; });
@@ -206,6 +232,7 @@ inline std::vector<FolderRequest> FolderRequests;
 inline bool FolderFail = false;
 inline bool FolderReply = true;
 inline int FolderFailAt = -1;
+inline std::function<void()> BeforeFolderReply;
 struct FakeFolderRequest {
 	FolderRequest value;
 	std::function<void(const MTPBool&)> success;
@@ -214,6 +241,7 @@ struct FakeFolderRequest {
 	template <typename Callback> FakeFolderRequest &fail(Callback cb) { failure = std::move(cb); return *this; }
 	int send() {
 		FolderRequests.push_back(value);
+		if (BeforeFolderReply) BeforeFolderReply();
 		if (FolderFail || FolderRequests.size() == FolderFailAt) failure({});
 		else success({ FolderReply });
 		return FolderRequests.size();
@@ -248,7 +276,9 @@ inline int Data::PremiumLimits::dialogFiltersChatsCurrent() const { return _sess
 inline MTPDialogFilter Data::ChatFilter::tl() const {
 	const auto ids = [](const auto &chats) {
 		auto result = QJsonArray();
-		for (const auto history : chats) result.append(history->id);
+		for (const auto history : chats) {
+			if (!history->secret) result.append(history->id);
+		}
 		return result;
 	};
 	return { { {"id", _id}, {"title", _title.text.text}, {"static", _title.isStatic},
@@ -281,7 +311,7 @@ struct ToolLabels {
 			? chats[n - 1] : nullptr;
 	}
 };
-inline bool Allowed(History *history) { return history && history->allowed; }
+inline bool Allowed(History *history) { return history && history->allowed && !history->secret; }
 inline QString ToolMessageText(QString text) {
 	for (auto i = text.size(); i > 0; --i) {
 		if (text[i - 1].category() == QChar::Other_Format || text[i - 1].category() == QChar::Other_Control) {

@@ -3825,6 +3825,10 @@ public class MediaDataController extends BaseController {
         return lastReturnedNum;
     }
 
+    static int searchPositionAfterPage(int requested, int available) {
+        return Math.max(0, Math.min(requested, available - 1));
+    }
+
     public int getSearchCount() {
         if (searchLocalFilter.isActive()) return searchServerResultMessages.size();
         if (searchServerResultMessages.isEmpty()) {
@@ -4148,10 +4152,9 @@ public class MediaDataController extends BaseController {
                             if (searchServerResultMessages.isEmpty()) {
                                 getNotificationCenter().postNotificationName(NotificationCenter.chatSearchResultsAvailable, guid, 0, getMask(), (long) 0, 0, 0, jumpToMessage);
                             } else {
+                                // The next page may contain no matches after local filtering.
+                                lastReturnedNum = searchPositionAfterPage(lastReturnedNum, searchResultMessages.size());
                                 if (added) {
-                                    if (lastReturnedNum >= searchResultMessages.size()) {
-                                        lastReturnedNum = searchResultMessages.size() - 1;
-                                    }
                                     MessageObject messageObject = searchResultMessages.get(lastReturnedNum);
                                     getNotificationCenter().postNotificationName(NotificationCenter.chatSearchResultsAvailable, guid, messageObject.getId(), getMask(), messageObject.getDialogId(), lastReturnedNum, getSearchCount(), jumpToMessage);
                                 } else if (isSaved || searchLocalFilter.isActive()) {

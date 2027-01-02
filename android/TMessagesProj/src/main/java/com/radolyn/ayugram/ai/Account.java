@@ -7,6 +7,7 @@ import static com.radolyn.ayugram.ai.Http.str;
 
 final class Account {
     interface Store {
+        /** Empty for a new vault, null when an existing one cannot be read. */
         JsonObject load();
         void save(JsonObject record) throws Exception;
         void erase();
@@ -15,6 +16,7 @@ final class Account {
     private final Store store;
     /** Replaced as a whole and never changed in place: the interface reads it while another thread encrypts a new one. */
     private volatile JsonObject record;
+    private volatile boolean unreadable;
     private boolean dirty;
     private String retry = "";
     private Http refresh;
@@ -24,6 +26,21 @@ final class Account {
     Account(Store store) {
         this.store = store;
         record = store.load();
+        if (record==null) {
+            record=new JsonObject();
+            unreadable=true;
+        }
+    }
+
+    boolean unreadable() { return unreadable; }
+
+    synchronized boolean retryLoad() {
+        if (!unreadable) return true;
+        JsonObject saved=store.load();
+        if (saved==null) return false;
+        record=saved;
+        unreadable=false;
+        return true;
     }
 
     String modelKey(String model) { String id=active(); return id.isEmpty()?model:id+":"+model; }
@@ -87,13 +104,28 @@ final class Account {
         JsonObject data=record.deepCopy();
         if (owner==0) {
             clearFullAccess(data);
-            data.keySet().removeIf(key->key.startsWith(scoped("news_")));
+            data.keySet().removeIf(key->key.startsWith(scoped("news_")) || key.startsWith(scoped("channels_"))
+                || key.startsWith(scoped("auto_")));
             data.remove(scoped("permissions"));
         } else {
             data.remove("allChats:"+owner);
             data.remove(scoped("news_"+owner));
             data.remove(scoped("news_closed_"+owner));
-            data.addProperty(scoped("permissions"),get("permissions").replaceAll("\\|"+owner+"/-?\\d+\\|",""));
+            data.remove(scoped("channels_"+owner));
+            data.keySet().removeIf(key->key.startsWith(scoped("auto_"+owner+"_")));
+            data.addProperty(scoped("permissions"),get("permissions").replaceAll("\\|"+owner+"/s?-?\\d+\\|",""));
+        }
+        // A conversation can outlive the session that granted access.
+        String prefix=scoped("chat_");
+        for (String key:data.keySet()) if (owner==0?key.startsWith(prefix):key.equals(prefix+owner)) {
+            String saved=str(data,key);
+            if (saved.isEmpty()) continue;
+            try {
+                Gson gson=new Gson();
+                Conversation[] history=gson.fromJson(saved,Conversation[].class);
+                for (Conversation chat:history) chat.resetPermissions();
+                data.addProperty(key,gson.toJson(history));
+            } catch (RuntimeException invalid) { throw new Http.Failure("save"); }
         }
         save(data);
     }
@@ -153,6 +185,7 @@ final class Account {
     }
 
     private void save(JsonObject data) throws Http.Failure {
+        if (unreadable) throw new Http.Failure("save");
         try { store.save(data); }
         catch (Exception failed) { throw new Http.Failure("save"); }
         record = data;
@@ -236,15 +269,23 @@ final class Account {
         JsonObject identity = login.identity(str(tokens,"id_token"),jwks.getAsJsonArray("keys"),client);
         synchronized (this) {
             login.http.check();
-            JsonObject data = registration();
+            String subject=Login.digest(str(identity,"sub"));
+            JsonObject data=subject.equals(get("subject")) && active().isEmpty()?withoutTokens():registration();
             data.addProperty("client_id",client);
-            data.addProperty("subject",Login.digest(str(identity,"sub")));
+            data.addProperty("subject",subject);
             data.addProperty("email",str(identity,"email"));
             apply(data,tokens);
             save(data);
             retry = "";
             generation++;
         }
+    }
+
+    // A revoked refresh token requires a new sign-in, not a new conversation history.
+    private JsonObject withoutTokens() {
+        JsonObject data=record.deepCopy();
+        for (String key:new String[]{"access_token","refresh_token","expires","scope","email"}) data.remove(key);
+        return data;
     }
 
     private JsonObject registration() {
@@ -266,6 +307,7 @@ final class Account {
         invalidate();
         record = new JsonObject();
         dirty = false;
+        unreadable=false;
         store.erase();
     }
 
@@ -318,7 +360,7 @@ final class Account {
                     if (e instanceof Http.Failure f) {
                         if (f.status >= 400 && f.status < 500 && Arrays.asList("invalid_grant","invalid_refresh_token",
                                 "token_expired","refresh_token_expired","refresh_token_invalidated","refresh_token_reused").contains(f.code)) {
-                            record = registration();
+                            record = withoutTokens();
                             dirty = true;
                             generation++;
                             flush();

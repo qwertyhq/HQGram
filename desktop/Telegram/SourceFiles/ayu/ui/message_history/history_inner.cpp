@@ -14,6 +14,7 @@
 #include "ayu/data/ayu_database.h"
 #include "ayu/data/messages_storage.h"
 #include "ayu/features/forward/ayu_forward.h"
+#include "ayu/ui/boxes/hq_archive_search_box.h"
 #include "ayu/ui/message_history/history_section.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "base/platform/base_platform_info.h"
@@ -1333,6 +1334,19 @@ void InnerWidget::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 	}();
 	const auto actionItem = actionView ? actionView->data().get() : nullptr;
 	const auto actionItemId = actionItem ? actionItem->fullId() : FullMsgId();
+	if (actionView && !AyuLock::Closed(_peer)) {
+		const auto i = ranges::find(_items, actionView, &OwnedItem::get);
+		if (i != _items.end() && !i->mediaPath().isEmpty()) {
+			const auto path = i->mediaPath();
+			_menu->addAction(tr::lng_context_save_file(tr::now), [=] {
+				Ayu::Archive::SaveAttachment(
+					this,
+					_controller,
+					getDialogIdFromPeer(_peer),
+					path);
+			}, &st::menuIconSaveImage);
+		}
+	}
 	if (actionItem && canReply()) {
 		const auto phrase = selectedQuote(actionItem)
 			? tr::lng_context_quote_and_reply

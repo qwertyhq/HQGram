@@ -5,6 +5,16 @@ import java.util.*;
 import static org.junit.Assert.*;
 
 public class ProxyPolicyTest {
+    @Test public void manualEnableIsPausedAndRestoredOnVpnChanges() {
+        ProxyController.onApplied(false);
+        ProxyController.onApplied(true);
+        assertTrue(ProxyController.needsRefresh(ProxyPolicy.effective(true,true,true)));
+        ProxyController.onApplied(false);
+        assertFalse(ProxyController.needsRefresh(ProxyPolicy.effective(true,true,true)));
+        assertTrue(ProxyController.needsRefresh(ProxyPolicy.effective(true,true,false)));
+        assertFalse(ProxyController.needsRefresh(ProxyPolicy.effective(false,true,false)));
+    }
+
     @Test public void vpnChangesEffectiveStateWithoutLosingChoice() {
         assertTrue(ProxyPolicy.effective(true,false,true));
         assertFalse(ProxyPolicy.effective(true,true,true));

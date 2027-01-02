@@ -819,6 +819,7 @@ public class ChatAttachAlertAudioLayout extends ChatAttachAlert.AttachAlertLayou
     private final Runnable searchChatsRunnable = this::searchChats;
     private int searchChatsNextRate;
     private boolean searchChatsHasMore;
+    private final com.radolyn.ayugram.lock.HiddenPages searchChatsPages = new com.radolyn.ayugram.lock.HiddenPages();
     private void searchChats() {
         AndroidUtilities.cancelRunOnUIThread(searchChatsRunnable);
 
@@ -833,6 +834,7 @@ public class ChatAttachAlertAudioLayout extends ChatAttachAlert.AttachAlertLayou
             foundInChats.clear();
             searchChatsNextRate = 0;
             searchChatsHasMore = false;
+            searchChatsPages.reset();
         }
         if (!foundInChats.isEmpty() && !searchChatsHasMore) {
             if (loadingSearchChats) {
@@ -855,12 +857,12 @@ public class ChatAttachAlertAudioLayout extends ChatAttachAlert.AttachAlertLayou
         req.filter = new TLGen_MessagesFilter_inputMessagesFilterMusic();
         lastSearchChatsQuery = query;
         req.q = query == null ? "" : query;
-        req.limit = foundInChats.isEmpty() ? 3 : 15;
-        if (foundInChats.size() > 0) {
-            final MessageObject lastMessage = foundInChats.get(foundInChats.size() - 1).messageObject;
-            req.offset_id = lastMessage.getId();
+        final TLRPC.Message lastMessage = searchChatsHasMore ? searchChatsPages.last() : null;
+        req.limit = lastMessage == null ? 3 : 15;
+        if (lastMessage != null) {
+            req.offset_id = lastMessage.id;
             req.offset_rate = searchChatsNextRate;
-            req.offset_peer = messagesController.getInputPeer(MessageObject.getPeerId(lastMessage.messageOwner.peer_id));
+            req.offset_peer = messagesController.getInputPeer(MessageObject.getPeerId(lastMessage.peer_id));
         } else {
             req.offset_rate = 0;
             req.offset_id = 0;
@@ -874,7 +876,13 @@ public class ChatAttachAlertAudioLayout extends ChatAttachAlert.AttachAlertLayou
                 messagesController.putUsers(res.users, false);
                 messagesController.putChats(res.chats, false);
 
+                final int shownBefore = foundInChats.size();
+                int hidden = 0;
                 for (TLRPC.Message message : res.messages) {
+                    if (com.radolyn.ayugram.lock.ChatLocks.closed(account, MessageObject.getDialogId(message))) {
+                        hidden++;
+                        continue;
+                    }
                     final MediaController.AudioEntry audioEntry = new MediaController.AudioEntry();
                     audioEntry.messageObject = new MessageObject(account, message, false, true);
 
@@ -898,9 +906,13 @@ public class ChatAttachAlertAudioLayout extends ChatAttachAlert.AttachAlertLayou
                 }
 
                 searchChatsNextRate = res.next_rate;
-                searchChatsHasMore = res.next_rate != 0 || (res.count > 0 && foundInChats.size() < res.count);
+                searchChatsHasMore = !res.messages.isEmpty() && (res.next_rate != 0 || (res.count > 0 && foundInChats.size() < res.count));
 
-                updateWithSavingScroll();
+                if (searchChatsPages.next(res.messages, foundInChats.size() - shownBefore, hidden, searchChatsHasMore)) {
+                    searchChats();
+                } else {
+                    updateWithSavingScroll();
+                }
             }
         });
 

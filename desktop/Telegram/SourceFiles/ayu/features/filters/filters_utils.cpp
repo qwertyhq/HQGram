@@ -227,9 +227,9 @@ PeerData *LoadedPeerFromDialogId(not_null<Data::Session*> data, ID dialogId) {
 	return data->chatLoaded(ChatId(bare));
 }
 
-void ResolveFilterBackupPeers(const std::vector<QString> &peerHints) {
-	const auto weak = base::make_weak(currentSession());
-
+void ResolveFilterBackupPeers(
+		base::weak_ptr<Main::Session> weak,
+		const std::vector<QString> &peerHints) {
 	crl::async([=, hints = peerHints] {
 		for (const auto &entry : hints) {
 			if (!weak) {
@@ -412,13 +412,7 @@ void FilterUtils::importFromJson(const QByteArray &json) {
 		.text = ChangeSummaryText(changes),
 		.confirmed = [=](Fn<void()> close) {
 			close();
-			try {
-				applyChanges(changes);
-				Ui::Toast::Show(tr::ayu_FiltersToastSuccess(tr::now));
-			} catch (...) {
-				LOG(("FilterUtils: Failed to apply import changes"));
-				Ui::Toast::Show(tr::ayu_FiltersToastFailImport(tr::now));
-			}
+			applyChanges(changes);
 		},
 		.confirmText = tr::ayu_FiltersMenuImport(),
 		.title = tr::ayu_FiltersSheetTitle(),
@@ -891,43 +885,27 @@ ApplyChanges FilterUtils::prepareChanges(const QJsonObject &root) {
 }
 
 void FilterUtils::applyChanges(const ApplyChanges &changes) {
-	if (!changes.newFilters.empty()) {
-		for (const auto &filter : changes.newFilters) {
-			AyuDatabase::addRegexFilter(filter);
+	const auto weak = base::make_weak(currentSession());
+	crl::async([=] {
+		const auto ok = AyuDatabase::importFilters(
+			changes.newFilters,
+			changes.removeFiltersById,
+			changes.filtersOverrides,
+			changes.newExclusions,
+			changes.removeExclusions);
+		if (ok) {
+			FiltersCacheController::rebuildCache();
 		}
-	}
-
-	if (!changes.removeFiltersById.empty()) {
-		for (const auto &id : changes.removeFiltersById) {
-			AyuDatabase::deleteExclusionsByFilterId(id);
-			AyuDatabase::deleteFilter(id);
-		}
-	}
-
-	if (!changes.filtersOverrides.empty()) {
-		for (const auto &filter : changes.filtersOverrides) {
-			AyuDatabase::updateRegexFilter(filter);
-		}
-	}
-
-	if (!changes.newExclusions.empty()) {
-		for (const auto &exclusion : changes.newExclusions) {
-			AyuDatabase::addRegexExclusion(exclusion);
-		}
-	}
-
-	if (!changes.removeExclusions.empty()) {
-		for (const auto &exclusion : changes.removeExclusions) {
-			AyuDatabase::deleteExclusion(exclusion.dialogId, exclusion.filterId);
-		}
-	}
-
-	if (!changes.peersToBeResolved.empty()) {
-		ResolveFilterBackupPeers(changes.peersToBeResolved);
-	}
-
-	FiltersCacheController::rebuildCache();
-	crl::on_main([] {
-		FiltersCacheController::fireUpdate();
+		crl::on_main([=] {
+			if (!ok) {
+				Ui::Toast::Show(tr::ayu_FiltersToastFailImport(tr::now));
+				return;
+			}
+			if (!changes.peersToBeResolved.empty()) {
+				ResolveFilterBackupPeers(weak, changes.peersToBeResolved);
+			}
+			FiltersCacheController::fireUpdate();
+			Ui::Toast::Show(tr::ayu_FiltersToastSuccess(tr::now));
+		});
 	});
 }

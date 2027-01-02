@@ -7,6 +7,7 @@ import org.telegram.messenger.*;
 import org.telegram.messenger.MessagesController.DialogFilter;
 import org.telegram.tlgen.*;
 import org.telegram.ui.FilterCreateActivity;
+import com.radolyn.ayugram.folders.FolderRoles;
 import com.radolyn.ayugram.ghost.AyuGhost;
 import com.radolyn.ayugram.ghost.AyuExclusions;
 
@@ -360,6 +361,9 @@ final class ChatChanges extends TelegramActions {
             next.name=x.folder;next.color=-1;next.order=mc.getDialogFilters().size();
         }
         boolean delete=x.kind.equals("folder_delete");
+        int role=delete?FolderRoles.getMode(slot,live.id):0;
+        boolean unread=delete && mc.isFilterUnreadOnly(live);
+        List<Integer> order=delete?folderOrder():Collections.emptyList();
         switch (x.kind) {
             case "add_to_folder" -> {
                 for (long d:x.selected) if (!next.alwaysShow.contains(d)) next.alwaysShow.add(d);
@@ -395,12 +399,48 @@ final class ChatChanges extends TelegramActions {
                     try { collision=find(before.name); }
                     catch (IllegalArgumentException bad) { finish.accept("changed"); return; }
                     if (collision!=null || filterCount()>=folderLimit()) { finish.accept("changed"); return; }
-                    write(null,copy(before),false,icon,true,this::ownerAlive,finish);
+                    List<Integer> remaining=new ArrayList<>(order);
+                    if (!remaining.remove(Integer.valueOf(before.id)) || !remaining.equals(folderOrder())) {
+                        finish.accept("changed"); return;
+                    }
+                    DialogFilter restored=copy(before);
+                    write(null,restored,false,icon,true,this::ownerAlive,result->{
+                        if (result!=null) { finish.accept(result); return; }
+                        FolderRoles.setMode(slot,restored.id,restored.flags,role);
+                        mc.setFilterUnreadOnly(restored,unread);
+                        remaining.add(restored.id);
+                        restoreOrder(restored,remaining,order,finish);
+                    });
                 } else if (before==null) write(current,copy(current),true,icon,true,this::ownerAlive,finish);
                 else write(current,copy(before),false,icon,true,this::ownerAlive,finish);
             };
             done.accept(null);
         });
+    }
+
+    private List<Integer> folderOrder() {
+        List<Integer> ids=new ArrayList<>();
+        for (DialogFilter filter:mc.dialogFilters) ids.add(filter.id);
+        return ids;
+    }
+
+    private void restoreOrder(DialogFilter restored,List<Integer> appended,List<Integer> order,Consumer<String> done) {
+        if (!appended.equals(folderOrder())) { done.accept("changed"); return; }
+        if (appended.equals(order)) { done.accept(null); return; }
+        TLMethod_messages_updateDialogFiltersOrder request=new TLMethod_messages_updateDialogFiltersOrder();
+        request.order.addAll(order);
+        tools.host.getConnectionsManager().sendRequest(request,(response,error)->AndroidUtilities.runOnUIThread(()->{
+            if (error!=null || !TLGen_Bool.boolTrue.is(response)) { done.accept("folder failed"); return; }
+            if (!ownerAlive() || mc.dialogFiltersById.get(restored.id)!=restored || !appended.equals(folderOrder())) {
+                done.accept("changed"); return;
+            }
+            mc.dialogFilters.remove(restored);
+            mc.dialogFilters.add(order.indexOf(restored.id),restored);
+            for (int i=0;i<mc.dialogFilters.size();i++) mc.dialogFilters.get(i).order=i;
+            tools.host.getMessagesStorage().saveDialogFiltersOrder();
+            tools.host.getNotificationCenter().postNotificationName(NotificationCenter.dialogFiltersUpdated);
+            done.accept(null);
+        }));
     }
 
     private static DialogFilter copy(DialogFilter f) {

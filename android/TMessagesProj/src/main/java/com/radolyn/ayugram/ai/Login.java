@@ -76,10 +76,12 @@ final class Login implements Closeable {
     }
 
     /** The browser may go through a VPN while the app does not, so the way is tried before the person signs in. */
-    void reach() throws IOException {
+    void reach(boolean connected) throws IOException {
+        if (!connected) throw new Http.Failure("offline");
         try { http.auth("/.well-known/jwks.json"); }
         catch (Http.Failure e) { if (e.status == 403 || "cancelled".equals(e.code)) throw e; }
         catch (IOException later) { }
+        http.check();
     }
 
     private Map<String,String> parse(String headers) throws Exception {

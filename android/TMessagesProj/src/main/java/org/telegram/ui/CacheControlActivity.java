@@ -1489,7 +1489,9 @@ public class CacheControlActivity extends BaseFragment implements NotificationCe
             return;
         }
 
-        bottomSheet = new DialogCacheBottomSheet(CacheControlActivity.this, entities, entities.createCacheModel(), new DialogCacheBottomSheet.Delegate() {
+        // A closed chat shows only its sizes and the clear button.
+        CacheModel dialogModel = com.radolyn.ayugram.lock.ChatLocks.closed(currentAccount, entities.dialogId) ? new CacheModel(true) : entities.createCacheModel();
+        bottomSheet = new DialogCacheBottomSheet(CacheControlActivity.this, entities, dialogModel, new DialogCacheBottomSheet.Delegate() {
             @Override
             public void onAvatarClick() {
                 bottomSheet.dismiss();
@@ -1681,6 +1683,9 @@ public class CacheControlActivity extends BaseFragment implements NotificationCe
     public void onResume() {
         super.onResume();
         listAdapter.notifyDataSetChanged();
+        if (cachedMediaLayout != null) {
+            cachedMediaLayout.update(); // a chat may have been closed meanwhile
+        }
         if (!calculating) {
 //            loadDialogEntities();
         }

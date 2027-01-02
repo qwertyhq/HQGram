@@ -242,10 +242,10 @@ final class AssistantSheet {
         return view;
     }
 
-    static String count(int n,boolean chats) {
-        int f=Selection.form(n,"ru".equals(LocaleController.getInstance().getCurrentLocale().getLanguage()));
-        return n+" "+getString(chats?(f==0?R.string.HqAiChatOne:f==1?R.string.HqAiChatFew:R.string.HqAiChatMany)
-            :(f==0?R.string.HqAiOne:f==1?R.string.HqAiFew:R.string.HqAiMany));
+    static String count(long n,boolean chats) {
+        // The unread total can exceed int. Keep the full number for display.
+        int quantity=n>Integer.MAX_VALUE?(int)(100+n%100):(int)n;
+        return LocaleController.formatPluralString(chats?"HqAiChats":"HqAiMessages",quantity,n);
     }
 
     private void consent(Selection data) {
@@ -335,6 +335,8 @@ final class AssistantSheet {
         JsonArray input=selection.input(intent,draft,refinement);
         String rules=instructions();
         Http request=call=AiSettings.account.request();
+        // A later portion or retry may still contain a message deleted during the first one.
+        request.beforeSend=()->ChatSession.verifyOnUi(()->call==request && allowed() && history.stillAllowed());
         new Thread(() -> {
             try {
                 String token=AiSettings.account.token(request);
@@ -455,6 +457,10 @@ final class AssistantSheet {
         AndroidUtilities.runOnUIThread(() -> {
             if (request!=call) return;
             call=null;
+            if (e instanceof Http.Failure stopped && "cancelled".equals(stopped.code)) {
+                status(R.string.HqAiChanged);
+                return;
+            }
             failure(e instanceof Http.Failure f?AiSettings.error(f):R.string.HqAiError);
         });
     }
@@ -568,7 +574,7 @@ final class AssistantSheet {
 
     private void included() {
         if(selection!=null && selection.dropped)
-            text(LocaleController.formatString(R.string.HqAiIncludedLast,selection.count()),13,Theme.key_dialogTextGray2);
+            text(LocaleController.formatPluralString("HqAiIncludedLast",selection.count()),13,Theme.key_dialogTextGray2);
     }
 
     private void jump(long dialog,int id) {
@@ -640,7 +646,7 @@ final class AssistantSheet {
             if (!allowed() || !task.confirm(host.getConnectionsManager().getCurrentTime(),date)) return;
             String name=history.dialog<0?history.chat.getCurrentChat().title:UserObject.getUserName(history.chat.getCurrentUser());
             host.getSendMessagesHelper().sendMessage(SendMessagesHelper.SendMessageParams.of(
-                task.text+"\n"+name,history.owner,null,null,null,false,null,null,null,notify,date,0,null,false));
+                task.text+"\n"+name,history.owner,null,null,null,false,null,null,null,notify,date,0,null,false).keepDraft());
             Locale locale=LocaleController.getInstance().getCurrentLocale();
             ZonedDateTime when=java.time.Instant.ofEpochSecond(date).atZone(java.time.ZoneId.systemDefault());
             Toast.makeText(activity,LocaleController.formatString(R.string.HqAiScheduled,

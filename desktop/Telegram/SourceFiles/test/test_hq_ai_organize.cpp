@@ -48,4 +48,7 @@ int main() {
 	assert(HqAi::OrganizePinOrdersMatch(orders, {{"0", QJsonArray{"a", "b"}}}));
 	assert(!HqAi::OrganizePinOrdersMatch(orders, {{"0", QJsonArray{"b", "a"}}}));
 	assert(!HqAi::OrganizePinOrdersMatch(orders, {{"2", QJsonArray{"a"}}}));
+	const auto pins = QJsonArray{"folder:1", "a", "b", "c"};
+	assert(HqAi::OrganizeRemainingPins(pins, {"a", "c", "d"}) == (QJsonArray{"folder:1", "b"}));
+	assert(HqAi::OrganizeRemainingPins(pins, {"d"}) == pins);
 }

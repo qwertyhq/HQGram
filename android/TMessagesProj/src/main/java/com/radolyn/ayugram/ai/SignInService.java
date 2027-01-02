@@ -19,6 +19,7 @@ public final class SignInService extends Service {
     private static SignInService active;
     private static boolean starting;
     private Login login;
+    private volatile int runId;
     private final Runnable timeout = () -> finish(R.string.HqAiTimeout);
 
     static boolean busy() { return starting || active != null; }
@@ -90,7 +91,8 @@ public final class SignInService extends Service {
         active = this;
         AndroidUtilities.runOnUIThread(timeout,300000);
         boolean different = intent.getBooleanExtra("different",false);
-        new Thread(() -> runLogin(different),"HQGram sign-in").start();
+        runId=startId;
+        new Thread(() -> runLogin(different,startId),"HQGram sign-in").start();
         return START_NOT_STICKY;
     }
 
@@ -106,21 +108,42 @@ public final class SignInService extends Service {
             .addAction(0,LocaleController.getString(R.string.Cancel),stop).build());
     }
 
-    private void runLogin(boolean different) {
+    private boolean connected() {
+        // A browser-only VPN or an unvalidated route can still work.
+        try {
+            android.net.ConnectivityManager cm=(android.net.ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
+            if (cm==null) return true;
+            for (android.net.Network network:cm.getAllNetworks()) {
+                android.net.NetworkCapabilities caps=cm.getNetworkCapabilities(network);
+                if (caps==null || caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    || caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)) return true;
+            }
+            return false;
+        } catch (RuntimeException unknown) { return true; }
+    }
+
+    // Cancel owns the listener as soon as it is bound, before the HTTP probe starts.
+    private synchronized Login begin(boolean different,int startId) throws java.io.IOException {
+        if (runId!=startId) return null;
+        login=AiSettings.account.begin(different);
+        return login;
+    }
+
+    private void runLogin(boolean different,int startId) {
         int result = R.string.HqAiLoginError;
         String why = "";
-        try (Login attempt = AiSettings.account.begin(different)) {
-            attempt.reach();
+        try (Login attempt = begin(different,startId)) {
+            if (attempt==null) return;
+            attempt.reach(connected());
             String url = attempt.url(AiSettings.account.get("host"),!different &&
                 AiSettings.account.signedIn() && !AiSettings.account.enabled());
             AndroidUtilities.runOnUIThread(() -> {
-                if (active != this) { attempt.close(); return; }
-                login = attempt;
+                if (active != this || runId!=startId) { attempt.close(); return; }
                 if (!browser(LaunchActivity.instance,url)) finish(R.string.HqAiBrowser);
             });
             Map<String,String> callback = attempt.await(LocaleController.getString(R.string.HqAiReturn));
             AndroidUtilities.runOnUIThread(() -> {
-                if (active != this) return;
+                if (active != this || runId!=startId) return;
                 try {
                     startActivity(new Intent(this,LaunchActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                         | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
@@ -132,20 +155,25 @@ public final class SignInService extends Service {
             if ("declined".equals(e.code)) result = R.string.HqAiDeclined;
             if ("save".equals(e.code)) result = R.string.HqAiSave;
             if (e.status == 403) result = R.string.HqAiRegion;
-            if ("other_account".equals(e.code)) result = R.string.HqAiOtherAccount;
+            if (e.status==0 && "offline".equals(e.code)) result = R.string.VoipOfflineTitle;
+            else if ("other_account".equals(e.code)) result = R.string.HqAiOtherAccount;
             else why = Http.detail(e);
         } catch (Exception e) { why = Http.detail(e); }
         int message = result;
         String code = why;
         AndroidUtilities.runOnUIThread(() -> {
-            if (active == this) finish(message,code);
+            if (active == this && runId==startId) finish(message,code);
         });
     }
 
     private void finish(int message) { finish(message,""); }
     private void finish(int message,String why) {
         AndroidUtilities.cancelRunOnUIThread(timeout);
-        if (login != null) login.close();
+        synchronized (this) {
+            runId=0;
+            if (login != null) login.close();
+            login=null;
+        }
         if (active == this) active = null;
         stopForeground(true);
         stopSelf();

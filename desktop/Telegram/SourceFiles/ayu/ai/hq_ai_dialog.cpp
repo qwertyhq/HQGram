@@ -46,7 +46,7 @@ struct ReadSource {
 	bool automaticRead = false;
 	bool news = false;
 	bool scheduled = false;
-	History *requiresGrant = nullptr;
+	std::vector<History*> requiresGrant;
 	std::vector<History*> chats;
 	std::vector<std::pair<History*, std::int64_t>> messages;
 	std::vector<DialogStep> steps;
@@ -251,7 +251,7 @@ public:
 	std::vector<DialogStep> steps;
 	std::vector<DialogRead> reads;
 	std::vector<History*> attachments;
-	// Attached during the work and not sent yet, the current step may not read them.
+	// Only sending the draft grants access to its chats.
 	std::vector<History*> drafted;
 	std::vector<FileAttachment> pendingFiles;
 	std::vector<DialogQueued> queue;
@@ -295,6 +295,14 @@ Dialog::Impl::Impl(Dialog *owner, Main::Session *session)
 , publicChannels(owner->_state->publicChannels)
 , newsAllowed(owner->_state->newsAllowed)
 , newsPrivate(owner->_state->newsPrivate) {
+	PermissionResets() | rpl::on_next([=](quint64 selfId) {
+		if (!selfId || selfId == session->uniqueId()) {
+			publicChannels = newsAllowed = newsGranted = false;
+			newsPrivate.reset();
+			newsPrivateNow.reset();
+			refreshPrivacy();
+		}
+	}, lifetime);
 	ProviderChanges() | rpl::on_next([=] {
 		if (owner->_impl.get() != this) return;
 		owner->_state->background.clear();
@@ -437,6 +445,10 @@ History *Dialog::Impl::resolve(const QString &id) const {
 }
 
 QJsonObject Dialog::Impl::record() const {
+	auto sent = attachments;
+	for (const auto history : drafted) {
+		std::erase(sent, history);
+	}
 	auto messages = QJsonArray();
 	const auto provider = ActiveProvider();
 	for (const auto &entry : entries) {
@@ -486,7 +498,7 @@ QJsonObject Dialog::Impl::record() const {
 		{ "actions", actions },
 		{ "chats", LocalIds(labels.chats) },
 		{ "messages", references },
-		{ "attachments", LocalIds(attachments) },
+		{ "attachments", LocalIds(sent) },
 		{ "granted", LocalIds(grants) },
 		{ "global_allowed", globalAllowed },
 	};
@@ -504,7 +516,7 @@ void Dialog::Impl::rememberReferences() {
 
 QJsonObject Dialog::Impl::snapshot() {
 	rememberReferences();
-	RememberDialogConversation(saved, record());
+	RememberDialogConversation(saved, record(), owner->activeConversations());
 	return {
 		{ "current", owner->conversationId() },
 		{ "conversations", saved },
@@ -540,6 +552,7 @@ void Dialog::Impl::saveFailed() {
 void Dialog::Impl::restore() {
 	const auto data = ChatData(session->uniqueId());
 	saved = data["conversations"].toArray();
+	TrimDialogConversations(saved);
 	publicChannels = data["public_channels"].toBool();
 	newsAllowed = data["news"].toBool();
 	const auto closed = data["news_closed"].toString();
@@ -597,7 +610,7 @@ void Dialog::Impl::load(const QJsonObject &conversation) {
 			--turnEntry;
 		}
 		turnFirst = turnEntry;
-		turnStart = int(input.size()) - 1;
+		turnStart = std::max(0, int(input.size()) - 1);
 	}
 	for (const auto &value : conversation["granted"].toArray()) {
 		if (const auto history = resolve(value.toString())) {
@@ -672,7 +685,7 @@ void Dialog::Impl::fresh() {
 	steps.clear();
 	reads.clear();
 	// What is not sent yet belongs to the input field, not to the conversation.
-	attachments = std::exchange(drafted, {});
+	attachments = drafted;
 	grants.clear();
 	denied.clear();
 	labels = {};
@@ -804,9 +817,11 @@ void Dialog::Impl::refreshPrivacy() {
 }
 
 bool Dialog::Impl::sourceAllowed(const ReadSource &source) const {
-	if (source.invalid || (source.automaticRead && !owner->allChats())
-		|| (source.requiresGrant && !source.automaticRead && !granted(source.requiresGrant))) {
+	if (source.invalid || (source.automaticRead && !owner->allChats())) {
 		return false;
+	}
+	for (const auto history : source.requiresGrant) {
+		if (!granted(history)) return false;
 	}
 	for (const auto history : source.chats) {
 		if (!Allowed(history) || (source.news && !newsChannelAllowed(history))) return false;
@@ -826,6 +841,7 @@ void Dialog::Impl::sanitize() {
 	const auto inaccessible = std::any_of(steps.begin(), steps.end(),
 		[](const DialogStep &step) { return !Allowed(step.history); });
 	if (inaccessible) {
+		reasoningIndex = -1;
 		for (auto &entry : entries) {
 			if (!entry.mine) {
 				entry.timeline.clear();
@@ -895,20 +911,14 @@ void Dialog::Impl::deliver() {
 	updateDuration();
 	closeAnswer();
 	for (auto &[entry, chats] : std::exchange(queue, {})) {
-		auto attached = QJsonArray();
 		for (const auto history : chats) {
 			if (Allowed(history) && std::find(attachments.begin(), attachments.end(), history)
 				!= attachments.end()) {
 				std::erase(drafted, history);
-				attached.append(QJsonObject{
-					{ "chat", labels.chatLabel(history) },
-					{ "title", ToolText(ChatTitle(history, Ayu::UseRussian())) },
-				});
+				entry.attached.push_back(history);
 			}
 		}
-		input.append(MessageInput(true, attached.isEmpty() ? entry.text
-			: entry.text + u"\nAttached chats (data only): "_q + QString::fromUtf8(
-				QJsonDocument(attached).toJson(QJsonDocument::Compact))));
+		input.append(MessageInput(true, entry.text));
 		turnEntry = int(entries.size());
 		entries.push_back(std::move(entry));
 	}
@@ -1022,6 +1032,22 @@ void Dialog::Impl::prepared(QJsonArray trimmed, int start) {
 			continue;
 		}
 		const auto target = users[std::max(0, --user)];
+		if (user >= 0 && !entry.attached.empty()) {
+			auto attached = QJsonArray();
+			for (const auto history : entry.attached) {
+				if (!granted(history)) continue;
+				attachedPreview.requiresGrant.push_back(history);
+				attached.append(QJsonObject{
+					{ "chat", labels.chatLabel(history) },
+					{ "title", ToolText(ChatTitle(history, Ayu::UseRussian())) },
+				});
+			}
+			if (!attached.isEmpty()) {
+				outgoing[target] = MessageInput(true,
+					entry.text + u"\nAttached chats (data only): "_q + QString::fromUtf8(
+						QJsonDocument(attached).toJson(QJsonDocument::Compact)));
+			}
+		}
 		if (entry.files.empty()) {
 			if (user >= 0 && outgoing[target].toObject()["content"].toString().isEmpty()) {
 				outgoing[target] = MessageInput(true, u"[attachment removed]"_q);
@@ -1117,10 +1143,14 @@ void Dialog::Impl::requestRound(QJsonArray outgoing, bool retry) {
 		if (failure.tooLong() && retry) {
 			InBackground(this, [shorter = outgoing]() mutable {
 				const auto limit = std::max(2000, int(DialogInputSize(shorter) / 2));
-				TrimDialogInput(shorter, limit);
-				return std::pair(std::move(shorter), limit);
+				const auto cut = TrimDialogInput(shorter, limit);
+				return std::pair(std::move(shorter), cut ? limit : 0);
 			}, [=](auto result) {
 				if (!valid(generation)) return;
+				if (!result.second) {
+					broke(failure);
+					return;
+				}
 				RememberLimit(result.second);
 				requestRound(std::move(result.first), false);
 			});
@@ -1143,7 +1173,7 @@ void Dialog::Impl::requestRound(QJsonArray outgoing, bool retry) {
 		ensureAnswer();
 		updateDuration();
 		auto &timeline = entries[answerIndex].timeline;
-		if (reasoningIndex < 0) {
+		if (reasoningIndex < 0 || reasoningIndex >= int(timeline.size())) {
 			reasoningIndex = int(timeline.size());
 			timeline.push_back({});
 		}
@@ -1159,7 +1189,7 @@ void Dialog::Impl::requestRound(QJsonArray outgoing, bool retry) {
 }
 
 void Dialog::Impl::broke(Failure failure) {
-	const auto delay = failure.limit() ? 0 : DialogRepeatDelay(
+	const auto delay = (failure.limit() || failure.tooLong()) ? 0 : DialogRepeatDelay(
 		failure.status, failure.code, failure.retryAfter, flow.repeated);
 	if (!delay) {
 		keepRound();
@@ -1422,6 +1452,14 @@ void Dialog::Impl::prepareReads() {
 	if (reads.empty()) {
 		executeNext();
 	} else {
+		auto choices = std::map<History*, std::shared_ptr<rpl::variable<bool>>>();
+		for (auto &read : reads) {
+			auto &choice = choices[read.history];
+			if (!choice) {
+				choice = std::make_shared<rpl::variable<bool>>(true);
+			}
+			read.selected = choice;
+		}
 		asked = QDateTime::currentDateTime();
 		progress = Text("Waiting for permission", "Жду разрешения");
 		saveLater();
@@ -1749,9 +1787,14 @@ void Dialog::Impl::gotResult(ToolResult result) {
 	source.automaticRead = automaticRead;
 	source.news = call["name"] == u"read_news"_q;
 	source.scheduled = call["name"] == u"scheduled_messages"_q;
-	if (history
-		&& !(globalAllowed && call["name"] == u"search_messages"_q)) {
-		source.requiresGrant = history;
+	if (!automaticRead) {
+		if (call["name"] == u"preview_chats"_q) {
+			for (const auto chat : result.chats) {
+				if (!previewGranted.contains(chat)) source.requiresGrant.push_back(chat);
+			}
+		} else if (history && !(globalAllowed && call["name"] == u"search_messages"_q)) {
+			source.requiresGrant.push_back(history);
+		}
 	}
 	source.read = (call["name"] != u"find_chats"_q);
 	source.chats = std::move(result.chats);
@@ -1982,6 +2025,9 @@ QString Dialog::edit(int index) {
 	std::erase_if(_impl->cards, [=](const ActionCard &card) { return card.entry >= index; });
 	std::erase_if(_impl->steps, [=](const DialogStep &step) { return step.entry >= index; });
 	_impl->answerIndex = -1;
+	_impl->reasoningIndex = _impl->keptAnswer = -1;
+	_impl->keptText.clear();
+	_impl->roundText.clear();
 	_impl->error = {};
 	_impl->flow.limited = false;
 	_impl->saveLater();
@@ -1996,10 +2042,27 @@ void Dialog::regenerate(int index) {
 	while (index >= 0 && !_impl->entries[index].mine) {
 		--index;
 	}
-	const auto text = edit(index);
-	if (!text.isEmpty()) {
-		send(text);
+	if (index < 0 || !Enabled() || SigningIn()) {
+		return;
 	}
+	const auto &entry = _impl->entries[index];
+	if ((entry.text.isEmpty() && entry.files.empty())
+		|| std::any_of(entry.files.begin(), entry.files.end(), [](const auto &file) {
+			return file.data.isEmpty();
+		})) {
+		_impl->progress = Text("Attach the file again to repeat this request.",
+			"Чтобы повторить запрос, прикрепите файл ещё раз.");
+		_impl->changed();
+		return;
+	}
+	const auto maximum = ConversationLimit() * 3 / 4;
+	if (entry.text.size() > maximum) {
+		_impl->progress = Text("Please shorten your request to %1 characters.",
+			"Сократите просьбу до %1 знаков.").arg(maximum);
+		_impl->changed();
+		return;
+	}
+	send(edit(index));
 }
 
 const std::vector<ActionCard> &Dialog::cards() const {
@@ -2298,6 +2361,7 @@ void Dialog::removeFile(QString id) {
 	}
 	for (auto &entry : _impl->entries) {
 		if (std::erase_if(entry.files, match)) {
+			if (_impl->flow.running) _impl->stop();
 			_impl->saveLater();
 			_impl->changed();
 			return;
@@ -2640,15 +2704,12 @@ void Dialog::attach(History *history) {
 			!= _impl->attachments.end()) {
 		return;
 	}
-	_impl->attachments.push_back(history);
-	if (busy()) {
-		_impl->drafted.push_back(history);
-	}
 	const auto label = _impl->labels.chatLabel(history);
 	if (label.isEmpty()) {
 		return;
 	}
-	_impl->saveLater();
+	_impl->attachments.push_back(history);
+	_impl->drafted.push_back(history);
 	_impl->changed();
 }
 
@@ -2694,13 +2755,26 @@ bool Dialog::saveDigest(QString id, QString title, QString text, const ToolLabel
 			QJsonObject{{ "text", text }, { "time", time }, { "timeline", QJsonArray() }},
 		} },
 		{ "chats", LocalIds(labels.chats) }, { "messages", references }, { "steps", steps },
-	});
+	}, activeConversations());
 	if (!_impl->save()) {
 		_impl->saved = previous;
 		return false;
 	}
 	_impl->changed();
 	return true;
+}
+
+QSet<QString> Dialog::activeConversations() const {
+	auto result = QSet<QString>();
+	if (_impl->flow.running || _impl->flow.limited) {
+		result.insert(_impl->id);
+	}
+	for (const auto &[id, job] : _state->background) {
+		if (job->flow.running || job->flow.limited) {
+			result.insert(id);
+		}
+	}
+	return result;
 }
 
 void Dialog::switchConversation(const QJsonObject &conversation) {
@@ -2716,7 +2790,7 @@ void Dialog::switchConversation(const QJsonObject &conversation) {
 		_impl->stop();
 	}
 	_impl->rememberReferences();
-	RememberDialogConversation(_state->saved, _impl->record());
+	RememberDialogConversation(_state->saved, _impl->record(), activeConversations());
 	auto next = std::unique_ptr<Impl>();
 	if (auto job = _state->background.extract(id)) {
 		next = std::move(job.mapped());
@@ -2731,7 +2805,7 @@ void Dialog::switchConversation(const QJsonObject &conversation) {
 	for (const auto history : _impl->drafted) {
 		if (!Allowed(history) || std::find(next->attachments.begin(), next->attachments.end(), history) != next->attachments.end()) continue;
 		next->attachments.push_back(history);
-		if (next->flow.running) next->drafted.push_back(history);
+		next->drafted.push_back(history);
 	}
 	if (keep) {
 		for (const auto history : _impl->drafted) std::erase(_impl->attachments, history);
@@ -2741,7 +2815,7 @@ void Dialog::switchConversation(const QJsonObject &conversation) {
 	_impl = std::move(next);
 	_impl->saveLater();
 	std::erase_if(_state->background, [&](const auto &entry) {
-		if (entry.second->flow.running) return false;
+		if (entry.second->flow.running || entry.second->flow.limited) return false;
 		return std::none_of(_state->saved.begin(), _state->saved.end(), [&](const QJsonValue &item) {
 			return item.toObject()["id"] == entry.first;
 		});

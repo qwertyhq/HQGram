@@ -27,6 +27,11 @@ public class ConversationTest {
         Conversation restored=new Gson().fromJson(new Gson().toJson(c),Conversation.class);
         assertEquals(1,restored.number(-10,1));
         assertEquals(planned,restored.number(-10,1,true));
+        assertTrue(restored.linkable(1));
+        assertFalse(restored.linkable(planned));
+        assertFalse(restored.linkable(0));
+        assertThrows(IllegalArgumentException.class,()->restored.before("c1",planned));
+        assertEquals(1,restored.before("c1",planned,true));
         assertEquals(20002,restored.number(-11,1));
     }
 
@@ -115,6 +120,36 @@ public class ConversationTest {
         call.addProperty("namespace","telegram");
         call.addProperty("arguments",args);
         return new ChatTools.Job(call,c);
+    }
+
+    @Test public void withdrawingAChatOnlyRemovesGeneratedContext() {
+        String question="Look here\nAttached chats (data only): my own text";
+        JsonObject row=ReadTools.message("user",question);
+        ReadTools.Attached attached=new ReadTools.Attached(question);
+        attached.titles.put(1L,JsonParser.parseString("{\"title\":\"first\"}").getAsJsonObject());
+        attached.titles.put(2L,JsonParser.parseString("{\"title\":\"second\"}").getAsJsonObject());
+        attached.write(row);
+        assertTrue(attached.prune(row,id->id==2));
+        assertFalse(Http.str(row,"content").contains("first"));
+        assertTrue(Http.str(row,"content").contains("second"));
+        assertTrue(attached.prune(row,id->false));
+        assertEquals(question,Http.str(row,"content"));
+    }
+
+    @Test public void scheduledAndHistoryGrantsAreIndependent() {
+        Conversation c=new Conversation();
+        c.label(11);
+        String args="{\"chat\":\"c1\"}";
+        c.granted.add(11L);
+        c.attached.add(11L);
+        assertFalse(job(c,"scheduled_messages",args).allowed);
+        c.resetPermissions();
+        c.scheduledGranted.add(11L);
+        Conversation restored=new Gson().fromJson(new Gson().toJson(c.copy(false)),Conversation.class);
+        assertTrue(job(restored,"scheduled_messages",args).allowed);
+        assertFalse(restored.allows(11,false));
+        restored.resetPermissions();
+        assertFalse(job(restored,"scheduled_messages",args).allowed);
     }
 
     @Test public void previewIsNotReadPermission() {

@@ -351,9 +351,10 @@ public:
 			bool tools,
 			std::function<void()> sent = {},
 			std::function<void(QString)> reasoning = {},
-			bool sort = false, std::function<bool()> allowed = {}) {
+			bool sort = false, std::function<bool()> allowed = {},
+			bool batch = false) {
 		_sort = sort;
-		_batch = !tools && bool(allowed);
+		_batch = batch;
 		_allowed = std::move(allowed);
 		_reasoning = std::move(reasoning);
 		_sent = std::move(sent);
@@ -631,8 +632,8 @@ private:
 
 	void complete(const QJsonArray &calls) {
 		if (!_tools && std::any_of(calls.begin(), calls.end(),
-				[this](const QJsonValue &item) {
-					return !_batch || item.toObject()["type"] != u"reasoning"_q;
+				[](const QJsonValue &item) {
+					return item.toObject()["type"] != u"reasoning"_q;
 				})) {
 			auto failure = Failure();
 			failure.code = u"unexpected_tool_call"_q;
@@ -1056,15 +1057,17 @@ QObject *Generate(
 		QString instructions,
 		std::function<void(QString)> snapshot,
 		std::function<void(Failure)> error,
-		std::function<void()> done) {
+		std::function<void()> done,
+		std::function<bool()> allowed) {
 	auto operation = new Operation(context);
 	QTimer::singleShot(0, operation, [=,
 			input = std::move(input), instructions = std::move(instructions),
 			snapshot = std::move(snapshot), error = std::move(error),
-			done = std::move(done)]() mutable {
+			done = std::move(done), allowed = std::move(allowed)]() mutable {
 		operation->generate(std::move(input), std::move(instructions),
 			std::move(snapshot), std::move(error),
-			[done = std::move(done)](QJsonArray) { done(); }, false);
+			[done = std::move(done)](QJsonArray) { done(); }, false,
+			{}, {}, false, std::move(allowed));
 	});
 	return operation;
 }
@@ -1086,7 +1089,7 @@ static QObject *GenerateBatch(
 		operation->generate(std::move(input), std::move(instructions),
 			std::move(snapshot), std::move(error),
 			[done = std::move(done)](QJsonArray) { done(); }, false,
-			{}, {}, sorting, std::move(allowed));
+			{}, {}, sorting, std::move(allowed), true);
 	});
 	return operation;
 }

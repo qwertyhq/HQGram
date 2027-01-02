@@ -102,7 +102,7 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
         ayuStoryGhostAccount = account;
         hqViewerOwner = UserConfig.getInstance(account).getClientUserId();
         ayuStoryGhost = com.radolyn.ayugram.ghost.AyuStoryControls.begin(account);
-        com.radolyn.ayugram.ghost.StoryPrivacy.set(hqViewerOwner, true);
+        com.radolyn.ayugram.ghost.StoryPrivacy.hide(hqViewerOwner);
         try { open.run(); } finally { if (!isShowing) endAyuStoryGhost(); }
     }
     private boolean ayuStoryPromptPending;
@@ -402,7 +402,7 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
             if (temporary) {
                 ayuStoryGhostAccount = account;
                 hqViewerOwner = UserConfig.getInstance(account).getClientUserId();
-                com.radolyn.ayugram.ghost.StoryPrivacy.set(hqViewerOwner, true);
+                com.radolyn.ayugram.ghost.StoryPrivacy.hide(hqViewerOwner);
                 ayuStoryGhost = com.radolyn.ayugram.ghost.AyuStoryControls.begin(account);
             }
             openInner(account, context, storyItem, peerIds, position, storiesList, userStories, placeProvider, reversed);
@@ -2722,7 +2722,7 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
     private void endAyuStoryGhost() {
         com.radolyn.ayugram.ghost.AyuStoryControls.end(ayuStoryGhostAccount, ayuStoryGhost);
         ayuStoryGhost = null;
-        com.radolyn.ayugram.ghost.StoryPrivacy.set(hqViewerOwner, null);
+        com.radolyn.ayugram.ghost.StoryPrivacy.clear(hqViewerOwner);
         hqViewerOwner = 0;
     }
 
@@ -2731,8 +2731,12 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
         endAyuStoryGhost();
         hqViewerOwner = UserConfig.getInstance(currentAccount).getClientUserId();
         ayuStoryGhostAccount = currentAccount;
-        if (next) ayuStoryGhost = com.radolyn.ayugram.ghost.AyuStoryControls.begin(currentAccount);
-        com.radolyn.ayugram.ghost.StoryPrivacy.set(hqViewerOwner, next);
+        if (next) {
+            ayuStoryGhost = com.radolyn.ayugram.ghost.AyuStoryControls.begin(currentAccount);
+            com.radolyn.ayugram.ghost.StoryPrivacy.hide(hqViewerOwner);
+        } else {
+            com.radolyn.ayugram.ghost.StoryPrivacy.show(hqViewerOwner, peer);
+        }
         return next;
     }
 

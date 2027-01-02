@@ -2753,7 +2753,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             drawReactionMention = false;
             drawPollVotesMention = false;
         } else if (printingString == null && !draftVoice && draftMessage == null && currentDialogFolderId == 0
-                && com.radolyn.ayugram.filters.AyuMessageFilters.hide(currentAccount, message)) {
+                && com.radolyn.ayugram.filters.AyuMessageFilters.hide(currentAccount, message, groupMessages)) {
             thumbsCount = 0;
             if (isForumCell()) buttonString = getString(R.string.AyuFilterHidden);
             else messageString = getString(R.string.AyuFilterHidden);
@@ -5718,7 +5718,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             sb.append(". ");
         }
         // AyuGram
-        if (message == null || currentDialogFolderId != 0 || com.radolyn.ayugram.filters.AyuMessageFilters.hide(currentAccount, message)) {
+        if (message == null || currentDialogFolderId != 0 || com.radolyn.ayugram.filters.AyuMessageFilters.hide(currentAccount, message, groupMessages)) {
             event.setContentDescription(sb);
             setContentDescription(sb);
             return;

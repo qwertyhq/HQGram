@@ -13,6 +13,8 @@
 
 using ID = long long;
 
+enum class ArchiveMedia { None, Photo, Video, File };
+
 class AyuMessageBase {
 public:
 	ID fakeId = 0;

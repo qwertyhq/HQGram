@@ -27,6 +27,10 @@ public final class ExportPolicy {
         return source!=0 && source==actual && !secret && !locked && !inaccessible && !restricted
             && !messageRestricted && !deleted && !old && !ephemeral && !paid && !unsupported;
     }
+    static CharSequence content(CharSequence caption,CharSequence label,String raw,boolean showSaved) {
+        if (showSaved) return raw;
+        return caption!=null?caption:label;
+    }
     public static boolean fits(int width,int height) {
         return width>0 && height>0 && width<=2048 && height<=16384 && (long)width*height<=12_000_000;
     }

@@ -26,13 +26,14 @@ public class SelectionTest {
 
     @Test public void allChatVetoesAreIndependent() {
         assertTrue(Selection.chat(-1,false,false,false,false,false));
-        for (long d:new long[]{777000,0}) assertFalse(Selection.chat(d,false,false,false,false,false));
+        for (long d:new long[]{777000,489000,0}) assertFalse(Selection.chat(d,false,false,false,false,false));
         for (int i=0;i<5;i++) assertFalse(Selection.chat(-1,i==0,i==1,i==2,i==3,i==4));
     }
 
     @Test public void rejectForeignDeletedPaidProtectedOldTemporaryAndService() {
         assertTrue(Selection.allowed(5,5,false,false,false,false,false,false));
         assertFalse(Selection.allowed(777000,777000,false,false,false,false,false,false));
+        assertFalse(Selection.allowed(489000,489000,false,false,false,false,false,false));
         assertFalse(Selection.allowed(5,6,false,false,false,false,false,false));
         for (int i=0;i<6;i++) assertFalse(Selection.allowed(5,5,i==0,i==1,i==2,i==3,i==4,i==5));
     }

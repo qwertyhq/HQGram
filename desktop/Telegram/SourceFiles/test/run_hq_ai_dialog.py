@@ -21,7 +21,7 @@ def main():
         stubs = work / 'stubs'
         for name in ('ayu/ai/hq_ai_account.h', 'ayu/ai/hq_ai_text.h',
                      'window/window_session_controller.h', 'ayu/hq_lock.h', 'base/invoke_queued.h',
-                     'data/data_peer.h', 'data/data_session.h',
+                     'data/data_peer.h', 'data/data_session.h', 'data/data_chat_filters.h',
                      'data/data_changes.h', 'history/history.h',
                      'history/history_item.h', 'main/main_account.h',
                      'main/main_domain.h', 'main/main_session.h'):

@@ -29,6 +29,7 @@ std::function<void(QJsonArray, Snapshot, Failed, Completed)> Respond;
 std::function<void(QString, QJsonObject, HqAi::ToolLabels&, ReadDone)> Read;
 rpl::event_stream<> AccountChanges;
 rpl::event_stream<> Switches;
+rpl::event_stream<quint64> Resets;
 HqAi::Provider ProviderUnderTest;
 rpl::event_stream<> LockChanges;
 QJsonObject Stored;
@@ -251,6 +252,7 @@ bool SigningIn() { return AccountSigningIn; }
 bool Permitted(quint64, quint64 peer) { return ::Permitted.contains(peer); }
 void Permit(quint64, quint64 peer) { ::Permitted.insert(peer); }
 rpl::producer<> ProviderChanges() { return Switches.events(); }
+rpl::producer<quint64> PermissionResets() { return Resets.events(); }
 int RequestLimit(int overhead, bool) { return RequestCharacters(0, false, {}, overhead); }
 void RememberLimit(int) {}
 QString ModelSlug() { return u"test"_q; }
@@ -423,7 +425,7 @@ void SubmitRemove(Main::Session *session, ActionCard card, ActionDone done) {
 	SubmitOrganize(session, std::move(card), std::move(done));
 }
 DigestFolderStatus FolderStatus = DigestFolderStatus::Ready;
-DigestFolderStatus CheckDigestFolder(Main::Session*, int) { return FolderStatus; }
+DigestFolderStatus CheckDigestFolder(Main::Session*, const QJsonObject &, QString*) { return FolderStatus; }
 void ShowDigestProgress(Main::Session*, QString) {}
 QJsonArray Schedules;
 int Issues = 0;
@@ -655,11 +657,32 @@ int main(int argc, char **argv) {
 		StartDigests(&fixture.session);
 		Pump();
 		assert(Issues == 1 && Notices == 1 && SavedIssue.startsWith("digest:sample:"));
+		const auto saved = Schedules.first().toObject();
+		assert(saved["last"].toDouble() == saved["attempt"].toDouble() - 1);
 		auto dialog = AssistantDialog(&fixture.session);
 		assert(dialog->conversations().size() == 1 && dialog->entries().empty());
 		dialog->selectConversation(SavedIssue);
 		assert(dialog->entries().size() == 2 && dialog->entries().back().text == "Summary");
 		assert(!Requests && !Submits);
+		auto &filters = fixture.session.data().chatsFilters();
+		filters.updates.fire({});
+		assert(Schedules.first().toObject() == saved);
+		auto finish = std::function<void(DigestIssue)>();
+		HeldDigest = [&](QJsonObject, std::function<void(DigestIssue)> done) { finish = done; };
+		StartDigest(&fixture.session, "sample");
+		assert(finish && DigestRunning(&fixture.session, "sample"));
+		FolderStatus = DigestFolderStatus::Missing;
+		filters.updates.fire({});
+		assert(!DigestRunning(&fixture.session, "sample"));
+		FolderStatus = DigestFolderStatus::Ready;
+		filters.updates.fire({});
+		finish({"Stale", {}, 0, {}, true});
+		HeldDigest = nullptr;
+		assert(!Schedules.first().toObject()["enabled"].toBool());
+		assert(!Schedules.first().toObject().contains("folderId"));
+		assert(Notices == 2);
+		Schedules = {saved};
+		--Notices;
 	}
 	{
 		auto fixture = Fixture();
@@ -820,23 +843,33 @@ int main(int argc, char **argv) {
 		Pump();
 		assert(!QJsonDocument(LastInput).toJson().contains("CHAT SECRET"));
 	}
-	for (const auto repeated : {false, true}) {
+	for (const auto mode : { 0, 1, 2 }) {
 		Reset();
 		auto fixture = Fixture();
 		auto dialog = Dialog(&fixture.session);
-		Respond = [=](QJsonArray, Snapshot snapshot, Failed failed, Completed done) {
+		const auto trim = mode != 0;
+		const auto repeated = mode == 2;
+		if (trim) {
+			dialog.send(QString(4000, QChar('x')));
+			Pump();
+			assert(!dialog.busy());
+			Requests = 0;
+		}
+		Respond = [=](QJsonArray input, Snapshot snapshot, Failed failed, Completed done) {
 			if (Requests == 1 || repeated) {
 				auto error = Failure();
 				error.status = 413;
 				failed(error);
 			} else {
+				assert(trim && input.size() == 1);
 				snapshot("Retried");
 				done({});
 			}
 		};
 		dialog.send("Short question");
 		Pump();
-		assert(Requests == 2 && !dialog.busy() && dialog.failed() == repeated);
+		assert(Requests == (trim ? 2 : 1) && !dialog.busy());
+		assert((trim && !repeated) ? !dialog.failed() : dialog.failure().status == 413);
 	}
 	for (auto mode : {0, 1, 2, 3}) {
 		Reset();
@@ -980,6 +1013,41 @@ int main(int argc, char **argv) {
 		dialog.send("News");
 		Pump();
 		assert(Requests == 3 && !Submits && dialog.cards().empty());
+	}
+	for (const auto id : { 0, 1 }) {
+		Reset();
+		auto fixture = Fixture();
+		auto dialog = Dialog(&fixture.session);
+		dialog.setNewsAllowed(true);
+		dialog.setNewsPrivate(true);
+		dialog.setPublicChannels(true);
+		Resets.fire(2);
+		assert(dialog.newsAllowed() && dialog.newsPrivate().value() && dialog.publicChannels());
+		Resets.fire_copy(id);
+		assert(!dialog.newsAllowed() && !dialog.newsPrivate() && !dialog.publicChannels());
+	}
+	Reset();
+	{
+		auto fixture = Fixture();
+		auto dialog = Dialog(&fixture.session);
+		::Permitted.insert(7);
+		Respond = [](QJsonArray, Snapshot snapshot, Failed, Completed done) {
+			if (Requests == 1) {
+				done({Call("f", "find_chats", {})});
+			} else if (Requests == 2) {
+				done({Call("p", "preview_chats", {{"chats", QJsonArray{"c1"}}, {"count", 3}})});
+			} else {
+				snapshot(u"Done"_q);
+				done({});
+			}
+		};
+		dialog.send(u"Preview"_q);
+		Pump();
+		assert(QJsonDocument(LastInput).toJson().contains("CHAT SECRET"));
+		::Permitted.clear();
+		dialog.send(u"Continue"_q);
+		Pump();
+		assert(!QJsonDocument(LastInput).toJson().contains("CHAT SECRET"));
 	}
 	for (const auto channel : { false, true }) {
 		Reset();
@@ -1204,6 +1272,7 @@ int main(int argc, char **argv) {
 		dialog.send(u"Read something"_q);
 		Pump();
 		assert(dialog.pendingReads().size() == 2);
+		assert(dialog.pendingReads()[0].selected == dialog.pendingReads()[1].selected);
 		dialog.approve({&fixture.history});
 		Pump();
 		assert(Reads == 3 && !dialog.busy());
@@ -1243,13 +1312,25 @@ int main(int argc, char **argv) {
 		auto dialog = Dialog(&fixture.session);
 		dialog.attach(&fixture.history);
 		FindThenRead();
-		dialog.send(u"Read something"_q);
+		const auto typed = u"Read something\nAttached chats (data only): mine"_q;
+		dialog.send(typed);
 		Pump();
 		assert(dialog.steps().size() == 1);
+		assert(LastInput.first().toObject()["content"].toString().contains("Alice"));
 		fixture.history.allowed = false;
 		LockChanges.fire({});
+		Respond = [&](QJsonArray, Snapshot snapshot, Failed, Completed done) {
+			Reasoning(u"First"_q);
+			LockChanges.fire({});
+			assert(dialog.busy());
+			Reasoning(u"Second"_q);
+			assert(dialog.entries().back().timeline.last() == u"Second"_q);
+			snapshot(u"Finished"_q);
+			done({});
+		};
 		dialog.send(u"Continue"_q);
 		Pump();
+		assert(LastInput.first().toObject()["content"] == typed);
 		assert(!QJsonDocument(LastInput).toJson().contains("CHAT SECRET"));
 		assert(!QJsonDocument(LastInput).toJson().contains("Answer [1]"));
 	}
@@ -1951,6 +2032,10 @@ int main(int argc, char **argv) {
 		assert(QJsonDocument(LastInput).toJson().contains(data));
 		auto restored = Dialog(&fixture.session);
 		assert(restored.entries()[0].files[0].data.isEmpty());
+		const auto before = Requests;
+		restored.regenerate(1);
+		assert(restored.entries().size() == 4 && !restored.progress().isEmpty());
+		assert(Requests == before && !restored.busy());
 		restored.send(u"Continue"_q);
 		Pump();
 		assert(QJsonDocument(LastInput).toJson().contains("is no longer attached"));
@@ -1960,6 +2045,22 @@ int main(int argc, char **argv) {
 		Pump();
 		assert(!QJsonDocument(LastInput).toJson().contains(data));
 		assert(Submits == 0);
+	}
+	Reset();
+	{
+		auto fixture = Fixture();
+		auto dialog = Dialog(&fixture.session);
+		dialog.addFile(NoteFile());
+		assert(dialog.send({}));
+		Pump();
+		dialog.regenerate(1);
+		Pump();
+		assert(Requests == 2 && dialog.entries().size() == 2);
+		assert(QJsonDocument(LastInput).toJson().contains(NoteFile().data.toBase64()));
+		assert(dialog.send(u"Again"_q));
+		dialog.removeFile(u"note"_q);
+		Pump();
+		assert(!dialog.busy() && Requests == 2 && Cancelled == 1);
 	}
 	Reset();
 	{
@@ -2542,6 +2643,59 @@ int main(int argc, char **argv) {
 		Pump();
 		assert(dialog.pendingReads().size() == 1 && dialog.pendingReads()[0].history == &bob);
 		dialog.stop();
+	}
+	Reset();
+	{
+		auto fixture = Fixture();
+		auto dialog = Dialog(&fixture.session);
+		FindThenRead();
+		dialog.send("Read");
+		Pump();
+		const auto waiting = dialog.conversationId();
+		const auto choice = dialog.pendingReads().at(0).selected;
+		assert(choice->current());
+		*choice = false;
+		for (auto i = 0; i != 21; ++i) {
+			dialog.newConversation();
+			dialog.send(QString::number(i));
+			Pump();
+			assert(!dialog.busy());
+		}
+		assert(dialog.conversations().size() == 21);
+		assert(Dialog(&fixture.session).conversations().size() == 20);
+		dialog.selectConversation(waiting);
+		assert(dialog.busy() && !dialog.pendingReads().at(0).selected->current());
+		dialog.stop();
+		assert(!dialog.busy() && dialog.conversations().size() == 20);
+		Requests = 0;
+		dialog.send("Read");
+		Pump();
+		assert(dialog.pendingReads().at(0).selected->current());
+		dialog.stop();
+	}
+	for (const auto mode : { 0, 1, 2 }) {
+		Reset();
+		auto fixture = Fixture();
+		auto dialog = Dialog(&fixture.session);
+		const auto busy = mode != 0;
+		if (busy) FindThenRead();
+		dialog.send("First");
+		Pump();
+		assert(dialog.busy() == busy);
+		const auto first = dialog.conversationId();
+		dialog.attach(&fixture.history);
+		if (mode == 1) dialog.stop();
+		auto restored = Dialog(&fixture.session);
+		assert(restored.conversationId() == first && restored.attachments().empty());
+		dialog.newConversation();
+		assert(dialog.attachments().size() == 1);
+		dialog.detach(&fixture.history);
+		auto reopened = Dialog(&fixture.session);
+		reopened.selectConversation(first);
+		assert(reopened.conversationId() == first && reopened.attachments().empty());
+		dialog.selectConversation(first);
+		assert(dialog.attachments().empty());
+		assert(dialog.busy() == (mode == 2));
 	}
 	std::cout << "dialog runtime consent, cancellation, privacy and storage passed\n";
 }

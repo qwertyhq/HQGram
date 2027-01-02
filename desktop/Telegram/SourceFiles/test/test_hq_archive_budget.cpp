@@ -43,6 +43,14 @@ int main(int argc, char **argv) {
 	WriteFile(text, 100, 5);
 	const auto link = root + QString::fromLatin1("/hq-link.bin");
 	assert(QFile::link(text, link));
+#ifndef Q_OS_WIN
+	const auto linked = temporary.path() + QString::fromLatin1("/linked");
+	assert(QFile::link(root, linked));
+	assert(!Ayu::Archive::Budget::Prune(linked, {}));
+	assert(Ayu::Archive::Budget::Resolve(linked, oldest).isEmpty());
+	Ayu::Archive::Budget::Enforce(linked, 1);
+	assert(QFile::exists(oldest));
+#endif
 	assert(Ayu::Archive::Budget::Size(root) == 21);
 	Ayu::Archive::Budget::Enforce(root, 0);
 	assert(Ayu::Archive::Budget::Size(root) == 21);
@@ -60,6 +68,10 @@ int main(int argc, char **argv) {
 	const auto missing = root + QString::fromLatin1("/hq-missing.bin");
 	assert(!Ayu::Archive::Budget::Copy(text + QString::fromLatin1("-missing"), missing));
 	assert(!QFile::exists(missing));
+	assert(!Ayu::Archive::Budget::Copy(missing, copied, {}, true));
+	assert(QFileInfo(copied).size() == 100);
+	assert(Ayu::Archive::Budget::Copy(newest, copied, {}, true));
+	assert(QFileInfo(copied).size() == 9);
 	const auto memory = root + QString::fromLatin1("/hq-memory.bin");
 	assert(Ayu::Archive::Budget::Copy({}, memory, QByteArray("photo bytes")));
 	assert(QFileInfo(memory).size() == 11);

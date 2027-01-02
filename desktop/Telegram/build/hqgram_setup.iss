@@ -1,5 +1,4 @@
 #define Name "HQGram Desktop"
-#define VersionString "7.6.0"
 #define Repo "https://github.com/qwertyhq/HQGram"
 #define ReleasePath "..\..\out\Release"
 

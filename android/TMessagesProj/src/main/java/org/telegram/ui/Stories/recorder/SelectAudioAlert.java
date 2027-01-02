@@ -460,6 +460,7 @@ public class SelectAudioAlert extends BottomSheetWithRecyclerListView implements
 
     private int nextSearchRate;
     private boolean sharedAudioHasMore;
+    private final com.radolyn.ayugram.lock.HiddenPages sharedAudioPages = new com.radolyn.ayugram.lock.HiddenPages();
     private boolean loadingSharedAudio;
     private boolean willLoadSharedAudio;
     private String lastLoadingSharedAudioQuery;
@@ -470,6 +471,7 @@ public class SelectAudioAlert extends BottomSheetWithRecyclerListView implements
         }
         loadingSharedAudioRequestId = -1;
         nextSearchRate = 0;
+        sharedAudioPages.reset();
         sharedAudio.clear();
         loadingSharedAudio = false;
         willLoadSharedAudio = false;
@@ -495,11 +497,11 @@ public class SelectAudioAlert extends BottomSheetWithRecyclerListView implements
         req.filter = new TLGen_MessagesFilter_inputMessagesFilterMusic();
         req.q = lastLoadingSharedAudioQuery = query == null ? "" : query;
         req.limit = 20;
-        if (sharedAudio != null && sharedAudio.size() > 0) {
-            final MessageObject lastMessage = sharedAudio.get(sharedAudio.size() - 1);
-            req.offset_id = lastMessage.getId();
+        final TLRPC.Message lastMessage = sharedAudioHasMore ? sharedAudioPages.last() : null;
+        if (lastMessage != null) {
+            req.offset_id = lastMessage.id;
             req.offset_rate = nextSearchRate;
-            long id = MessageObject.getPeerId(lastMessage.messageOwner.peer_id);
+            long id = MessageObject.getPeerId(lastMessage.peer_id);
             req.offset_peer = MessagesController.getInstance(currentAccount).getInputPeer(id);
         } else {
             req.offset_rate = 0;
@@ -509,23 +511,34 @@ public class SelectAudioAlert extends BottomSheetWithRecyclerListView implements
         loadingSharedAudioRequestId = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
             willLoadSharedAudio = false;
             loadingSharedAudio = false;
+            boolean nextPage = false;
             if (res instanceof TLGen_messages_Messages) {
                 final TLGen_messages_Messages r = (TLGen_messages_Messages) res;
                 MessagesController.getInstance(currentAccount).putUsers(r.users, false);
                 MessagesController.getInstance(currentAccount).putChats(r.chats, false);
 
+                int hidden = 0;
                 for (final TLRPC.Message message : r.messages) {
                     final MessageObject messageObject = new MessageObject(currentAccount, message, false, true);
+                    if (com.radolyn.ayugram.lock.ChatLocks.hidden(messageObject)) {
+                        hidden++;
+                        continue;
+                    }
                     sharedAudio.add(messageObject);
                 }
 
-                sharedAudioHasMore = r instanceof TLGen_messages_Messages_messagesSlice && sharedAudio.size() < r.count;
+                sharedAudioHasMore = r instanceof TLGen_messages_Messages_messagesSlice && !r.messages.isEmpty() && sharedAudio.size() < r.count;
                 nextSearchRate = r.next_rate;
+                nextPage = sharedAudioPages.next(r.messages, r.messages.size() - hidden, hidden, sharedAudioHasMore);
             } else {
                 sharedAudioHasMore = false;
                 nextSearchRate = 0;
             }
-            adapter.update(true);
+            if (nextPage) {
+                loadSharedAudio();
+            } else {
+                adapter.update(true);
+            }
         }));
 
         adapter.update(true);

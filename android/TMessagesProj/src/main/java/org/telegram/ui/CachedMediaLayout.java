@@ -467,6 +467,18 @@ public class CachedMediaLayout extends FrameLayout implements Theme.Colorable, N
         super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(heightMeasureSpec), MeasureSpec.EXACTLY));
     }
 
+    /** Files of a closed chat count in the sizes and can be cleared with it, but are not shown. */
+    private boolean shown(CacheModel.FileInfo file) {
+        return !com.radolyn.ayugram.lock.ChatLocks.closed(parentFragment.getCurrentAccount(), file.dialogId);
+    }
+
+    private boolean anyShown(ArrayList<CacheModel.FileInfo> files) {
+        for (CacheModel.FileInfo file : files) {
+            if (shown(file)) return true;
+        }
+        return false;
+    }
+
     public void update() {
         ArrayList<Page> oldPages = new ArrayList<>();
         oldPages.addAll(pages);
@@ -478,15 +490,15 @@ public class CachedMediaLayout extends FrameLayout implements Theme.Colorable, N
                 }
                 if (allPages[i].type == PAGE_TYPE_CHATS && !cacheModel.entities.isEmpty()) {
                     pages.add(allPages[i]);
-                } else if (allPages[i].type == PAGE_TYPE_MEDIA && !cacheModel.media.isEmpty()) {
+                } else if (allPages[i].type == PAGE_TYPE_MEDIA && anyShown(cacheModel.media)) {
                     pages.add(allPages[i]);
-                } else if (allPages[i].type == PAGE_TYPE_DOCUMENTS && !cacheModel.documents.isEmpty()) {
+                } else if (allPages[i].type == PAGE_TYPE_DOCUMENTS && anyShown(cacheModel.documents)) {
                     pages.add(allPages[i]);
-                } else if (allPages[i].type == PAGE_TYPE_MUSIC && !cacheModel.music.isEmpty()) {
+                } else if (allPages[i].type == PAGE_TYPE_MUSIC && anyShown(cacheModel.music)) {
                     pages.add(allPages[i]);
-                } else if (allPages[i].type == PAGE_TYPE_VOICE && !cacheModel.voice.isEmpty()) {
+                } else if (allPages[i].type == PAGE_TYPE_VOICE && anyShown(cacheModel.voice)) {
                     pages.add(allPages[i]);
-                } else if (allPages[i].type == PAGE_TYPE_STORIES && !cacheModel.stories.isEmpty()) {
+                } else if (allPages[i].type == PAGE_TYPE_STORIES && anyShown(cacheModel.stories)) {
                     pages.add(allPages[i]);
                 }
             }
@@ -732,6 +744,7 @@ public class CachedMediaLayout extends FrameLayout implements Theme.Colorable, N
                 }
                 if (files != null) {
                     for (int i = 0; i < files.size(); i++) {
+                        if (!shown(files.get(i))) continue;
                         itemInners.add(new ItemInner(VIEW_TYPE_FILE_ENTRY, files.get(i)));
                     }
                 }

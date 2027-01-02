@@ -2,6 +2,7 @@ package com.radolyn.ayugram.messages;
 
 import com.google.crypto.tink.subtle.AesGcmHkdfStreaming;
 import java.io.*;
+import java.nio.charset.StandardCharsets;
 import java.security.*;
 import java.util.Arrays;
 import javax.crypto.SecretKeyFactory;
@@ -35,7 +36,9 @@ final class BackupStreams {
         in.readFully(salt);
         return new DataInputStream(cipher(password, salt).newDecryptingStream(in, salt));
     }
+    /** One path element. The extension comes from the sender in any language, so only what FileLoader.fixFileName removes is refused. */
     static boolean safeName(String name) {
-        return name.matches("[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,199}") && !name.contains("..");
+        return name.matches("[^.\\x00-\\x1f\\x7f\\u202e<>:\"/\\\\|?*][^\\x00-\\x1f\\x7f\\u202e<>:\"/\\\\|?*]*")
+                && !name.contains("..") && name.getBytes(StandardCharsets.UTF_8).length <= 255;
     }
 }

@@ -95,6 +95,9 @@ int main() {
 	assert(!PrepareFolder(&session, labels, invalid).isEmpty());
 	session.data().filters.set(Filter(2, "Work", 0, {&history}));
 	history.allowed = false;
+	assert(!PrepareFolder(&session, labels, invalid).isEmpty());
+	session.data().filters.set(Data::ChatFilter(
+		2, {{"Work"}, true}, "briefcase", 3, 0, {&history}, {}, {}));
 	assert(PrepareFolder(&session, labels, invalid).isEmpty());
 	assert(invalid.chats.empty() && invalid.sources.empty());
 	const auto withClosed = session.data().filters.list()[1].tl().value;
@@ -161,9 +164,49 @@ int main() {
 		assert(owner.data().filters.list().size() == 2);
 		assert(owner.data().filters.list()[1].tl().value == previous);
 
+		auto secret = History();
+		secret.owner = &owner;
+		secret.id = 9001;
+		secret.secret = true;
+		auto plain = arrangement({group("Work", {"c2"})});
+		assert(PrepareFolder(&owner, offered, plain).isEmpty());
+		const auto pinned = Data::ChatFilter(
+			2, {{"Work"}, true}, "briefcase", 3, 0, {&alice, &secret}, {&secret, &alice}, {});
+		owner.data().filters.set(pinned);
+		owner.chatsLimit = 2;
+		auto local = arrangement({group("Work", {"c2"})});
+		assert(PrepareFolder(&owner, offered, local).isEmpty());
+		assert(local.snapshot == plain.snapshot && local.detail == plain.detail);
+		auto remove = Card("delete");
+		assert(PrepareFolder(&owner, offered, remove) == "changed");
+		result = Submit(owner, local);
+		assert(result.success && owner.data().filters.list()[1].always().contains(&secret));
+		assert(owner.data().filters.list()[1].pinned() == pinned.pinned());
+		assert(FolderRequests.back().filter.value["pinned"] == previous["pinned"]);
+		local.undo = result.undo;
+		assert(Submit(owner, local).success);
+		assert(owner.data().filters.list()[1].pinned() == pinned.pinned());
+		owner.chatsLimit = 100;
+		auto rename = Card("rename", "Work", "Office");
+		assert(PrepareFolder(&owner, offered, rename).isEmpty());
+		BeforeFolderReply = [&] {
+			owner.data().filters.set(Filter(2, "Work", 0, {&alice}));
+		};
+		result = Submit(owner, rename);
+		BeforeFolderReply = {};
+		assert(result.success && !owner.data().filters.list()[1].always().contains(&secret));
+		rename.undo = result.undo;
+		BeforeFolderReply = [&] {
+			owner.data().filters.set(pinned.withTitle({{"Office"}, true}));
+		};
+		assert(Submit(owner, rename).success);
+		BeforeFolderReply = {};
+		assert(owner.data().filters.list()[1].pinned() == pinned.pinned());
+
 		auto hidden = History(); hidden.owner = &owner; hidden.id = 103; hidden.allowed = false;
 		owner.data().histories.push_back(&hidden);
-		owner.data().filters.set(Filter(2, "Work", 0, {&alice, &hidden}));
+		owner.data().filters.set(Data::ChatFilter(
+			2, {{"Work"}, true}, "briefcase", 3, 0, {&alice, &hidden}, {&alice}, {}));
 		const auto beforeMixed = owner.data().filters.list()[1].tl().value;
 		auto mixed = arrangement({group("wOrK", {"c2"}, u"🚀"_q)});
 		assert(PrepareFolder(&owner, offered, mixed).isEmpty());

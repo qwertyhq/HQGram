@@ -33,9 +33,8 @@ public final class DigestAlarm {
         if (c==null) return;
         AlarmManager alarms=(AlarmManager)c.getSystemService(Context.ALARM_SERVICE);
         if (alarms==null) return;
-        long millis;
-        try { millis=Math.multiplyExact(epochSeconds,1000); }
-        catch (ArithmeticException invalid) { return; }
+        if (epochSeconds>Long.MAX_VALUE/1000) return;
+        long millis=epochSeconds*1000;
         try { alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,millis,alarm(c)); }
         catch (RuntimeException unavailable) { /* Opening the app is another catch-up opportunity. */ }
     }
@@ -55,8 +54,12 @@ public final class DigestAlarm {
         if (c==null) return false;
         JobScheduler jobs=(JobScheduler)c.getSystemService(Context.JOB_SCHEDULER_SERVICE);
         if (jobs==null) return false;
-        JobInfo existing=jobs.getPendingJob(JOB);
-        if (existing!=null) return true;
+        if (Build.VERSION.SDK_INT>=24) {
+            if (jobs.getPendingJob(JOB)!=null) return true;
+        } else {
+            var pending=jobs.getAllPendingJobs();
+            if (pending!=null) for (JobInfo job:pending) if (job.getId()==JOB) return true;
+        }
         if (Build.VERSION.SDK_INT>=31) {
             try {
                 if (jobs.schedule(builder(c).setExpedited(true).build())==JobScheduler.RESULT_SUCCESS) return true;

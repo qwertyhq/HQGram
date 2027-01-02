@@ -23,7 +23,8 @@ QJsonArray DigestState(Main::Session *session);
 QString PrepareDigest(Main::Session *session, const ToolLabels &labels, ActionCard &card);
 void SubmitDigest(Main::Session *session, ActionCard card, ActionDone done);
 enum class DigestFolderStatus { Loading, Ready, Missing };
-DigestFolderStatus CheckDigestFolder(Main::Session *session, int folderId);
+DigestFolderStatus CheckDigestFolder(Main::Session *session,
+	const QJsonObject &config, QString *renamed = nullptr);
 bool DigestRunning(Main::Session *session, QString id);
 void StopDigest(Main::Session *session, QString id);
 rpl::producer<> DigestUpdates();

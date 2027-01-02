@@ -9,6 +9,12 @@ class Session;
 
 namespace Ayu::Archive {
 
+struct Attachment {
+	QString source;
+	QString name;
+	Fn<QByteArray()> read;
+};
+
 struct Usage {
 	int64 metadata = 0;
 	int64 attachments = 0;
@@ -24,14 +30,13 @@ void SetChatRule(not_null<PeerData*> peer, Rule rule);
 void SetLimitMiB(not_null<Main::Session*> session, int limitMiB);
 void QueueTask(Fn<void()> task);
 void CleanupAttachments(ID userId);
+[[nodiscard]] rpl::producer<> Cleared(not_null<Main::Session*> session);
 void ClearAccount(not_null<Main::Session*> session, Fn<void()> done);
 void RequestUsage(not_null<Main::Session*> session, Fn<void(Usage)> done);
-void PreserveAttachment(
+void PreserveAttachments(
 	ID userId,
 	int limitMiB,
-	const QString &source,
-	const QString &name,
-	QByteArray bytes,
-	Fn<void(QString)> saved);
+	std::vector<Attachment> attachments,
+	Fn<bool(std::vector<std::string>)> saved);
 
 } // namespace Ayu::Archive

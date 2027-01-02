@@ -49,6 +49,8 @@ public class RepeatTest {
         assertEquals("server_error, 500",Http.detail(failure("server_error",500,0)));
         assertEquals("stream_interrupted",Http.detail(failure("stream_interrupted",0,0)));
         assertEquals("unknown, 400",Http.detail(failure("text of the owner",400,0)));
+        assertEquals("unknown, 401",Http.detail(failure("login",401,0).because("sk-secret.0123")));
+        assertEquals("unknown",Http.detail(failure("secret012345",0,0)));
         assertEquals("SocketException",Http.detail(new SocketException("private.example.test")));
     }
 

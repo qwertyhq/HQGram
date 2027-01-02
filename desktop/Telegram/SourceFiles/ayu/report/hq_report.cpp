@@ -214,10 +214,13 @@ public:
 		_worker = std::thread([=] { run(); });
 	}
 
-	void clear() {
+	bool clear() {
+		if (!RemoveHistory(directory)) {
+			return false;
+		}
 		_notice = false;
 		records.clear();
-		Save(directory, records, QDateTime::currentMSecsSinceEpoch());
+		return true;
 	}
 
 	const QString directory;
@@ -318,10 +321,8 @@ void Finish() {
 	Current.reset();
 }
 
-void Clear() {
-	if (Current) {
-		Current->clear();
-	}
+bool Clear() {
+	return !Current || Current->clear();
 }
 
 QString Report(not_null<Window::SessionController*> controller) {

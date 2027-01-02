@@ -20,7 +20,7 @@ public class AyuGhostRequestsTest {
                 new TLMethod_channels_readMessageContents(), new TLMethod_messages_readMentions(),
                 new TLMethod_messages_readReactions(), new TLMethod_messages_readPollVotes(),
                 new TLMethod_messages_reportReadMetrics(), new TLMethod_messages_reportFeedEvents(),
-                new TLMethod_feed_readFeed()
+                new TLMethod_feed_readFeed(), new TLMethod_messages_reportMusicListen()
         };
         for (TLObject read : reads) {
             assertEquals(read.getClass().getSimpleName(), AyuGhostPolicy.Kind.READ, AyuGhostRequests.kind(read));
@@ -66,6 +66,14 @@ public class AyuGhostRequestsTest {
         assertTrue(TLGen_Bool.boolTrue.is(AyuGhostRequests.localResponse(new TLMethod_messages_readSavedHistory())));
         assertTrue(AyuGhostRequests.localResponse(new TLMethod_stories_readStories()) instanceof Vector);
         assertTrue(AyuGhostRequests.localResponse(new TLMethod_feed_readFeed()) instanceof TLGen_Updates);
+        assertTrue(TLGen_Bool.boolTrue.is(AyuGhostRequests.localResponse(new TLMethod_messages_reportMusicListen())));
+    }
+
+    @Test
+    public void listeningReportFollowsOnlyTheCommonSwitch() {
+        TLMethod_messages_reportMusicListen report = new TLMethod_messages_reportMusicListen();
+        assertTrue(AyuGhostRequests.blockRead(report, dialog -> dialog == 0));
+        assertFalse(AyuGhostRequests.blockRead(report, dialog -> false));
     }
 
     @Test
@@ -122,7 +130,8 @@ public class AyuGhostRequestsTest {
                 new TLMethod_account_updateStatus(), new TLMethod_messages_getHistory(),
                 new TLMethod_messages_receivedQueue(), new TLMethod_messages_reportMessagesDelivery(),
                 new TLMethod_upload_saveFilePart(), new TLMethod_upload_saveBigFilePart(),
-                new TLMethod_messages_reportReadMetrics(), new TLMethod_messages_reportFeedEvents()
+                new TLMethod_messages_reportReadMetrics(), new TLMethod_messages_reportFeedEvents(),
+                new TLMethod_messages_reportMusicListen()
         };
         for (TLObject request : ignored) {
             assertFalse(request.getClass().getSimpleName(), AyuGhostRequests.isOnlineAction(request));

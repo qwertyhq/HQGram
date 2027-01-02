@@ -21,6 +21,7 @@ final class Action {
     Set<Long> excluded=new LinkedHashSet<>();
     transient int overflow;
     int thread;
+    String topicTitle="";
     boolean anonymous,several,notify;
     List<String> options=new ArrayList<>();
     transient List<Attachment> files=new ArrayList<>();
@@ -43,7 +44,7 @@ final class Action {
     Action copy() {
         Action x=new Action();
         x.state=state; x.kind=kind; x.setting=setting; x.folder=folder; x.text=text; x.reason=reason;
-        x.newName=newName; x.emoji=emoji; x.thread=thread;
+        x.newName=newName; x.emoji=emoji; x.thread=thread; x.topicTitle=topicTitle;
         for (Action row:folders) x.folders.add(row.copy());
         x.excluded.addAll(excluded);
         x.options.addAll(options);

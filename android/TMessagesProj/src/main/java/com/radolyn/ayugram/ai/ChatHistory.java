@@ -11,6 +11,7 @@ import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.Cells.ChatMessageCell;
 import java.text.SimpleDateFormat;
 import java.util.*;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import static org.telegram.messenger.LocaleController.getString;
 
@@ -68,6 +69,29 @@ final class ChatHistory {
         return peer(host,d,group,host.getMessagesController().isPeerNoForwards(d) || group!=null && group.noforwards);
     }
 
+    // Unknown private chats can be listed, but only UserFull tells us whether we may read them.
+    static boolean known(BaseFragment host,long d) {
+        return d<=0 || d==host.getUserConfig().getClientUserId() || host.getMessagesController().getUserFull(d)!=null;
+    }
+
+    static void prepareUsers(BaseFragment host,Collection<Long> dialogs,BooleanSupplier live,Runnable done) {
+        MessagesController mc=host.getMessagesController();
+        Set<Long> pending=new HashSet<>();
+        for (long d:dialogs) if (!known(host,d) && peer(host,d,null) && pending.add(d))
+            mc.loadFullUser(mc.getUser(d),host.getClassGuid(),false);
+        if (pending.isEmpty()) { done.run(); return; }
+        // A load already in flight may belong to another screen. Its result arrives in the same cache.
+        long deadline=android.os.SystemClock.elapsedRealtime()+10000;
+        AndroidUtilities.runOnUIThread(new Runnable() {
+            @Override public void run() {
+                if (!live.getAsBoolean()) return;
+                pending.removeIf(d->known(host,d));
+                if (pending.isEmpty() || android.os.SystemClock.elapsedRealtime()>=deadline) done.run();
+                else AndroidUtilities.runOnUIThread(this,100);
+            }
+        },100);
+    }
+
     /** Nothing but the ban on copying keeps the assistant away. A chat under a password never gets here: a number would give it away. */
     static boolean onlyCopying(BaseFragment host,long d,TLGen_Chat group) {
         return d<0 && !peer(host,d,group) && peer(host,d,group,false);
@@ -109,7 +133,7 @@ final class ChatHistory {
     }
 
     boolean stillAllowed() {
-        if (!active()) return false;
+        if (!active() || !known(host,dialog)) return false;
         for (int id : result.ids()) {
             MessageObject local = chat==null?null:chat.assistantMessage(id);
             if (AyuMessagesController.isDeleted(account,dialog,id) || local!=null && !selectable(chat,local)) return false;
@@ -151,7 +175,13 @@ final class ChatHistory {
             since = (int)(now.getTimeInMillis()/1000);
         }
         if (minimum<0 || !active()) callback.accept(null);
-        else page();
+        else {
+            Selection current=result;
+            prepareUsers(host,Collections.singleton(dialog),()->done!=null && result==current,()->{
+                if (known(host,dialog) && active()) page();
+                else callback.accept(null);
+            });
+        }
     }
 
     static TLMethod<TLGen_messages_Messages> query(TLGen_InputPeer peer,int root,int offset,int minimum,int count) {
@@ -189,7 +219,7 @@ final class ChatHistory {
         request = host.getConnectionsManager().sendRequest(query,(response,error) -> AndroidUtilities.runOnUIThread(() -> {
             if (done==null || current!=result) return;
             request=0;
-            if (error!=null || !(response instanceof TLGen_messages_Messages data) || !active()) {
+            if (error!=null || !(response instanceof TLGen_messages_Messages data) || !active() || !known(host,dialog)) {
                 flood=error!=null && error.text!=null && error.text.startsWith("FLOOD_WAIT");
                 done.accept(null);
                 return;

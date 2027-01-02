@@ -49,6 +49,26 @@ public class CardKindsTest {
         assertFalse(x.begin());
     }
 
+    @Test public void redrawingAQuestionNeverRestoresUncheckedChats() {
+        chat.label(11);
+        ChatTools.Job question=job("scheduled_messages","{chat:'c1'}");
+        Set<Long> checked=question.selection(List.of(11L,12L));
+        checked.remove(11L);
+        assertEquals(Set.of(12L),question.selection(List.of(11L,12L)));
+        checked.clear();
+        assertTrue(question.selection(List.of(11L,12L,13L)).isEmpty());
+        assertEquals(Set.of(11L),job("scheduled_messages","{chat:'c1'}").selection(List.of(11L)));
+    }
+
+    @Test public void receiptKeepsDestinationTopic() {
+        chat.topics.put(11L,42);
+        Action x=parse("send_message","{chat:'c1',text:'ok',reply_to:null,at:null,attachments:[]}");
+        assertEquals(42,x.thread);
+        x.topicTitle="Orders";
+        assertEquals(42,x.copy().thread);
+        assertEquals("Orders",x.copy().topicTitle);
+    }
+
     @Test public void destructiveSelectionAlwaysExplicit() {
         for (String change:List.of("leave","clear_history","delete_chat","block","unblock")) {
             Action x=parse("remove_chats","{chats:['c1','c2'],change:'"+change+"',for_everyone:false}");

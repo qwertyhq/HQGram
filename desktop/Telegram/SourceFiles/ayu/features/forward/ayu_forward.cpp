@@ -50,7 +50,10 @@ void cancelForward(const PeerId &id, const Main::Session &session) {
 	const auto fwState = forwardStates.find(id);
 	if (fwState != forwardStates.end()) {
 		fwState->second->stopRequested = true;
-		fwState->second->updateBottomBar(session, &id, ForwardState::State::Finished);
+		fwState->second->updateBottomBar(
+			base::make_weak(&session),
+			id,
+			ForwardState::State::Finished);
 	}
 }
 
@@ -96,14 +99,16 @@ std::pair<QString, QString> stateName(const PeerId &id) {
 }
 
 void ForwardState::updateBottomBar(
-		const Main::Session &session,
-		const PeerId *peer,
-		const State &st) {
+		base::weak_ptr<const Main::Session> session,
+		PeerId peerId,
+		State st) {
 	state = st;
-	crl::on_main([&session, peerId = *peer] {
-		session.changes().peerUpdated(
-			session.data().peer(peerId),
-			Data::PeerUpdate::Flag::Rights);
+	crl::on_main([=] {
+		if (const auto strong = session.get()) {
+			strong->changes().peerUpdated(
+				strong->data().peer(peerId),
+				Data::PeerUpdate::Flag::Rights);
+		}
 	});
 }
 
@@ -130,6 +135,8 @@ bool isFullAyuForwardNeeded(not_null<HistoryItem*> item) {
 
 namespace {
 
+// The worker thread does not look inside 'document' and 'photo',
+// the session that owns them may be destroyed meanwhile.
 struct ForwardItem
 {
 	FullMsgId id;
@@ -137,6 +144,10 @@ struct ForwardItem
 	TextWithTags text;
 	DocumentData *document = nullptr;
 	PhotoData *photo = nullptr;
+	QString filename;
+	SendMediaType mediaType = SendMediaType::Photo;
+	crl::time duration = 0;
+	bool sticker = false;
 	bool ayuForwardNeeded = false;
 	bool downloadable = false;
 	bool richPage = false;
@@ -148,6 +159,21 @@ struct ForwardChunk
 	bool isAyuForwardNeeded = false;
 	std::vector<ForwardItem> items;
 };
+
+[[nodiscard]] SendMediaType ResolveMediaType(DocumentData *document) {
+	if (!document) {
+		return SendMediaType::Photo;
+	} else if (document->isVoiceMessage()) {
+		return SendMediaType::Audio;
+	} else if (document->isVideoMessage()) {
+		return SendMediaType::Round;
+	} else if (document->isVideoFile() || document->isGifv()) {
+		// to send video as video need to pass it as 'photo'
+		// ref: `void HistoryWidget::sendingFilesConfirmed`
+		return SendMediaType::Photo;
+	}
+	return SendMediaType::File;
+}
 
 [[nodiscard]] std::vector<ForwardItem> SnapshotItems(
 		const HistoryItemsList &items,
@@ -164,12 +190,19 @@ struct ForwardChunk
 			return {};
 		}
 		const auto media = item->media();
+		const auto document = media ? media->document() : nullptr;
 		result.push_back({
 			.id = item->fullId(),
 			.groupId = item->groupId(),
 			.text = extractText(item),
-			.document = media ? media->document() : nullptr,
+			.document = document,
 			.photo = media ? media->photo() : nullptr,
+			.filename = (document
+				? AyuSync::documentFileName(document)
+				: QString()),
+			.mediaType = ResolveMediaType(document),
+			.duration = document ? document->duration() : 0,
+			.sticker = (document && document->sticker()),
 			.ayuForwardNeeded = isAyuForwardNeeded(item),
 			.downloadable = mediaDownloadable(media),
 			.richPage = (item->richPage() != nullptr),
@@ -180,30 +213,21 @@ struct ForwardChunk
 }
 
 Ui::PreparedList prepareMedia(
-		not_null<Main::Session*> session,
 		const std::vector<ForwardItem> &items,
 		int &i,
 		std::vector<const ForwardItem*> &groupMedia,
-		const AyuSync::DocumentPaths &documentPaths) {
+		const AyuSync::LoadedPaths &loadedPaths) {
 	auto list = Ui::PreparedList();
 	const auto append = [&](const ForwardItem &item)
 	{
-		auto path = QString();
-		const auto document = item.document;
-		if (document) {
-			const auto j = documentPaths.find(document);
-			if (j != documentPaths.end()) {
-				path = j->second;
-			}
-		} else if (const auto photo = item.photo) {
-			path = AyuSync::filePath(session, photo);
-		}
-		auto prepared = Ui::PreparedFile(path);
-		if (prepared.path.isEmpty()) {
+		// not finished files are not in the list
+		const auto j = loadedPaths.find(item.id);
+		if (j == loadedPaths.end()) {
 			return;
 		}
-		if (document) {
-			prepared.displayName = AyuSync::documentFileName(document);
+		auto prepared = Ui::PreparedFile(j->second);
+		if (item.document) {
+			prepared.displayName = item.filename;
 		}
 		Storage::PrepareDetails(prepared, st::sendMediaPreviewSize, PhotoSideLimit());
 		groupMedia.emplace_back(&item);
@@ -233,33 +257,22 @@ Ui::PreparedList prepareMedia(
 }
 
 void sendMedia(
-	not_null<Main::Session*> session,
+	const base::weak_ptr<Main::Session> &session,
 	const std::shared_ptr<Ui::PreparedBundle> &bundle,
-	DocumentData *document,
+	const ForwardItem &item,
 	Api::MessageToSend &&message,
-	bool sendImagesAsPhotos) {
-	if (document && document->sticker()) {
-		AyuSync::sendStickerSync(session, std::move(message), document);
+	bool sendImagesAsPhotos,
+	const Fn<bool()> &cancelled) {
+	if (item.sticker) {
+		AyuSync::sendStickerSync(
+			session,
+			std::move(message),
+			item.document,
+			cancelled);
 		return;
 	}
 
-	auto mediaType = [&]
-	{
-		if (document) {
-			if (document->isVoiceMessage()) {
-				return SendMediaType::Audio;
-			} else if (document->isVideoMessage()) {
-				return SendMediaType::Round;
-			} else if (document->isVideoFile() || document->isGifv()) {
-				// to send video as video need to pass it as 'photo'
-				// ref: `void HistoryWidget::sendingFilesConfirmed`
-				return SendMediaType::Photo;
-			}
-			return SendMediaType::File;
-		}
-		return SendMediaType::Photo;
-	}();
-
+	auto mediaType = item.mediaType;
 	if (mediaType == SendMediaType::Round || mediaType == SendMediaType::Audio) {
 		const auto path = bundle->groups.front().list.files.front().path;
 
@@ -276,9 +289,10 @@ void sendMedia(
 			AyuSync::sendVoiceSync(
 				session,
 				data,
-				document->duration(),
+				item.duration,
 				mediaType == SendMediaType::Round,
-				std::move(message));
+				std::move(message),
+				cancelled);
 			return;
 		}
 		// at least try to send it as squared-video
@@ -294,27 +308,39 @@ void sendMedia(
 			session,
 			group,
 			mediaType,
-			std::move(message.textWithTags),
-			message.action);
+			message.action,
+			cancelled);
 	}
 }
 
 void forwardMessagesInner(
-		not_null<Main::Session*> session,
+		const base::weak_ptr<Main::Session> &session,
 		const Api::SendAction &action,
 		bool forwardState,
 		const std::vector<ForwardItem> &items,
 		Data::ForwardOptions options) {
-	const auto history = action.history;
-	const auto peer = history->peer;
+	const auto dropCaptions
+		= (options == Data::ForwardOptions::NoNamesAndCaptions);
 
+	auto peerId = PeerId();
+	auto slowmode = false;
 	auto state = std::shared_ptr<ForwardState>();
-	crl::on_main_sync([&] {
-		auto &current = forwardStates[peer->id];
+	const auto alive = AyuSync::withSession(session, [&](
+			not_null<Main::Session*>) {
+		const auto peer = action.history->peer;
+		peerId = peer->id;
+		slowmode = peer->slowmodeApplied();
+		auto &current = forwardStates[peerId];
 		if (!forwardState || !current) {
 			current = std::make_shared<ForwardState>(1);
 		}
 		state = current;
+	});
+	if (!alive) {
+		return;
+	}
+	const auto cancelled = Fn<bool()>([=] {
+		return state->stopRequested.load() || session.empty();
 	});
 
 	auto toBeDownloaded = std::vector<AyuSync::MediaToLoad>();
@@ -328,55 +354,55 @@ void forwardMessagesInner(
 		}
 	}
 	state->totalMessages = items.size();
-	auto documentPaths = AyuSync::DocumentPaths();
+	auto loadedPaths = AyuSync::LoadedPaths();
 	if (!toBeDownloaded.empty()) {
-		state->state = ForwardState::State::Downloading;
-		state->updateBottomBar(*session, &peer->id, ForwardState::State::Downloading);
-		documentPaths = AyuSync::loadDocuments(
+		state->updateBottomBar(session, peerId, ForwardState::State::Downloading);
+		loadedPaths = AyuSync::loadMedia(
 			session,
 			toBeDownloaded,
-			[state] { return state->stopRequested.load(); });
+			cancelled);
 	}
-	if (state->stopRequested) {
-		state->updateBottomBar(*session, &peer->id, ForwardState::State::Finished);
+	if (cancelled()) {
+		state->updateBottomBar(session, peerId, ForwardState::State::Finished);
 		return;
 	}
 
 	state->sentMessages = 0;
-	state->updateBottomBar(*session, &peer->id, ForwardState::State::Sending);
+	state->updateBottomBar(session, peerId, ForwardState::State::Sending);
 
 	for (auto i = 0; i < items.size(); ++i) {
 		const auto &item = items[i];
 
-		if (state->stopRequested) {
-			state->updateBottomBar(*session, &peer->id, ForwardState::State::Finished);
+		if (cancelled()) {
+			state->updateBottomBar(session, peerId, ForwardState::State::Finished);
 			return;
 		}
 		const auto updateProgress = gsl::finally([&] {
-			if (state->stopRequested) {
+			if (cancelled()) {
 				return;
 			}
 			state->sentMessages = i + 1;
 			state->updateBottomBar(
-				*session,
-				&peer->id,
+				session,
+				peerId,
 				ForwardState::State::Sending);
 		});
 
 		if (item.richPage) {
-			state->updateBottomBar(*session, &peer->id, ForwardState::State::Downloading);
+			state->updateBottomBar(session, peerId, ForwardState::State::Downloading);
 
-			const auto sent = forwardRichMessage(session, item.id, action, [state]
-			{
-				return state->stopRequested.load();
-			});
+			const auto sent = forwardRichMessage(
+				session,
+				item.id,
+				action,
+				cancelled);
 
-			if (state->stopRequested) {
-				state->updateBottomBar(*session, &peer->id, ForwardState::State::Finished);
+			if (cancelled()) {
+				state->updateBottomBar(session, peerId, ForwardState::State::Finished);
 				return;
 			}
 
-			state->updateBottomBar(*session, &peer->id, ForwardState::State::Sending);
+			state->updateBottomBar(session, peerId, ForwardState::State::Sending);
 
 			if (sent) {
 				continue;
@@ -389,54 +415,44 @@ void forwardMessagesInner(
 
 		auto message = Api::MessageToSend(action);
 		message.action.options.invertCaption = item.invertMedia;
-		message.action.options.scheduled = 0;
 		message.action.options.suggest = {};
 		message.action.options.effectId = 0;
 		message.action.replaceMediaOf = 0;
 
-		if (options != Data::ForwardOptions::NoNamesAndCaptions) {
+		if (!dropCaptions || !item.downloadable) {
 			message.textWithTags = item.text;
 		}
 
 		if (!item.downloadable) {
-			AyuSync::sendMessageSync(session, std::move(message));
+			AyuSync::sendMessageSync(session, std::move(message), cancelled);
 			continue;
 		}
 
 		auto groupMedia = std::vector<const ForwardItem*>();
 		auto preparedMedia = prepareMedia(
-			session,
 			items,
 			i,
 			groupMedia,
-			documentPaths);
-
-		// remove not finished files
-		for (auto j = int(preparedMedia.files.size()); j != 0;) {
-			--j;
-			const auto &file = preparedMedia.files[j];
-
-			const auto fileInfo = QFileInfo(file.path);
-			const auto photo = groupMedia[j]->photo;
-			const auto document = groupMedia[j]->document;
-			const auto incompletePhoto = photo
-				&& (!fileInfo.isFile()
-					|| fileInfo.size()
-						< photo->imageByteSize(Data::PhotoSize::Large));
-			const auto incompleteDocument = document
-				&& (!fileInfo.isFile()
-					|| fileInfo.size() != document->size);
-			if (incompletePhoto || incompleteDocument) {
-				preparedMedia.files.erase(preparedMedia.files.begin() + j);
-				groupMedia.erase(groupMedia.begin() + j);
-			}
-		}
+			loadedPaths);
 
 		if (preparedMedia.files.empty()) {
 			if (!message.textWithTags.empty()) {
-				AyuSync::sendMessageSync(session, std::move(message));
+				AyuSync::sendMessageSync(
+					session,
+					std::move(message),
+					cancelled);
 			}
 			continue;
+		}
+
+		if (!dropCaptions) {
+			for (auto j = 0; j != int(groupMedia.size()); ++j) {
+				preparedMedia.files[j].caption = groupMedia[j]->text;
+			}
+			auto &caption = preparedMedia.files.front().caption;
+			if (caption.empty()) {
+				caption = message.textWithTags;
+			}
 		}
 
 		auto way = Ui::SendFilesWay();
@@ -452,7 +468,7 @@ void forwardMessagesInner(
 		auto groups = Ui::DivideByGroups(
 			std::move(preparedMedia),
 			way,
-			peer->slowmodeApplied());
+			slowmode);
 
 		auto bundle = Ui::PrepareFilesBundle(
 			std::move(groups),
@@ -461,22 +477,21 @@ void forwardMessagesInner(
 		sendMedia(
 			session,
 			bundle,
-			groupMedia.front()->document,
+			*groupMedia.front(),
 			std::move(message),
-			way.sendImagesAsPhotos());
+			way.sendImagesAsPhotos(),
+			cancelled);
 		// if there are grouped messages
 		// "i" is incremented in prepareMedia
 	}
-	state->updateBottomBar(*session, &peer->id, ForwardState::State::Finished);
+	state->updateBottomBar(session, peerId, ForwardState::State::Finished);
 }
 
 void intelligentForwardInner(
-		not_null<Main::Session*> session,
+		const base::weak_ptr<Main::Session> &session,
 		const Api::SendAction &action,
 		const std::vector<ForwardItem> &items,
 		Data::ForwardOptions options) {
-	const auto peer = action.history->peer;
-
 	auto chunks = std::vector<ForwardChunk>();
 	for (const auto &item : items) {
 		if (chunks.empty()
@@ -487,12 +502,21 @@ void intelligentForwardInner(
 	}
 
 	const auto state = std::make_shared<ForwardState>(chunks.size());
-	crl::on_main_sync([&] {
-		forwardStates[peer->id] = state;
+	auto peerId = PeerId();
+	const auto alive = AyuSync::withSession(session, [&](
+			not_null<Main::Session*>) {
+		peerId = action.history->peer->id;
+		forwardStates[peerId] = state;
+	});
+	if (!alive) {
+		return;
+	}
+	const auto cancelled = Fn<bool()>([=] {
+		return state->stopRequested.load() || session.empty();
 	});
 
 	for (const auto &chunk : chunks) {
-		if (state->stopRequested) {
+		if (cancelled()) {
 			break;
 		}
 		if (chunk.isAyuForwardNeeded) {
@@ -501,27 +525,32 @@ void intelligentForwardInner(
 				action,
 				true,
 				chunk.items,
-				Data::ForwardOptions::PreserveInfo);
+				options);
 		} else {
 			state->totalMessages = chunk.items.size();
 			state->sentMessages = 0;
-			state->updateBottomBar(*session, &peer->id, ForwardState::State::Sending);
+			state->updateBottomBar(session, peerId, ForwardState::State::Sending);
 
 			auto ids = std::vector<FullMsgId>();
 			ids.reserve(chunk.items.size());
 			for (const auto &item : chunk.items) {
 				ids.push_back(item.id);
 			}
-			AyuSync::forwardMessagesSync(session, ids, action, options);
+			AyuSync::forwardMessagesSync(
+				session,
+				ids,
+				action,
+				options,
+				cancelled);
 
 			state->sentMessages = state->totalMessages.load();
 
-			state->updateBottomBar(*session, &peer->id, ForwardState::State::Finished);
+			state->updateBottomBar(session, peerId, ForwardState::State::Finished);
 		}
 		state->currentChunk++;
 	}
 
-	state->updateBottomBar(*session, &peer->id, ForwardState::State::Finished);
+	state->updateBottomBar(session, peerId, ForwardState::State::Finished);
 }
 
 } // namespace
@@ -541,9 +570,10 @@ void intelligentForward(
 			{});
 	}
 	const auto options = draft.options;
+	const auto weak = base::make_weak(session);
 	crl::async([=, items = std::move(items), actions = std::move(actions)] {
 		for (const auto &action : actions) {
-			intelligentForwardInner(session, action, items, options);
+			intelligentForwardInner(weak, action, items, options);
 		}
 	});
 }
@@ -563,9 +593,10 @@ void forwardMessages(
 			{});
 	}
 	const auto options = draft.options;
+	const auto weak = base::make_weak(session);
 	crl::async([=, items = std::move(items), actions = std::move(actions)] {
 		for (const auto &action : actions) {
-			forwardMessagesInner(session, action, false, items, options);
+			forwardMessagesInner(weak, action, false, items, options);
 		}
 	});
 }

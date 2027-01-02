@@ -472,7 +472,8 @@ void AddCard(
 	auto checks = std::vector<std::pair<History*, Ui::Checkbox*>>();
 	const auto choosing = (card.name == u"organize_chats"_q || removing || grouping)
 		&& card.state == ActionState::Waiting;
-	for (const auto history : card.chats) {
+	for (auto i = 0; i != int(card.chats.size()); ++i) {
+		const auto history = card.chats[i];
 		if (!history || !Allowed(history)) {
 			label(Text("Unavailable chat", "Чат недоступен"));
 			continue;
@@ -483,7 +484,8 @@ void AddCard(
 		auto row = static_cast<Ui::RpWidget*>(nullptr);
 		if (choosing) {
 			const auto check = inner->add(object_ptr<Ui::Checkbox>(inner,
-				rpl::single(Visible(ChatTitle(history, Ayu::UseRussian()))),
+				rpl::single(removing && i < card.lines.size()
+					? card.lines[i] : Visible(ChatTitle(history, Ayu::UseRussian()))),
 				!removing || std::find(card.selected.begin(), card.selected.end(), history) != card.selected.end()),
 				QMargins(skip, st::hqAiButtonSkip, 0, 0), style::al_justify);
 			check->setObjectName(u"assistant-action-chat"_q);
@@ -514,7 +516,10 @@ void AddCard(
 	if (editing || drafting) {
 		label(editing ? Text("After", "Станет") : Text("New text", "Новый текст"), true);
 	}
-	const auto text = card.name == u"create_poll"_q
+	const auto forwarding = card.name == u"forward_messages"_q && !card.lines.empty();
+	const auto text = forwarding || (removing && choosing)
+		? QString()
+		: card.name == u"create_poll"_q
 		? card.text + '\n' + card.lines.join('\n')
 		: card.text.isEmpty() ? card.lines.join('\n') : card.text;
 	if (!card.files.empty()) {
@@ -522,15 +527,22 @@ void AddCard(
 			QMargins(0, st::hqAiButtonSkip, 0, 0), style::al_justify);
 		files->setFiles(card.files, {});
 	}
-	const auto preview = inner->add(object_ptr<Ui::SlideWrap<Preview>>(inner,
-		object_ptr<Preview>(inner, text)),
+	const auto preview = inner->add(object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(inner,
+		object_ptr<Ui::VerticalLayout>(inner)),
 		QMargins(0, st::hqAiButtonSkip, 0, 0), style::al_justify);
-	preview->toggle(!text.isEmpty(), anim::type::instant);
-	if (card.name == u"forward_messages"_q && !text.isEmpty()) {
+	const auto previews = preview->entity();
+	if (forwarding) {
+		for (const auto &line : card.lines) {
+			previews->add(object_ptr<Preview>(previews, line), style::al_justify);
+		}
 		preview->toggle(false, anim::type::instant);
 		button(Text("Show messages", "Показать сообщения"), [=] {
 			preview->toggle(!preview->toggled(), anim::type::instant);
 		});
+	} else if (!text.isEmpty()) {
+		previews->add(object_ptr<Preview>(previews, text), style::al_justify);
+	} else {
+		preview->toggle(false, anim::type::instant);
 	}
 	if (card.state != ActionState::Waiting) {
 		label(Outcome(card));

@@ -214,9 +214,15 @@ public class ApplicationLoader extends Application {
 
                     }
 
+                    // Restore the proxy before resuming connections after VPN loss.
+                    com.radolyn.ayugram.proxy.ProxyController.onNetworkChanged();
                     boolean isSlow = isConnectionSlow();
                     for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
-                        if (!UserConfig.isValidAccount(a) && a != UserConfig.selectedAccount) continue;
+                        if (!UserConfig.isValidAccount(a) && a != UserConfig.selectedAccount) {
+                            // Login may already have started offline in this slot.
+                            ConnectionsManager.checkConnectionIfCreated(a);
+                            continue;
+                        }
                         ConnectionsManager.getInstance(a).checkConnection();
                         FileLoader.getInstance(a).onNetworkChanged(isSlow);
                     }
@@ -368,7 +374,6 @@ public class ApplicationLoader extends Application {
         }
 
         NativeLoader.initNativeLibs(ApplicationLoader.applicationContext);
-        com.radolyn.ayugram.proxy.ProxyController.init();
 
         try {
             ConnectionsManager.native_setJava(false);
@@ -404,6 +409,7 @@ public class ApplicationLoader extends Application {
         }
 
         applicationHandler = new Handler(applicationContext.getMainLooper());
+        com.radolyn.ayugram.proxy.ProxyController.init();
 
         AndroidUtilities.runOnUIThread(ApplicationLoader::startPushService);
 

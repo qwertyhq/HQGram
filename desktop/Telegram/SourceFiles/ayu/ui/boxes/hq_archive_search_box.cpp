@@ -1,6 +1,7 @@
 #include "ayu/ui/boxes/hq_archive_search_box.h"
 
 #include "ayu/features/archive/hq_archive_search.h"
+#include "ayu/features/archive/hq_archive_policy.h"
 #include "ayu/features/archive/hq_archive_budget.h"
 #include "ayu/hq_search_lang.h"
 #include "ayu/hq_locked_export.h"
@@ -108,6 +109,10 @@ void FillLocalCopy(
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 		return;
 	}
+	Cleared(&controller->session()) | rpl::on_next([=] {
+		box->hide();
+		box->closeBox();
+	}, box->lifetime());
 	AyuLock::Changes(&controller->session()) | rpl::on_next([=] {
 		if (AyuLock::ArchiveClosed(&controller->session(), row.dialogId)) {
 			box->hide();
@@ -124,19 +129,18 @@ void FillLocalCopy(
 			+ u"\n"_q + DialogName(&controller->session(), row.dialogId)
 			+ u"\n"_q + SentDate(row.date),
 		st::boxLabel));
+	const auto label = AttachmentLabel(row.documentType, row.mediaPath);
 	const auto text = box->addRow(object_ptr<Ui::FlatLabel>(
 		box,
-		row.text,
+		label.isEmpty() ? row.text : label + u"\n"_q + row.text,
 		st::boxLabel));
 	text->setSelectable(true);
 	const auto userId = controller->session().userId().bare & PeerId::kChatTypeMask;
-	const auto root = QFileInfo(u"./tdata/hq-archive/%1"_q.arg(userId)).canonicalFilePath();
+	const auto root = u"./tdata/hq-archive/%1"_q.arg(userId);
 	const auto attachment = Budget::Resolve(root, row.mediaPath);
 	if (!attachment.isEmpty()) {
-		box->addButton(ArchiveTextValue(ArchivePhrase::OpenAttachment), [=] {
-			if (!AyuLock::ArchiveClosed(&controller->session(), row.dialogId)) {
-				File::ShowInFolder(attachment);
-			}
+		box->addButton(tr::lng_context_save_file(), [=] {
+			SaveAttachment(box, controller, row.dialogId, row.mediaPath);
 		});
 	}
 	if (const auto peer = DialogPeer(&controller->session(), row.dialogId)) {
@@ -176,12 +180,14 @@ void RenderResults(
 		more->deleteLater();
 	}
 	for (const auto &row : result.rows) {
+		const auto label = AttachmentLabel(row.documentType, row.mediaPath);
 		const auto title = SenderName(&controller->session(), row.senderId)
 			+ (state->query.dialogId ? QString()
 				: u" · "_q + DialogName(&controller->session(), row.dialogId))
 			+ u" · "_q + SentDate(row.date)
 			+ (row.edited ? u" · "_q + ArchiveText(ArchivePhrase::Revision) : QString())
-			+ u"\n"_q + row.text.simplified().left(160);
+			+ u"\n"_q + (label.isEmpty() ? QString() : label + u" "_q)
+			+ row.text.simplified().left(160);
 		const auto button = state->rows->add(object_ptr<Ui::SettingsButton>(
 			state->rows,
 			rpl::single(title)));
@@ -240,6 +246,10 @@ void FillSenders(
 		not_null<Window::SessionController*> controller,
 		const std::vector<ID> &ids,
 		Fn<void(ID)> chosen) {
+	Cleared(&controller->session()) | rpl::on_next([=] {
+		box->hide();
+		box->closeBox();
+	}, box->lifetime());
 	AyuLock::Changes(&controller->session()) | rpl::on_next([=] {
 		box->hide();
 		box->closeBox();
@@ -376,6 +386,10 @@ void FillSearch(
 	state->field->submits() | rpl::on_next([=] {
 		RunSearch(box, controller, state, false);
 	}, box->lifetime());
+	Cleared(&controller->session()) | rpl::on_next([=] {
+		box->hide();
+		box->closeBox();
+	}, box->lifetime());
 	AyuLock::Changes(&controller->session()) | rpl::on_next([=] {
 		state->query.senderId = 0;
 		state->sender = ArchiveText(ArchivePhrase::AllSenders);
@@ -386,6 +400,61 @@ void FillSearch(
 }
 
 } // namespace
+
+QString AttachmentLabel(int type, const QString &path) {
+	const auto file = QFileInfo(path);
+	if (type == int(ArchiveMedia::Photo) || file.fileName().startsWith(u"hq-p"_q)) {
+		return tr::lng_in_dlg_photo(tr::now);
+	} else if (type == int(ArchiveMedia::Video)
+		|| (!type && (file.suffix() == u"mp4"_q || file.suffix() == u"mov"_q))) {
+		return tr::lng_in_dlg_video(tr::now);
+	}
+	return (type || !path.isEmpty()) ? tr::lng_in_dlg_file(tr::now) : QString();
+}
+
+void SaveAttachment(
+		not_null<QWidget*> parent,
+		not_null<Window::SessionController*> controller,
+		ID dialogId,
+		const QString &path) {
+	const auto session = &controller->session();
+	if (AyuLock::ArchiveClosed(session, dialogId)) {
+		return;
+	}
+	const auto userId = session->userId().bare & PeerId::kChatTypeMask;
+	const auto root = u"./tdata/hq-archive/%1"_q.arg(userId);
+	const auto source = Budget::Resolve(root, path);
+	if (source.isEmpty()) {
+		controller->showToast(tr::lng_attach_failed(tr::now));
+		return;
+	}
+	const auto weak = base::make_weak(controller);
+	FileDialog::GetWritePath(
+		parent.get(),
+		tr::lng_save_file(tr::now),
+		FileDialog::AllFilesFilter(),
+		QFileInfo(source).fileName(),
+		crl::guard(parent, [=](const QString &target) {
+			if (!weak || target.isEmpty() || AyuLock::ArchiveClosed(session, dialogId)) {
+				return;
+			}
+			QueueTask([=] {
+				const auto folder = QFileInfo(target).absoluteDir().canonicalPath();
+				const auto archive = QDir(u"./tdata"_q).canonicalPath();
+				const auto ok = !archive.isEmpty() && !folder.isEmpty()
+					&& folder != archive && !folder.startsWith(archive + '/')
+					&& Budget::Resolve(root, path) == source
+					&& Budget::Copy(source, target, {}, true);
+				crl::on_main(weak, [=] {
+					if (!ok) {
+						controller->showToast(tr::lng_attach_failed(tr::now));
+					} else if (!AyuLock::ArchiveClosed(session, dialogId)) {
+						File::ShowInFolder(target);
+					}
+				});
+			});
+		}));
+}
 
 void ShowSearch(
 		not_null<Window::SessionController*> controller,

@@ -1,10 +1,15 @@
 # Manual builds of HQGram. The signing keys are never here: the results are unsigned,
 # the owner checks and signs them on his own computer before a release.
 name: Build
+run-name: ${{ inputs.release_id || 'Build' }}
 
 on:
   workflow_dispatch:
     inputs:
+      release_id:
+        description: Release request (set by the publisher)
+        type: string
+        required: false
       android:
         description: Android
         type: boolean
@@ -64,9 +69,15 @@ jobs:
             "$ANDROID_HOME" "$TELEGRAM_API_ID" "$TELEGRAM_API_HASH" > local.properties
           unset TELEGRAM_API_ID TELEGRAM_API_HASH GOOGLE_SERVICES_JSON
           export JAVA_HOME="$JAVA_HOME_17_X64" CMAKE_BUILD_PARALLEL_LEVEL=4
-          ./gradlew -I gradle/hqgram.init.gradle --no-daemon --no-parallel --max-workers=4 --console=plain \
-            -Dorg.gradle.jvmargs='-Xmx6g -XX:MaxMetaspaceSize=1g' -Pandroid.builder.sdkDownload=false \
-            :TMessagesProj:testDebugUnitTest :TMessagesProj_App:assembleAfatRelease
+          # The library servers sometimes refuse for a while: what is already built stays, the rest continues.
+          set -o pipefail
+          for pause in 60 180 300 0; do
+            ./gradlew -I gradle/hqgram.init.gradle --no-daemon --no-parallel --max-workers=4 --console=plain \
+              -Dorg.gradle.jvmargs='-Xmx6g -XX:MaxMetaspaceSize=1g' -Pandroid.builder.sdkDownload=false \
+              :TMessagesProj:testDebugUnitTest :TMessagesProj_App:assembleAfatRelease 2>&1 | tee ../gradle.log && break
+            grep -qE 'status code (429|5[0-9][0-9])|Could not (GET|HEAD)' ../gradle.log && [ $pause != 0 ] || exit 1
+            sleep $pause
+          done
           mkdir -p ../result
           cp TMessagesProj_App/build/outputs/apk/afat/release/HQGram.apk ../result/HQGram-unsigned.apk
       - &describe
@@ -84,6 +95,39 @@ jobs:
           path: result
           retention-days: 7
           if-no-files-found: error
+
+  android-update:
+    needs: android
+    name: Android update
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - &android-emulator
+        name: Install the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" emulator platform-tools 'build-tools;36.0.0' 'system-images;android-36;google_apis;x86_64' > /dev/null
+      - name: Get the new version
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: android
+          path: new
+      - name: Install it over the published one and start
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download -R "$GITHUB_REPOSITORY" --pattern '*-arm64.apk' --output published.apk
+          bash .github/checks/android.sh new/HQGram-unsigned.apk published.apk android-check
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-check
+          path: android-check
+          retention-days: 7
 
   linux:
     if: inputs.linux
@@ -118,7 +162,6 @@ jobs:
           mkdir -p result && cp desktop/out/hqgram-linux/*.{tar.xz,deb} result/
           du -sh ccache
       - name: Save the compiled files
-        if: ${{ !cancelled() }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ccache
@@ -349,7 +392,6 @@ jobs:
           du -sh ../ccache
           mkdir -p ../result && tar -C out -cJf ../result/HQGram-macos-arm64-unsigned.tar.xz HQGram.app
       - name: Save the compiled files
-        if: ${{ !cancelled() }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ccache

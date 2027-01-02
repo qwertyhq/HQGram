@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "chat_helpers/spellchecker_locale_ids.h"
 #include "core/core_settings.h"
+#include "core/version.h"
 #include "spellcheck/spellcheck_types.h"
 
 #include <QtCore/QLocale>
@@ -58,8 +59,7 @@ void Check(
 	const auto full = from.serialize();
 	const auto translateToCode = QLocale::languageToCode(
 		QLocale::Language(from.translateTo().value));
-	auto tail = sizeof(qint32) // format marker
-		+ sizeof(qint32); // skip list count
+	auto tail = 4 * sizeof(qint32); // preview flag, format, count, silent
 	for (const auto &id : from.skipTranslationLanguages()) {
 		const auto code = QLocale::languageToCode(id.value);
 		tail += sizeof(quint32) + code.size() * sizeof(ushort);
@@ -70,7 +70,7 @@ void Check(
 
 [[nodiscard]] QByteArray OldFormatBlobUnset(const Core::Settings &from) {
 	const auto full = from.serialize();
-	return full.mid(0, full.size() - (3 * sizeof(qint32)));
+	return full.mid(0, full.size() - (5 * sizeof(qint32)));
 }
 
 void CheckTable(LangIdsMigrationReport &report) {
@@ -173,11 +173,12 @@ void CheckBlob(LangIdsMigrationReport &report) {
 	origin.setDictionariesEnabled({ 94, 239 });
 	origin.setSkipTranslationLanguages({ Lang(94), Lang(31) });
 	origin.setTranslateTo(Lang(84));
+	origin.setSendSilentByDefault(true);
 
 	const auto blob = origin.serialize();
 
 	auto reader = Core::Settings();
-	reader.addFromSerialized(blob, kFirstQt6Release);
+	reader.addFromSerialized(blob, AppVersion);
 	Check(report, reader.translateTo() == Lang(84), u"tail target kept"_q);
 	const auto readerSkip = reader.skipTranslationLanguages();
 	Check(
@@ -194,7 +195,7 @@ void CheckBlob(LangIdsMigrationReport &report) {
 
 	const auto savedOnce = current.serialize();
 	auto currentAgain = Core::Settings();
-	currentAgain.addFromSerialized(savedOnce, kFirstQt6Release);
+	currentAgain.addFromSerialized(savedOnce, AppVersion);
 	Check(
 		report,
 		currentAgain.serialize() == savedOnce,
@@ -233,6 +234,38 @@ void CheckBlob(LangIdsMigrationReport &report) {
 		u"qt5 file skip migrated"_q);
 }
 
+void CheckPreviousTail(LangIdsMigrationReport &report) {
+	const auto languages = std::vector<LanguageId>{
+		Lang(QLocale::English),
+		Lang(QLocale::German),
+		Lang(QLocale::Russian),
+	};
+	for (const auto count : { 0, 1, 3 }) {
+		auto origin = Core::Settings();
+		origin.setSendSilentByDefault(true);
+		origin.setSkipTranslationLanguages(std::vector<LanguageId>(
+			languages.begin(),
+			languages.begin() + count));
+		origin.setTranslateTo(Lang(
+			count ? QLocale::French : QLocale::AnyLanguage));
+		const auto prefix = count
+			? OldFormatBlob(origin)
+			: OldFormatBlobUnset(origin);
+		const auto expected = origin.serialize();
+		auto previous = expected;
+		previous.remove(prefix.size(), sizeof(qint32));
+		for (const auto version : { 7005004, 7006000 }) {
+			auto reader = Core::Settings();
+			reader.addFromSerialized(previous, version);
+			Check(
+				report,
+				reader.serialize() == expected,
+				u"pre-7.6.1 languages and silent send, %1/%2"_q
+					.arg(version).arg(count));
+		}
+	}
+}
+
 void CheckUnsetTarget(LangIdsMigrationReport &report) {
 	auto origin = Core::Settings();
 	origin.setSkipTranslationLanguages({});
@@ -240,7 +273,7 @@ void CheckUnsetTarget(LangIdsMigrationReport &report) {
 	const auto blob = origin.serialize();
 
 	auto reader = Core::Settings();
-	reader.addFromSerialized(blob, kFirstQt6Release);
+	reader.addFromSerialized(blob, AppVersion);
 	Check(report, reader.serialize() == blob, u"unset target byte-stable"_q);
 
 	auto migrated = Core::Settings();
@@ -256,6 +289,7 @@ LangIdsMigrationReport RunLangIdsMigrationSelfTest() {
 	CheckSchemeForAppVersion(report);
 	CheckRecover(report);
 	CheckBlob(report);
+	CheckPreviousTail(report);
 	CheckUnsetTarget(report);
 	report.passed = report.failures.isEmpty();
 	return report;

@@ -3818,7 +3818,8 @@ public class ChatActivity extends BaseFragment implements
             return !isFactCheck && (
                 chatActivity != null && chatActivity.getCurrentEncryptedChat() == null &&
                 (selectedView == null ||
-                    selectedView.getMessageObject() != null && selectedView.getMessageObject().type != MessageObject.TYPE_STORY &&
+                    selectedView.getMessageObject() != null && !AyuChatActions.isDeleted(selectedView.getMessageObject()) &&
+                    selectedView.getMessageObject().type != MessageObject.TYPE_STORY &&
                     (!selectedView.getMessageObject().isVoiceTranscriptionOpen() || selectedView.getMessageObject().canQuoteTranscription()) && !selectedView.getMessageObject().isInvoice() &&
                     (selectedView.getMessageObject().richLayout == null || RichQuote.canQuote(selectedView.getMessageObject())) &&
                     !chatActivity.textSelectionHelper.isDescription
@@ -3844,7 +3845,7 @@ public class ChatActivity extends BaseFragment implements
 
         @Override
         protected void onQuoteClick(MessageObject messageObject, int start, int end, CharSequence text) {
-            if (messageObject == null) {
+            if (messageObject == null || AyuChatActions.isDeleted(messageObject)) {
                 return;
             }
             if (chatActivity != null) {
@@ -3855,7 +3856,7 @@ public class ChatActivity extends BaseFragment implements
                         messageObject = group.captionMessage;
                     }
                 }
-                if (messageObject == null) {
+                if (messageObject == null || AyuChatActions.isDeleted(messageObject)) {
                     return;
                 }
                 ReplyQuote quote = ReplyQuote.from(messageObject, start, end);
@@ -10445,7 +10446,7 @@ public class ChatActivity extends BaseFragment implements
         int start = newerIndex + 1;
         for (int k = 0; k < PLAIN_RUN_LOOKBACK && start + 1 < messages.size(); k++) {
             final MessageObject a = messages.get(start + 1), b = messages.get(start);
-            if (!isSamePlainRunSender(a, b) || isPlainReplyBreak(a, b) || Math.abs(getShownMinute(b) - getShownMinute(a)) >= PLAIN_RUN_MINUTE_GAP) {
+            if (!isSamePlainRunSender(a, b) || isPlainHeaderBreak(a, b) || Math.abs(getShownMinute(b) - getShownMinute(a)) >= PLAIN_RUN_MINUTE_GAP) {
                 break;
             }
             start++;
@@ -10460,15 +10461,15 @@ public class ChatActivity extends BaseFragment implements
         return newerMinute - header >= PLAIN_RUN_MAX_MINUTES;
     }
 
-    /** Plain: an incoming reply starts a header of its own, so its reply line curves to the avatar even inside a run. Not with the small inline avatar: no curve there. */
-    private boolean isPlainReplyBreak(MessageObject older, MessageObject newer) {
+    /** Plain: replies need an avatar and deleted messages carry their mark in the header time. */
+    private boolean isPlainHeaderBreak(MessageObject older, MessageObject newer) {
         if (!isCompactMode() || newer == null || newer.messageOwner == null || newer.isOutOwner() || isSideMenuEnabled() || !newer.hasCompactAvatarColumn()) {
             return false;
         }
         if (older != null && newer.getGroupId() != 0 && newer.getGroupId() == older.getGroupId()) {
             return false;
         }
-        return hasReplyRow(newer);
+        return hasReplyRow(newer) || AyuChatActions.isDeleted(newer) || AyuChatActions.isDeleted(older);
     }
 
     /** The same replies {@link ChatMessageCell} shows: not the ones to the top message of the open thread or topic. */
@@ -18079,7 +18080,7 @@ public class ChatActivity extends BaseFragment implements
                         row -> discussion ? row.getId() > readThrough && row.getId() > replyMaxReadId
                                 : row.isUnread() && !row.isOut(),
                         row -> HiddenPeers.hide(currentAccount, row),
-                        row -> row.contentType == ChatItemType.MESSAGE && AyuMessageFilters.hideText(currentAccount, row));
+                        this::ayuTextHidden);
                 if (extended > maxPositiveUnreadId) {
                     MessageObject last = messagesDict[0].get(extended);
                     if (last != null) maxUnreadDate = Math.max(maxUnreadDate, last.messageOwner.date);
@@ -24354,6 +24355,18 @@ public class ChatActivity extends BaseFragment implements
                 loadedPinnedMessagesCount = 0;
                 totalPinnedMessagesCount = 0;
                 updatePinnedMessageView(true);
+            } else if (!ayuKept.isEmpty() && !pinnedMessageIds.isEmpty()) {
+                // These rows survived messagesDeleted locally, but their server pins did not.
+                int before = pinnedMessageIds.size();
+                if (pinnedMessageIds.removeAll(ayuKept)) {
+                    pinnedMessageObjects.keySet().removeAll(ayuKept);
+                    loadedPinnedMessagesCount = pinnedMessageIds.size();
+                    totalPinnedMessagesCount = Math.max(0, totalPinnedMessagesCount - (before - loadedPinnedMessagesCount));
+                    if (ayuKept.contains(currentPinnedMessageId)) currentPinnedMessageId = 0;
+                    if (!pinnedMessageIds.isEmpty()) updateMessagesVisiblePart(false);
+                    updatePinnedMessageView(true);
+                    updatePinnedListButton(true);
+                }
             }
 
             boolean updated = !ayuKept.isEmpty();
@@ -33211,6 +33224,22 @@ public class ChatActivity extends BaseFragment implements
         root.requestApplyInsets();
     }
 
+    private boolean canCopySavedTranscription(MessageObject message) {
+        if (dialog_id == UserObject.VERIFY || isPeerNoForwards() || message.messageOwner.noforwards
+                || getMessagesController().isPeerNoForwards(message.getDialogId()) || message.isEphemeral()
+                || message.isRestrictedMessage || message.isPaidSuggestedPostProtected() || message.hasRevealedExtendedMedia()
+                || message.isVoiceOnce() || message.isRoundOnce() || message.hasMediaSpoilers()
+                || !TextUtils.isEmpty(getMessagesController().getRestrictionReason(message.messageOwner.restriction_reason))) {
+            return false;
+        }
+        // The raw transcript has no spoiler spans.
+        if (message.messageOwner.entities == null) return true;
+        for (TLRPC.MessageEntity entity : message.messageOwner.entities) {
+            if (entity instanceof TLRPC.TL_messageEntitySpoiler) return false;
+        }
+        return true;
+    }
+
     private CharSequence getMessageCaption(MessageObject messageObject, MessageObject.GroupedMessages group) {
         return getMessageCaption(messageObject, group, null);
     }
@@ -36036,6 +36065,7 @@ public class ChatActivity extends BaseFragment implements
                 break;
             }
             case OPTION_COPY: {
+                if (selectedObject.hasSavedTranscription() && !canCopySavedTranscription(selectedObject)) break;
                 final TLGen_RichMessage copyRichMessage = selectedObject.messageOwner != null ? selectedObject.messageOwner.rich_message : null;
                 if (selectedObject.isDice()) {
                     AndroidUtilities.addToClipboard(selectedObject.getDiceEmoji());
@@ -36070,6 +36100,8 @@ public class ChatActivity extends BaseFragment implements
                     CharSequence caption = getMessageCaption(selectedObject, selectedObjectGroup);
                     if (caption != null) {
                         AndroidUtilities.addToClipboard(caption);
+                    } else if (selectedObject.hasSavedTranscription()) {
+                        AndroidUtilities.addToClipboard(selectedObject.messageOwner.message);
                     } else {
                         AndroidUtilities.addToClipboard(getMessageContent(selectedObject, 0, false));
                     }
@@ -40388,7 +40420,7 @@ public class ChatActivity extends BaseFragment implements
                         MessageObject nextMessage = messages.get(nextPosition - messagesStartRow);
                         pinnedBottom = nextMessage.isOutOwner() == message.isOutOwner()
                             && ((isCompactMode() ? !isPlainRunBreak(messages, nextPosition - messagesStartRow) : Math.abs(nextMessage.messageOwner.date - message.messageOwner.date) <= 5 * 60) || chatMode == MODE_WELCOME_MESSAGES);
-                        if (pinnedBottom && (reversed ? isPlainReplyBreak(nextMessage, message) : isPlainReplyBreak(message, nextMessage))) {
+                        if (pinnedBottom && (reversed ? isPlainHeaderBreak(nextMessage, message) : isPlainHeaderBreak(message, nextMessage))) {
                             pinnedBottom = false;
                         }
                         if (pinnedBottom) {
@@ -40452,7 +40484,7 @@ public class ChatActivity extends BaseFragment implements
                         final int runPosition = groupedMessages != null && !groupedMessages.isDocuments && !groupedMessages.reversed ? prevPosition - 1 : position;
                         pinnedTop = !(prevMessage.messageOwner.reply_markup instanceof TLRPC.TL_replyInlineMarkup) && prevMessage.isOutOwner() == message.isOutOwner()
                             && ((isCompactMode() ? !isPlainRunBreak(messages, runPosition - messagesStartRow) : Math.abs(prevMessage.messageOwner.date - message.messageOwner.date) <= 5 * 60) || chatMode == MODE_WELCOME_MESSAGES);
-                        if (pinnedTop && (reversed ? isPlainReplyBreak(message, prevMessage) : isPlainReplyBreak(prevMessage, message))) {
+                        if (pinnedTop && (reversed ? isPlainHeaderBreak(message, prevMessage) : isPlainHeaderBreak(prevMessage, message))) {
                             pinnedTop = false;
                         }
                         if (pinnedTop) {
@@ -40869,7 +40901,7 @@ public class ChatActivity extends BaseFragment implements
                     if (skipped && (i < 0 || messages.get(i).isDateObject)) return ChatItemType.HIDDEN.viewType();
                 }
                 if (!showHiddenPeers && HiddenPeers.hide(currentAccount, row)) return ChatItemType.HIDDEN.viewType();
-                if (row.contentType == ChatItemType.MESSAGE && AyuMessageFilters.hideText(currentAccount, row)) return ChatItemType.HIDDEN.viewType();
+                if (ayuTextHidden(row)) return ChatItemType.HIDDEN.viewType();
                 return ChatItemType.of(row).viewType();
             } else if (position == botInfoRow) {
                 return ChatItemType.BOT_INFO.viewType();
@@ -46729,6 +46761,13 @@ public class ChatActivity extends BaseFragment implements
         return !shouldHaveLightStatusBarIcons;
     }
 
+    // AyuGram: an album is hidden or shown as a whole.
+    private boolean ayuTextHidden(MessageObject row) {
+        if (row.contentType != ChatItemType.MESSAGE) return false;
+        final MessageObject.GroupedMessages album = row.getGroupId() == 0 ? null : groupedMessagesMap.get(row.getGroupId());
+        return AyuMessageFilters.hideText(currentAccount, row, album == null ? null : album.messages);
+    }
+
     public MessageObject.GroupedMessages getGroup(long id) {
         return groupedMessagesMap.get(id);
     }
@@ -48282,7 +48321,18 @@ public class ChatActivity extends BaseFragment implements
     public void fillMessageMenu(MessageObject primaryMessage, ArrayList<Integer> icons, ArrayList<CharSequence> items, ArrayList<Integer> options) {
         fillMessageMenuOfficial(primaryMessage, icons, items, options);
         AyuChatActions.fillRestrictedMenu(selectedObject, icons, items, options);
-        AyuMessageActions.addForward(this, selectedObject, icons, items, options);
+        if (selectedObject != null && selectedObject.hasSavedTranscription() && !canCopySavedTranscription(selectedObject)) {
+            int index = options.indexOf(OPTION_COPY);
+            if (index >= 0) {
+                options.remove(index);
+                icons.remove(index);
+                items.remove(index);
+            }
+        }
+        if (currentEncryptedChat == null && (selectedObjectGroup == null
+                || selectedObjectGroup.messages.stream().allMatch(item -> AyuForward.canCopy(currentAccount, item)))) {
+            AyuMessageActions.addForward(this, selectedObject, icons, items, options);
+        }
         Assistant.messageMenu(this, selectedObject, icons, items, options);
         com.radolyn.ayugram.messageexport.MessageExport.menu(this, selectedObject, icons, items, options);
         if (selectedObject != null && dialog_id < 0 && !selectedObject.isOutOwner()

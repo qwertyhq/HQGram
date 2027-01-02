@@ -22,6 +22,17 @@ public class ExportPolicyTest {
         assertFalse(ExportPolicy.redact("my password",List.of(new int[]{3,11})).contains("password"));
         assertEquals("x██y",ExportPolicy.redact("x😀y",List.of(new int[]{2,3})));
     }
+    @Test public void onlyVisibleSavedTranscriptionsReplaceTheAttachmentLabel() {
+        String raw="one secret";
+        assertEquals("Voice",ExportPolicy.content(null,"Voice",raw,false));
+        assertEquals("caption",ExportPolicy.content("caption","Voice",raw,false));
+        CharSequence text=ExportPolicy.content(null,"Voice",raw,true);
+        assertEquals(raw,text);
+        String masked=ExportPolicy.redact(text.toString(),List.of(new int[]{4,10}));
+        assertEquals("one ██████",masked);
+        assertEquals("███ ██████",ExportPolicy.redact(masked,List.of(new int[]{0,3})));
+        assertEquals("one ██████",ExportPolicy.redact(masked,List.of()));
+    }
     @Test public void bitmapBudgetIsBoundedBeforeAllocation() {
         assertTrue(ExportPolicy.fits(1080,1800));
         assertFalse(ExportPolicy.fits(1080,20000));

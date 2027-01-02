@@ -52,6 +52,38 @@ public class AyuFilterSetTest {
         assertFalse(filters.hides(7, new String(chars) + "!"));
         assertFalse(filters.hides(7, new String(chars) + "aa!"));
     }
+    /** Every character takes a millisecond, as on a phone that is busy with something else. */
+    private static CharSequence slow(String text) {
+        return new CharSequence() {
+            @Override public int length() { return text.length(); }
+            @Override public char charAt(int index) {
+                try { Thread.sleep(1); } catch (InterruptedException e) { throw new IllegalStateException(e); }
+                return text.charAt(index);
+            }
+            @Override public CharSequence subSequence(int from, int to) { return slow(text.substring(from, to)); }
+            @Override public String toString() { return text; }
+        };
+    }
+    @Test public void oneSlowMessageIsLeftForLaterAndKeepsTheRule() {
+        char[] chars = new char[200]; Arrays.fill(chars, 'x');
+        AyuFilterSet filters = new AyuFilterSet(Arrays.asList(rule(0, false, "sale")));
+        assertNull(filters.match(7, slow(new String(chars))));
+        assertFalse(filters.hides(7, slow(new String(chars))));
+        assertFalse(filters.stopped("id"));
+        assertEquals(Boolean.TRUE, filters.match(7, "Sale today"));
+        assertEquals(Boolean.FALSE, filters.match(7, ""));
+    }
+    @Test public void onlyARuleSlowEveryTimeStops() {
+        char[] chars = new char[200]; Arrays.fill(chars, 'x');
+        CharSequence slow = slow(new String(chars));
+        AyuFilterSet filters = new AyuFilterSet(Arrays.asList(rule(0, false, "sale")));
+        for (int i = 1; i < AyuFilterSet.SLOW_IN_A_ROW; i++) assertNull(filters.match(7, slow));
+        assertFalse(filters.stopped("id"));
+        assertTrue(filters.hides(7, "sale")); // starts the count again
+        for (int i = 0; i < AyuFilterSet.SLOW_IN_A_ROW; i++) assertNull(filters.match(7, slow));
+        assertTrue(filters.stopped("id"));
+        assertFalse(filters.hides(7, "sale"));
+    }
     @Test public void oversizedAndDuplicateRuleSetsAreRejected() {
         ArrayList<AyuFilterRule> many = new ArrayList<>();
         for (int i = 0; i < 51; i++) many.add(new AyuFilterRule("id" + i, "", "x", 0, true, true, Collections.emptySet()));

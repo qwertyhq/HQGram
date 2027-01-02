@@ -36,6 +36,12 @@ final class LockPolicy {
         deadlines.remove(id);
     }
 
+    /** A group that became a supergroup is locked under both ids, so both go, or the old one locks the new one again. */
+    void remove(long id, Collection<Long> former) {
+        remove(id);
+        for (long old : former) remove(old);
+    }
+
     boolean migrate(long oldId, long newId) {
         if (!protectedIds.contains(oldId) || protectedIds.contains(newId)) return false;
         lock(newId);

@@ -421,6 +421,9 @@ public class ChatAttachAlertDocumentLayout extends ChatAttachAlert.AttachAlertLa
                 }
                 if (newState == RecyclerView.SCROLL_STATE_DRAGGING && searching && listView.getAdapter() == searchAdapter) {
                     parentAlert.hideSoftInput(parentAlert.getCurrentFocus());
+                    if (searchAdapter.hiddenPages.stopped() && !recyclerView.canScrollVertically(1)) { // too short for onScrolled
+                        searchAdapter.loadMore();
+                    }
                 }
                 scrolling = newState != RecyclerView.SCROLL_STATE_IDLE;
             }
@@ -1599,6 +1602,7 @@ public class ChatAttachAlertDocumentLayout extends ChatAttachAlert.AttachAlertLa
 
         private int searchIndex;
         private int nextSearchRate;
+        private final com.radolyn.ayugram.lock.HiddenPages hiddenPages = new com.radolyn.ayugram.lock.HiddenPages();
 
         private final FilteredSearchView.MessageHashId messageHashIdTmp = new FilteredSearchView.MessageHashId(0, 0);
 
@@ -1857,6 +1861,7 @@ public class ChatAttachAlertDocumentLayout extends ChatAttachAlert.AttachAlertLa
             notifyDataSetChanged();
 
             if (!filterAndQueryIsSame) {
+                hiddenPages.reset();
                 clearCurrentResultsRunnable.run();
                 emptyView.showProgress(true, !clearOldResults);
             }
@@ -1874,6 +1879,7 @@ public class ChatAttachAlertDocumentLayout extends ChatAttachAlert.AttachAlertLa
 
             AndroidUtilities.runOnUIThread(searchRunnable = () -> {
                 TLMethod<?> request;
+                final TLRPC.Message lastMessage = filterAndQueryIsSame && query.equals(lastMessagesSearchString) ? hiddenPages.last() : null;
 
                 ArrayList<Object> resultArray = null;
                 if (dialogId != 0) {
@@ -1888,9 +1894,8 @@ public class ChatAttachAlertDocumentLayout extends ChatAttachAlert.AttachAlertLa
                     if (maxDate > 0) {
                         req.max_date = (int) (maxDate / 1000);
                     }
-                    if (filterAndQueryIsSame && query.equals(lastMessagesSearchString) && !messages.isEmpty()) {
-                        MessageObject lastMessage = messages.get(messages.size() - 1);
-                        req.offset_id = lastMessage.getId();
+                    if (lastMessage != null) {
+                        req.offset_id = lastMessage.id;
                     } else {
                         req.offset_id = 0;
                     }
@@ -1913,17 +1918,16 @@ public class ChatAttachAlertDocumentLayout extends ChatAttachAlert.AttachAlertLa
                     if (maxDate > 0) {
                         req.max_date = (int) (maxDate / 1000);
                     }
-                    if (filterAndQueryIsSame && query.equals(lastMessagesSearchString) && !messages.isEmpty()) {
-                        MessageObject lastMessage = messages.get(messages.size() - 1);
-                        req.offset_id = lastMessage.getId();
+                    if (lastMessage != null) {
+                        req.offset_id = lastMessage.id;
                         req.offset_rate = nextSearchRate;
                         long id;
-                        if (lastMessage.messageOwner.peer_id.channel_id != 0) {
-                            id = -lastMessage.messageOwner.peer_id.channel_id;
-                        } else if (lastMessage.messageOwner.peer_id.chat_id != 0) {
-                            id = -lastMessage.messageOwner.peer_id.chat_id;
+                        if (lastMessage.peer_id.channel_id != 0) {
+                            id = -lastMessage.peer_id.channel_id;
+                        } else if (lastMessage.peer_id.chat_id != 0) {
+                            id = -lastMessage.peer_id.chat_id;
                         } else {
-                            id = lastMessage.messageOwner.peer_id.user_id;
+                            id = lastMessage.peer_id.user_id;
                         }
                         req.offset_peer = accountInstance.getMessagesController().getInputPeer(id);
                     } else {
@@ -1981,9 +1985,13 @@ public class ChatAttachAlertDocumentLayout extends ChatAttachAlert.AttachAlertLa
                         int totalCount = res.count;
                         currentDataQuery = query;
                         int n = messageObjects.size();
+                        int hiddenCount = 0;
                         for (int i = 0; i < n; i++) {
                             MessageObject messageObject = messageObjects.get(i);
-                            if (com.radolyn.ayugram.lock.ChatLocks.hidden(messageObject)) continue;
+                            if (com.radolyn.ayugram.lock.ChatLocks.hidden(messageObject)) {
+                                hiddenCount++;
+                                continue;
+                            }
                             ArrayList<MessageObject> messageObjectsByDate = sectionArrays.get(messageObject.monthKey);
                             if (messageObjectsByDate == null) {
                                 messageObjectsByDate = new ArrayList<>();
@@ -1997,7 +2005,11 @@ public class ChatAttachAlertDocumentLayout extends ChatAttachAlert.AttachAlertLa
                         if (messages.size() > totalCount) {
                             totalCount = messages.size();
                         }
-                        endReached = messages.size() >= totalCount;
+                        endReached = n == 0 || messages.size() >= totalCount;
+                        final boolean nextPage = hiddenPages.next(res.messages, n - hiddenCount, hiddenCount, !endReached);
+                        if (nextPage && messages.isEmpty()) {
+                            emptyView.showProgress(true, false);
+                        }
 
                         if (messages.isEmpty()) {
                             if (TextUtils.isEmpty(currentDataQuery) && dialogId == 0 && minDate == 0) {
@@ -2101,6 +2113,9 @@ public class ChatAttachAlertDocumentLayout extends ChatAttachAlert.AttachAlertLa
                             });
                         }
                         notifyDataSetChanged();
+                        if (nextPage) {
+                            loadMore();
+                        }
                     });
                 });
             }, (filterAndQueryIsSame && !messages.isEmpty()) ? 0 : 350);

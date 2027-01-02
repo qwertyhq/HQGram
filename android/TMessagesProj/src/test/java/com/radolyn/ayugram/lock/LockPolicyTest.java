@@ -21,6 +21,19 @@ public class LockPolicyTest {
         assertFalse(first.closed(-2,2));
     }
 
+    @Test public void unlockingASupergroupForgetsItsOldGroup() {
+        LockPolicy p = new LockPolicy();
+        p.lock(-1);
+        p.lock(-5);
+        assertTrue(p.migrate(-1,-2));
+        p.remove(-2,java.util.Arrays.asList(-1L));
+        assertFalse(p.closed(-1,0));
+        assertFalse(p.closed(-2,0));
+        assertFalse(p.migrate(-1,-2));
+        assertFalse(p.closed(-2,0));
+        assertTrue(p.closed(-5,0));
+    }
+
     @Test public void immediateAndDelayed() {
         LockPolicy p = new LockPolicy();
         p.lock(1);

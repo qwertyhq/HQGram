@@ -25,7 +25,6 @@ import androidx.annotation.Nullable;
 import org.telegram.tlgen.*;
 import org.telegram.utils.roundvideo.RoundVideoDualLayout;
 import org.telegram.utils.roundvideo.RoundVideoShapes;
-import org.telegram.utils.roundvideo.RoundVideoTimeline;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -308,7 +307,8 @@ final class RoundVideoGlProcessor {
     private final int[] slotRect = new int[3];
     private final FloatBuffer[] slotCoordinates = new FloatBuffer[2];
     private final int[] slotCoordinatesKey = new int[2];
-    private long primaryLastFrameNs, secondaryLastFrameNs;
+    final DualFrames dualFrames = new DualFrames();
+    private Runnable onDualFrames;
     private boolean displayStarted;
     /** Dual was on when the segment began: the window is already out, so the packing that follows the second
      *  camera's first frames is a cut, not the window rolling out. */
@@ -320,13 +320,40 @@ final class RoundVideoGlProcessor {
     private boolean shownPip, shownSwapped, shownAtCorner;
     private int shownShape, shownCorner;
     private float movedX, movedY;
-    private long lastMoveNs, unpackAtNs, swapSettledAtNs;
+    private long lastMoveNs, swapSettledAtNs;
 
     private static final long CAMERA_STALL_NS = 500_000_000L;
-    private static final long PIP_SETTLE_NS = RoundVideoTimeline.TRANSITION_MS * 1_000_000L;
     private static final long SWAP_SETTLE_NS = RoundVideoDualLayout.SWAP_DURATION_MS * 1_000_000L;
     private static final long MOVE_INTERVAL_NS = 100_000_000L;
     private static final float MOVE_STEP = 0.01f;
+
+    /** Written on the GL thread, sampled by the camera thread and the UI. */
+    static final class DualFrames {
+        private volatile long primaryNs, secondaryNs;
+
+        void reset() {
+            primaryNs = secondaryNs = 0;
+        }
+
+        void received(boolean secondary, long now) {
+            if (secondary) secondaryNs = now;
+            else primaryNs = now;
+        }
+
+        boolean fresh(boolean secondary, long now) {
+            long last = secondary ? secondaryNs : primaryNs;
+            return last != 0 && now - last < CAMERA_STALL_NS;
+        }
+
+        boolean ready(long now) {
+            return fresh(false, now) && fresh(true, now);
+        }
+
+        boolean shouldPack(int layout, long now) {
+            // Preview animations can outlive the user's permission to record the second camera.
+            return (layout & RoundVideoDisplayState.DUAL) != 0 && ready(now);
+        }
+    }
 
     /** Brings the frame's packing and the metadata to what the UI shows, for the frame at {@code presentationTime}. */
     private void updateDisplay(long presentationTime) {
@@ -339,32 +366,17 @@ final class RoundVideoGlProcessor {
         final int layoutFlags = state.layout;
         final boolean stateDual = (layoutFlags & RoundVideoDisplayState.DUAL) != 0;
         final boolean stateSwapped = (layoutFlags & RoundVideoDisplayState.SWAPPED) != 0;
-        final boolean capable = packable && dualInputEnabled && secondaryTextureId != 0
-                && now - primaryLastFrameNs < CAMERA_STALL_NS && now - secondaryLastFrameNs < CAMERA_STALL_NS;
-        final boolean dual = stateDual && capable;
+        final boolean wasPacked = packed;
+        packed = packable && dualInputEnabled && secondaryTextureId != 0 && dualFrames.shouldPack(layoutFlags, now);
         final boolean first = !displayStarted;
         displayStarted = true;
         if (first) {
             packOnArrival = stateDual;
         }
-        boolean mapChanged = first;
-
-        if (dual) {
-            unpackAtNs = 0;
-            if (!packed) {
-                packed = true;
-                cameraA = active;
-                bigSlotInput = stateSwapped ? 1 - active : active;
-                mapChanged = true;
-            }
-        } else if (packed) {
-            if (!capable || unpackAtNs != 0 && presentationTime >= unpackAtNs) {
-                packed = false;
-                unpackAtNs = 0;
-                mapChanged = true;
-            } else if (unpackAtNs == 0) {
-                unpackAtNs = presentationTime + Math.max(PIP_SETTLE_NS, SWAP_SETTLE_NS) + MOVE_INTERVAL_NS;
-            }
+        boolean mapChanged = first || packed != wasPacked;
+        if (packed && !wasPacked) {
+            cameraA = active;
+            bigSlotInput = stateSwapped ? 1 - active : active;
         }
         final boolean swapped = packed && (stateSwapped ^ (active != cameraA));
         final int mainInput = swapped ? 1 - cameraA : cameraA;
@@ -379,7 +391,7 @@ final class RoundVideoGlProcessor {
             }
         }
 
-        final boolean pip = packed && dual;
+        final boolean pip = packed;
         if (first || pip != shownPip || swapped != shownSwapped) {
             if (swapped != shownSwapped) {
                 swapSettledAtNs = presentationTime + SWAP_SETTLE_NS;
@@ -389,7 +401,7 @@ final class RoundVideoGlProcessor {
             final TLGen_VideoMessageTrackEventData_videoMessageTrackEventDataLayout layout = new TLGen_VideoMessageTrackEventData_videoMessageTrackEventDataLayout();
             layout.swapped = swapped;
             layout.pip = pip;
-            emitDisplay(first || !capable || packOnArrival, layout);
+            emitDisplay(first || !packed || packOnArrival, layout);
         }
         if (!stateDual || packed) {
             packOnArrival = false;
@@ -433,7 +445,6 @@ final class RoundVideoGlProcessor {
             return;
         }
         packed = false;
-        unpackAtNs = 0;
         emitDisplay(true, trackMap());
         if (shownPip || shownSwapped) {
             shownPip = false;
@@ -876,7 +887,7 @@ final class RoundVideoGlProcessor {
     private void drawDualPip(int activeTexture, @NonNull float[] activeMatrix, int width, int height, boolean overShape) {
         if (!pipOn || !dualInputEnabled || secondaryTextureId == 0) return;
         final boolean activeIsSecondary = secondaryInputActive;
-        if ((activeIsSecondary ? primaryInputFrames : secondaryInputFrames) == 0) return; // no frame from it yet
+        if (!dualFrames.ready(SystemClock.elapsedRealtimeNanos())) return;
         if (pipRenderer == null) pipRenderer = new RoundVideoPipRenderer();
         final int otherTexture = activeIsSecondary ? textureId : secondaryTextureId;
         final float[] otherMatrix = activeIsSecondary ? textureMatrix : secondaryTextureMatrix;
@@ -1141,7 +1152,8 @@ final class RoundVideoGlProcessor {
     public void configureSecondaryInput(
             @NonNull Size size,
             int cropSize,
-            boolean timestampRealtime
+            boolean timestampRealtime,
+            @NonNull Runnable onReady
     ) {
         Handler currentHandler = handler;
         if (!started || !dualInputEnabled || currentHandler == null) return;
@@ -1149,6 +1161,9 @@ final class RoundVideoGlProcessor {
         RuntimeException[] error = new RuntimeException[1];
         currentHandler.post(() -> {
             try {
+                // SurfaceTextures survive a lens switch. Neither old image belongs to this pair.
+                dualFrames.reset();
+                onDualFrames = onReady;
                 secondaryInputSize = size;
                 secondarySourceCropSize = cropSize;
                 secondaryTimestampRealtime = timestampRealtime;
@@ -1337,6 +1352,16 @@ final class RoundVideoGlProcessor {
         );
     }
 
+    private void markInputFrame(boolean secondary) {
+        long now = SystemClock.elapsedRealtimeNanos();
+        dualFrames.received(secondary, now);
+        if (onDualFrames != null && dualFrames.ready(now)) {
+            Runnable ready = onDualFrames;
+            onDualFrames = null;
+            ready.run();
+        }
+    }
+
     private void drawFrame(boolean secondary) {
         SurfaceTexture surfaceTexture = secondary
                 ? secondaryInputSurfaceTexture
@@ -1351,13 +1376,10 @@ final class RoundVideoGlProcessor {
             surfaceTexture.getTransformMatrix(matrix);
             long timestamp = surfaceTexture.getTimestamp();
             inputFrames++;
-            long inputCount;
-            if (secondary) {
-                inputCount = ++secondaryInputFrames;
-                secondaryLastFrameNs = SystemClock.elapsedRealtimeNanos();
-            } else {
-                inputCount = ++primaryInputFrames;
-                primaryLastFrameNs = SystemClock.elapsedRealtimeNanos();
+            long inputCount = secondary ? ++secondaryInputFrames : ++primaryInputFrames;
+            // While switching, count the active input only once it passes the new-session and black-frame checks.
+            if (secondary != secondaryInputActive || switchState == SWITCH_NONE || hasNewCameraFrame) {
+                markInputFrame(secondary);
             }
             if (inputCount == 1) {
                 diagnostics.log("first GL input frame: input=" + (secondary ? 1 : 0)
@@ -1424,6 +1446,7 @@ final class RoundVideoGlProcessor {
                 overlayRenderer.captureSwitchFrame(cameraTexture, matrix, true);
                 hasNewCameraFrame = true;
                 if (firstNewFrame) {
+                    markInputFrame(secondary);
                     long now = SystemClock.elapsedRealtimeNanos();
                     long waitNs = now - cameraSwitchStartNs;
                     int updatedAverageMs = switchFromFacing == switchToFacing

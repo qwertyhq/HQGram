@@ -3248,7 +3248,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
             boolean on = visible && FeedReports.isHalfOnScreen(feeds[page].list);
             counting |= on;
             if (on) markAdsViewed(page);
-            if (page == 0) trackForYouOnView(on);
+            if (page == 0) trackForYouOnView(standalone ? FeedReports.isVisible(this) && FeedReports.isHalfOnScreen(feeds[0].list) : on);
             updateReads(page);
             reads[page].tracker.setActive(on);
             reads[page].tracker.tick();

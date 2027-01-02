@@ -208,13 +208,35 @@ ChatFilter ChatFilter::withColorIndex(std::optional<uint8> c) const {
 
 ChatFilter ChatFilter::withSecretPinnedFrom(const ChatFilter &local) const {
 	auto result = *this;
+	auto position = size_t(0);
 	for (const auto &history : local.pinned()) {
 		if (history->peer->isSecretChat()
 			&& !ranges::contains(result._pinned, history)) {
-			result._pinned.push_back(history);
+			result._pinned.insert(
+				result._pinned.begin() + std::min(position, result._pinned.size()),
+				history);
 			result._always.emplace(history);
 		}
+		++position;
 	}
+	return result;
+}
+
+ChatFilter ChatFilter::withoutSecretChats() const {
+	auto result = *this;
+	for (const auto &history : _always) {
+		if (history->peer->isSecretChat()) {
+			result._always.remove(history);
+		}
+	}
+	for (const auto &history : _never) {
+		if (history->peer->isSecretChat()) {
+			result._never.remove(history);
+		}
+	}
+	std::erase_if(result._pinned, [](const auto &history) {
+		return history->peer->isSecretChat();
+	});
 	return result;
 }
 
@@ -610,6 +632,10 @@ ChatFilter ChatFilters::withLocalSecretPinned(ChatFilter parsed) const {
 	return (j != end(_removed))
 		? parsed.withSecretPinnedFrom(*j->second)
 		: parsed;
+}
+
+void ChatFilters::setFromServer(ChatFilter filter) {
+	set(withLocalSecretPinned(std::move(filter)));
 }
 
 void ChatFilters::apply(const MTPUpdate &update) {

@@ -26,6 +26,7 @@
     <string name="HqMobile">Archive downloads over mobile data</string>
     <string name="HqCached">Cached files only</string>
     <string name="HqBackupDone">Archive operation completed</string>
+    <string name="HqBackupOmitted">Messages and files skipped: %1$d</string>
     <string name="HqHideBlocked">Hide blocked users in groups</string>
     <string name="HqHidePeer">Hide for me</string>
     <string name="HqUnhide">Unhide</string>

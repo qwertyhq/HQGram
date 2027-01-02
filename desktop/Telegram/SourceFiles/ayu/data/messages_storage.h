@@ -8,6 +8,8 @@
 
 #include "ayu/data/entities.h"
 
+struct HistoryMessageEdition;
+
 namespace AyuMessages {
 
 void addEditedMessage(not_null<HistoryItem*> item);
@@ -16,9 +18,13 @@ void addEditedMessage(not_null<HistoryItem*> item);
 	ID minId,
 	ID maxId,
 	int totalLimit);
-[[nodiscard]] bool hasRevisions(not_null<HistoryItem*> item);
+void requestRevisions(not_null<HistoryItem*> item, Fn<void(bool)> done);
+[[nodiscard]] bool attachmentChanged(
+	not_null<HistoryItem*> item,
+	const HistoryMessageEdition &edit);
 void removeEditedMessage(ID fakeId);
 
+void addDeletedMessages(const std::vector<not_null<HistoryItem*>> &items);
 void addDeletedMessage(not_null<HistoryItem*> item);
 [[nodiscard]] std::vector<AyuMessageBase> getDeletedMessages(
 	not_null<PeerData*> peer,

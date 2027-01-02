@@ -130,6 +130,39 @@ public class ChatCompletionsTest {
     @Test public void midstreamErrorsDoNotExposeMessages() throws Exception {
         Http.Failure error=assertThrows(Http.Failure.class,()->stream(delta("partial")+"data: {\"error\":{\"code\":\"rate_limit_exceeded\",\"message\":\"secret text\"}}\n\n"));
         assertEquals("rate_limit_exceeded",error.code);assertFalse(error.toString().contains("secret text"));
+        Http.Failure echo=assertThrows(Http.Failure.class,()->stream("data: {\"error\":{\"code\":\"secret012345\"}}\n\n"));
+        assertEquals("unknown",Http.detail(echo));
+    }
+
+    private static final class Slow extends Http {
+        long now;
+        @Override long nanos() { return now; }
+        InputStream chunks(String... parts) {
+            return new InputStream() {
+                int index;
+                @Override public int read() { throw new AssertionError(); }
+                @Override public int read(byte[] b,int off,int len) {
+                    if (index==parts.length) return -1;
+                    now+=java.util.concurrent.TimeUnit.MINUTES.toNanos(2);
+                    byte[] data=parts[index++].getBytes(UTF_8);
+                    System.arraycopy(data,0,b,off,data.length);
+                    return data.length;
+                }
+            };
+        }
+    }
+
+    @Test public void onlyDataKeepsEitherStreamAlive() throws Exception {
+        Slow http=new Slow();
+        String ping=": keep-alive\n\n",other="data: {}\n\n",done="data: {\"type\":\"response.completed\"}\n\n";
+        assertEquals("stream_interrupted",assertThrows(Http.Failure.class,
+            ()->http.stream(http.chunks(ping,ping,ping,done),s->{})).code);
+        assertEquals("stream_interrupted",assertThrows(Http.Failure.class,
+            ()->ChatCompletions.stream(http.chunks(ping,ping,ping,end()),s->{},s->{},http)).code);
+        String thought="data: {\"type\":\"response.reasoning_summary_text.delta\",\"delta\":\"x\"}\n\n";
+        http.stream(http.chunks(thought,thought,other,other,done),s->{});
+        String reasoning=event(json("{\"reasoning_content\":\"x\"}"),null);
+        assertEquals("ok",ChatCompletions.stream(http.chunks(reasoning,reasoning,other,other,delta("ok")+end()),s->{},s->{},http).text);
     }
 
     @Test public void malformedOrDuplicateToolsFailBeforeExecution() throws Exception {

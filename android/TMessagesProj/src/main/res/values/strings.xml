@@ -12309,7 +12309,7 @@
     <string name="AyuLocal">On this device</string>
     <string name="AyuKeepDeleted">Keep deleted messages</string>
     <string name="AyuKeepHistory">Save edit history</string>
-    <string name="AyuLocalInfo">Only messages received on this device can be saved. Turning these options off keeps existing copies.</string>
+    <string name="AyuLocalInfo">Only messages received on this device can be saved. Deletions in busy chats may be missed after a long time offline. Turning these options off keeps existing copies.</string>
     <!-- AyuGram -->
     <string name="AyuMessagesAppearance">Messages and appearance</string>
     <string name="AyuHideSponsored">Hide sponsored messages</string>

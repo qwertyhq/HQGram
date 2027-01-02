@@ -30,6 +30,7 @@
 #include "data/stickers/data_stickers.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
+#include "data/data_community.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
 #include "data/data_forum.h"
@@ -39,6 +40,8 @@
 #include "data/data_photo.h"
 #include "data/data_photo_media.h"
 #include "data/data_poll.h"
+#include "data/data_replies_list.h"
+#include "data/data_saved_messages.h"
 #include "data/data_saved_sublist.h"
 #include "data/data_session.h"
 #include "data/data_streaming.h"
@@ -319,6 +322,68 @@ void MarkAsReadChatList(not_null<Dialogs::MainList*> list) {
 		}
 	}
 	ranges::for_each(mark, MarkAsReadThread);
+}
+
+void MarkAsReadChatListLocally(not_null<Dialogs::MainList*> list) {
+	auto mark = std::vector<not_null<History*>>();
+	for (const auto &row : list->indexed()->all()) {
+		const auto history = row->history();
+		if (!history || history->peer->isSecretChat()) {
+			continue;
+		}
+		mark.push_back(history);
+		if (const auto migrated = history->migrateSibling()) {
+			mark.push_back(migrated);
+		}
+		if (const auto channel = history->peer->asChannel()
+			; channel && channel->isCommunity() && channel->communityInfo()) {
+			const auto &members = channel->communityInfo()->histories();
+			mark.insert(mark.end(), members.begin(), members.end());
+		}
+	}
+	for (const auto history : mark) {
+		if (history->peer->isSecretChat()) {
+			continue;
+		}
+		// A queued discussion read sends the current ID when its timer fires.
+		if (const auto forum = history->peer->forum()) {
+			forum->enumerateTopics([](not_null<Data::ForumTopic*> topic) {
+				const auto replies = topic->replies();
+				if (replies->unreadCountCurrent()) {
+					replies->setInboxReadTill(replies->inboxReadTillId(), 0);
+				}
+			});
+		} else if (const auto mono = history->peer->monoforum()) {
+			auto sublists = std::vector<not_null<Data::SavedSublist*>>();
+			for (const auto &row : mono->chatsList()->indexed()->all()) {
+				if (const auto sublist = row->sublist()) {
+					sublists.push_back(sublist);
+				}
+			}
+			for (const auto sublist : sublists) {
+				if (sublist->unreadCountCurrent()) {
+					sublist->setInboxReadTill(sublist->inboxReadTillId(), 0);
+				}
+				sublist->setUnreadMark(false);
+			}
+		} else if (history->folderKnown() && history->unreadCount()) {
+			const auto last = history->lastServerMessage();
+			const auto till = last ? last->id : history->msgIdForRead();
+			if (till && history->peer->isMegagroup()) {
+				history->setPendingReadTill(till);
+			} else {
+				history->inboxRead(till, 0);
+			}
+		}
+		if (history->unreadMark()) {
+			history->setUnreadMark(false);
+			history->updateChatListEntry();
+		}
+		history->clearUnreadMentionsFor(0);
+		history->clearUnreadReactionsFor(0, nullptr);
+		history->clearUnreadPollVotesFor(0);
+		history->setUnreadPollVotesCount(0);
+	}
 }
 
 void readMentions(base::weak_ptr<Data::Thread> weakThread) {

@@ -89,6 +89,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 // AyuGram includes
 #include "ayu/ayu_settings.h"
 #include "ayu/ayu_state.h"
+#include "ayu/data/messages_storage.h"
+
 
 namespace {
 
@@ -4748,6 +4750,10 @@ void History::clearUpTill(MsgId availableMinId) {
 	if (const auto hint = _topMessageHint.get()) {
 		hint->clearedUpTill(availableMinId);
 	}
+	const auto channel = peer->asChannel();
+	const auto archive = channel && availableMinId
+		&& channel->availableMinId() == availableMinId
+		&& !pendingRemoval() && !pendingClear();
 	auto remove = std::vector<not_null<HistoryItem*>>();
 	remove.reserve(_items.size());
 	for (const auto &item : _items) {
@@ -4755,6 +4761,9 @@ void History::clearUpTill(MsgId availableMinId) {
 		if (!item->isRegular()) {
 			continue;
 		} else if (itemId == availableMinId) {
+			if (archive) {
+				AyuMessages::addDeletedMessages({ item.get() });
+			}
 			Tgw::DeleteMessageStorage(item.get());
 			owner().scheduleItemPhotoCacheClear(item.get());
 			item->applyEditionToHistoryCleared();
@@ -4763,6 +4772,9 @@ void History::clearUpTill(MsgId availableMinId) {
 		}
 	}
 	if (!remove.empty()) {
+		if (archive) {
+			AyuMessages::addDeletedMessages(remove);
+		}
 		owner().notifyItemsAboutToBeDestroyed(remove);
 	}
 	for (const auto &item : remove) {

@@ -214,14 +214,55 @@ public class AssistantTest {
         status = 403;
         body = "{\"error\":{\"code\":\"unsupported_country_region_territory\",\"message\":\"no\"}}";
         try (Login login = new Login("","",client())) {
-            assertEquals(403,assertThrows(Http.Failure.class,login::reach).status);
+            assertEquals(403,assertThrows(Http.Failure.class,()->login.reach(true)).status);
             Http.Failure late = assertThrows(Http.Failure.class,
                 () -> new Account(new Memory()).exchange(login,Map.of("code","one","client_id","issued")));
             assertEquals(403,late.status);
             assertEquals("unsupported_country_region_territory, 403",Http.detail(late));
         }
         status = 503;
-        try (Login login = new Login("","",client())) { login.reach(); }
+        try (Login login = new Login("","",client())) { login.reach(true); }
+    }
+
+    @Test public void onlyMissingConnectivityStopsTheBrowserOnTransportErrors() throws Exception {
+        try (Login login=new Login("","",client())) {
+            assertEquals("offline",assertThrows(Http.Failure.class,()->login.reach(false)).code);
+            assertEquals(0,hits.get());
+        }
+        for (IOException failure:List.of(new UnknownHostException(),new SocketTimeoutException())) {
+            try (Login login=new Login("","",new Http() {
+                @Override HttpURLConnection open(URL url) throws IOException { throw failure; }
+            })) { login.reach(true); }
+        }
+    }
+
+    @Test public void cancellingProbeDisconnectsAndReleasesCallbackPort() throws Exception {
+        CountDownLatch started=new CountDownLatch(1),disconnected=new CountDownLatch(1);
+        Http slow=new Http() {
+            @Override HttpURLConnection open(URL url) {
+                return new HttpURLConnection(url) {
+                    public void connect() {}
+                    public boolean usingProxy() { return false; }
+                    public void disconnect() { disconnected.countDown(); }
+                    public int getResponseCode() throws IOException {
+                        started.countDown();
+                        try { disconnected.await(5,TimeUnit.SECONDS); }
+                        catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
+                        throw new SocketException();
+                    }
+                };
+            }
+        };
+        try (Login login=new Login("","",slow)) {
+            Future<String> probe=pool.submit(()->assertThrows(Http.Failure.class,()->login.reach(true)).code);
+            assertTrue(started.await(2,TimeUnit.SECONDS));
+            login.close();
+            assertEquals(0,disconnected.getCount());
+            try (ServerSocket again=new ServerSocket(URI.create(login.redirect).getPort(),8,InetAddress.getByName("127.0.0.1"))) {
+                assertTrue(again.isBound());
+            }
+            assertEquals("cancelled",probe.get(2,TimeUnit.SECONDS));
+        }
     }
 
     @Test public void lostConnectionRepeatsTheExchange() throws Exception {
@@ -289,7 +330,9 @@ public class AssistantTest {
     }
 
     @Test public void transientAndPermanentRefreshErrors() throws Exception {
-        Account account = signIn(new Memory(),Login.DIRECT);
+        Memory memory=new Memory();
+        Account account = signIn(memory,Login.DIRECT);
+        account.set("chat_44","keep");
         status = 500;
         body = "{\"error\":\"invalid_grant\"}";
         assertThrows(Http.Failure.class,() -> account.token(client()));
@@ -297,6 +340,11 @@ public class AssistantTest {
         status = 400;
         assertThrows(Http.Failure.class,() -> account.token(client()));
         assertFalse(account.signedIn());
+        assertEquals("keep",new Account(memory).get("chat_44"));
+        status=200;
+        assertEquals("keep",signIn(memory,Login.DIRECT).get("chat_44"));
+        memory.saved.addProperty("subject",Login.digest("someone else"));
+        assertEquals("",signIn(memory,Login.DIRECT).get("chat_44"));
     }
 
     @Test public void modelsRedirectAndLimit() throws Exception {
@@ -429,6 +477,21 @@ public class AssistantTest {
         assertTrue("new thoughts are still requested",received.contains("\"summary\":\"auto\""));
         assertFalse(Http.unsupported.contains("switched"));
         assertTrue("a thought without its sealed text cannot be sent back",h.replay.isEmpty());
+    }
+
+    @Test public void eachPortionChecksAccessBeforeWriting() throws Exception {
+        body=DELTA+DONE;
+        Http request=client();
+        AtomicInteger checks=new AtomicInteger();
+        request.beforeSend=()->{
+            if (checks.incrementAndGet()>1) throw new Http.Failure("cancelled");
+        };
+        request.generate("t","m",new JsonArray(),"",s->{});
+        received=null;
+        assertEquals("cancelled",assertThrows(Http.Failure.class,
+            ()->request.generate("t","m",new JsonArray(),"",s->{})).code);
+        assertEquals(2,checks.get());
+        assertNull(received);
     }
 
     @Test public void fragmentedStream() throws Exception {

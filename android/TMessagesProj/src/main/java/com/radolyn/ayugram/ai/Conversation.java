@@ -76,6 +76,7 @@ final class Conversation {
     final Set<Integer> scheduled=new HashSet<>();
     final Map<Integer,String> messages;
     final Set<Long> attached=new LinkedHashSet<>(), granted=new HashSet<>();
+    final Set<Long> scheduledGranted=new HashSet<>();
     final Map<Long,Integer> topics=new HashMap<>();
     boolean global,news;
     /** Private channels of the News tab in this conversation. Null means the owner was not asked yet. */
@@ -119,6 +120,7 @@ final class Conversation {
         c.scheduled.addAll(scheduled);
         c.attached.addAll(attached);
         c.granted.addAll(granted);
+        c.scheduledGranted.addAll(scheduledGranted);
         c.topics.putAll(topics);
         c.global=global;
         c.news=news;
@@ -164,6 +166,8 @@ final class Conversation {
         return n;
     }
 
+    boolean linkable(int n) { return messages.containsKey(n) && !scheduled.contains(n); }
+
     int before(String chat,int n) { return before(chat,n,false); }
     int before(String chat,int n,boolean planned) {
         if (scheduled.contains(n)!=planned) throw new IllegalArgumentException();
@@ -174,6 +178,15 @@ final class Conversation {
 
     boolean allows(long dialog,boolean search) {
         return dialog!=0 && (attached.contains(dialog) || granted.contains(dialog)) || search && global;
+    }
+
+    void resetPermissions() {
+        global=news=false;
+        newsClosed=null;
+        granted.clear();
+        scheduledGranted.clear();
+        attached.clear();
+        topics.clear();
     }
 
     private static final java.util.regex.Pattern CONTROLS=java.util.regex.Pattern.compile("[\\p{Cf}\\p{Cc}&&[^\\n]]");

@@ -173,6 +173,7 @@ private:
 	rpl::variable<SendWithoutSoundOption> _sendWithoutSound = SendWithoutSoundOption::Never;
 	rpl::variable<bool> _suggestGhostModeBeforeViewingStory = true;
 	rpl::variable<bool> _ghostModeActive = false;
+	bool _launchGhostApplied = false;
 
 	rpl::variable<bool> _sendReadMessagesLocked = false;
 	rpl::variable<bool> _sendReadStoriesLocked = false;

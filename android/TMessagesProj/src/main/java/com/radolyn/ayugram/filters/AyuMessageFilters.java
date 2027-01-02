@@ -24,8 +24,12 @@ public final class AyuMessageFilters {
         final String text;
         final long dialogId;
         final boolean hidden;
-        Match(int account, AyuFilterSet filters, String text, long dialogId, boolean hidden) {
+        /** Attempts left and the time of the next one, for a message the rules had no time for. */
+        final int retries;
+        final long retryAt;
+        Match(int account, AyuFilterSet filters, String text, long dialogId, boolean hidden, int retries) {
             this.account = account; this.filters = filters; this.text = text; this.dialogId = dialogId; this.hidden = hidden;
+            this.retries = retries; retryAt = android.os.SystemClock.elapsedRealtime() + 1000;
         }
     }
     private static final class Cached {
@@ -71,18 +75,35 @@ public final class AyuMessageFilters {
     public static boolean hide(int account, MessageObject message) {
         return HiddenPeers.hide(account, message) || hideText(account, message);
     }
+    public static boolean hide(int account, MessageObject message, List<MessageObject> album) {
+        return HiddenPeers.hide(account, message) || hideText(account, message, album);
+    }
+    /** A rule that matches the caption hides the whole album, whichever of its messages carries the text. */
+    public static boolean hideText(int account, MessageObject message, List<MessageObject> album) {
+        if (hideText(account, message)) return true;
+        if (message == null || message.messageOwner == null || album == null || message.getGroupId() == 0 || !enabled(account)) return false;
+        for (MessageObject item : album)
+            if (item != message && item.getGroupId() == message.getGroupId() && hideText(account, item)) return true;
+        return false;
+    }
     public static boolean hideText(int account, MessageObject message) {
         if (message == null || message.messageOwner == null || message.messageOwner instanceof org.telegram.tgnet.TLRPC.TL_messageService || !enabled(account)) return false;
+        if (message.isOut() || message.isOutOwner()) return false;
         AyuFilterSet filters = get(account);
         String text = message.messageOwner.message;
         long did = message.getDialogId();
+        int retries = 3;
         synchronized (matches) {
             Match previous = matches.get(message);
             if (previous != null && previous.account == account && previous.filters == filters && previous.dialogId == did
-                    && java.util.Objects.equals(previous.text, text)) return previous.hidden;
+                    && java.util.Objects.equals(previous.text, text)) {
+                if (previous.retries == 0 || android.os.SystemClock.elapsedRealtime() < previous.retryAt) return previous.hidden;
+                retries = previous.retries - 1;
+            }
         }
-        boolean hidden = filters.hides(did, text);
-        synchronized (matches) { matches.put(message, new Match(account, filters, text, did, hidden)); }
+        Boolean found = filters.match(did, text);
+        boolean hidden = Boolean.TRUE.equals(found);
+        synchronized (matches) { matches.put(message, new Match(account, filters, text, did, hidden, found == null ? retries : 0)); }
         return hidden;
     }
     public static ArrayList<MessageObject> visible(int account, List<MessageObject> messages) {

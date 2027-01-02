@@ -239,7 +239,7 @@ public final class DigestPicker {
             if (!d.scheduled) cell.setTextAndValue(title,place(d)+"\n"+schedule(d),true,true);
             cell.setOnClickListener(v->{
                 dialog.dismiss();
-                if (!d.scheduled) { manage(d);return; }
+                if (!d.scheduled || d.folders() && d.folderId<0) { manage(d);return; }
                 Digest change=draft(d);
                 if (active) { change.change="pause"; apply(change,this::list); }
                 else { change.change="resume"; editor(change,this::list); }
@@ -254,6 +254,7 @@ public final class DigestPicker {
     }
 
     private String place(Digest d) {
+        if (d.folders() && d.folderId<0) return getString(R.string.HqAiDigestMissing);
         return d.news()?getString(R.string.HqAiNewsTab):d.chosen()?formatString(R.string.HqAiDigestChatsCount,d.allowed.size()):
             formatString(R.string.HqAiDigestFolder,d.folder);
     }
@@ -319,12 +320,14 @@ public final class DigestPicker {
         if (source.issues!=null && !source.issues.isEmpty()) {
             text(rows,getString(R.string.HqAiDigestOpen),true,false).setOnClickListener(v->{dialog.dismiss();DigestManager.open(host,source);});
         } else text(rows,getString(R.string.HqAiDigestNoIssues),false,false);
-        text(rows,getString(R.string.HqAiDigestEdit),true,false).setOnClickListener(v->{
-            dialog.dismiss();Digest d=draft(source);d.change="edit";editor(d,this::list);
-        });
-        text(rows,getString(R.string.HqAiDigestNow),true,false).setOnClickListener(v->{
-            dialog.dismiss();Digest d=draft(source);d.change="run_now";editor(d,()->DigestManager.open(host,d));
-        });
+        if (!source.folders() || source.folderId>1) {
+            text(rows,getString(R.string.HqAiDigestEdit),true,false).setOnClickListener(v->{
+                dialog.dismiss();Digest d=draft(source);d.change="edit";editor(d,this::list);
+            });
+            text(rows,getString(R.string.HqAiDigestNow),true,false).setOnClickListener(v->{
+                dialog.dismiss();Digest d=draft(source);d.change="run_now";editor(d,()->DigestManager.open(host,d));
+            });
+        }
         text(rows,getString(R.string.HqAiDigestDelete),true,true).setOnClickListener(v->{dialog.dismiss();remove(source);});
         display(dialog);
     }
@@ -413,7 +416,7 @@ public final class DigestPicker {
 
     private void content(LinearLayout rows,Digest d,boolean pending,Runnable changed) {
         header(rows,getString(R.string.HqAiDigest));
-        text(rows,d.folders()?formatString(R.string.HqAiDigestFolderCount,d.folder,DigestManager.memberCount(d)):place(d),false,false);
+        text(rows,d.folders()?LocaleController.formatPluralString("HqAiDigestFolderCount",DigestManager.memberCount(d),d.folder):place(d),false,false);
         boolean immediate=immediate(d);
         if ("pause".equals(d.change) || "delete".equals(d.change)) {
             text(rows,getString("delete".equals(d.change)?R.string.HqAiDigestDeleteHelp:R.string.HqAiDigestPauseHelp),false,false);

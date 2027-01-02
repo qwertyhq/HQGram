@@ -573,6 +573,10 @@ int main(int argc, char **argv) {
 	RunRound(first + Event("response.incomplete"), 0, "response_incomplete");
 	RunRound(Event("response.completed"), 0);
 
+	RunStream(Event("response.output_item.done", {{"item", QJsonObject{{"type", "reasoning"}}}})
+		+ Event("response.output_text.delta", {{"delta", "Answer"}})
+		+ Event("response.completed"));
+	RunStream(first + Event("response.completed"), "unexpected_tool_call");
 	RunStream(Event("response.output_text.delta", {
 		{ QString::fromLatin1("delta"), QString::fromLatin1("partial") }
 	}), "stream_interrupted");
@@ -1117,7 +1121,7 @@ int main(int argc, char **argv) {
 			assert(Wait([&] { return finished; }));
 		}
 	}
-	{
+	for (const auto generate : { &HqAi::GenerateSort, &HqAi::Generate }) {
 		auto server = Server();
 		ProviderUnderTest = {u"openai"_q, u"Test"_q, QUrl(ApiBase + u"/v1"_q)};
 		auto allowed = true;
@@ -1128,7 +1132,7 @@ int main(int argc, char **argv) {
 		};
 		auto context = QObject();
 		auto result = Result();
-		HqAi::GenerateSort(&context, {}, {}, [](QString) {},
+		generate(&context, {}, {}, [](QString) {},
 			[&](HqAi::Failure failure) { result.failure = std::move(failure); ++result.errors; },
 			[&] { ++result.completed; }, [&] { return allowed; });
 		assert(Wait([&] { return result.errors; }));

@@ -86,7 +86,7 @@ public:
 	, _config(std::move(config))
 	, _done(std::move(done))
 	, _loader(session)
-	, _now(QDateTime::currentSecsSinceEpoch())
+	, _now(DigestLastSecond(_config, QDateTime::currentSecsSinceEpoch()))
 	, _since(_config["_missed"].toBool() ? 0 : DigestSince(_config["last"].toInteger(), _now)) {
 		const auto weak = QPointer<DigestRun>(this);
 		session->lifetime().add([weak] {
@@ -108,13 +108,11 @@ public:
 		session->changes().messageUpdates(
 			Data::MessageUpdate::Flag::Destroyed
 		) | rpl::on_next([=](const Data::MessageUpdate &update) {
-			if (!Allowed(update.item->history())) {
-				return;
-			}
-			const auto key = std::make_pair(
-				update.item->history().get(),
-				qint64(update.item->id.bare));
-			if (_seen.contains(key)) {
+			const auto history = update.item->history().get();
+			const auto key = std::make_pair(history, qint64(update.item->id.bare));
+			// A batch may still be in the loader or on the worker thread.
+			if ((_read && _chats[_read - 1] == history)
+				|| _source == u"news"_q || _seen.contains(key)) {
 				_gone.insert(key);
 			}
 		}, _lifetime);
@@ -374,7 +372,7 @@ private:
 		const auto topic = _topics[_topic++];
 		_loader.read(history, {
 			.from = QDateTime::fromSecsSinceEpoch(_since + 1),
-			.to = QDateTime::fromSecsSinceEpoch(_now),
+			.to = QDateTime::fromSecsSinceEpoch(_now + 1),
 			.limit = _missed ? 3000 : kDigestMessageLimit,
 			.unreadOnly = _missed,
 			.waitForFlood = true,

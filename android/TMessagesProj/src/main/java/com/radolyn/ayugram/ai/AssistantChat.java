@@ -1054,7 +1054,7 @@ public final class AssistantChat extends BaseFragment {
     private AssistantMarkup markup(boolean export) {
         Map<String,String> labels=new HashMap<>();
         s.chat.chats.forEach((key,d) -> { if (s.tools.available(d)) labels.put("{{"+key+"}}",s.tools.title(d)); });
-        s.chat.messages.forEach((n,key) -> labels.put("["+n+"]","["+n+"]"));
+        s.chat.messages.forEach((n,key) -> { if (s.chat.linkable(n)) labels.put("["+n+"]","["+n+"]"); });
         Set<String> urls=new HashSet<>(s.addresses);
         for (Conversation.Turn t:s.chat.turns) AssistantMarkup.addresses(t.question,urls);
         return new AssistantMarkup(labels,urls,export);
@@ -1071,7 +1071,7 @@ public final class AssistantChat extends BaseFragment {
         if (ref.startsWith("[")) {
             int n=Integer.parseInt(ref.substring(1,ref.length()-1));
             String pair=s.chat.messages.get(n);
-            if (pair==null) return;
+            if (!s.chat.linkable(n)) return;
             key=pair.split(":")[0];
             id=s.chat.before(key,n);
         } else key=ref.substring(2,ref.length()-2);
@@ -1115,21 +1115,21 @@ public final class AssistantChat extends BaseFragment {
                 TLGen_RichMessage rich=parser.build(t.answer,"",Collections.emptyList(),false,false);
                 AndroidUtilities.runOnUIThread(() -> {
                     if (getParentActivity()==null || !s.valid() || !s.chat.turns.contains(t)) return;
-                    if (i==2) pick(true,id -> share(rich,id));
-                    else if (i==3) share(rich,s.owner);
+                    if (i==2) pick(true,(id,notify,date,repeat) -> share(rich,id,notify,date,repeat));
+                    else if (i==3) share(rich,s.owner,true,0,0);
                     else copy(rich,t.answer,i==1);
                 });
             });
         }).create());
     }
 
-    private void share(TLGen_RichMessage rich,long d) {
+    private void share(TLGen_RichMessage rich,long d,boolean notify,int date,int repeat) {
         if (!s.valid() || !s.tools.available(d) || s.tools.mc.getSendPaidMessagesStars(d)!=0
                 || d<0 && !ChatObject.canSendPlain(s.tools.mc.getChat(-d))) {
             Toast.makeText(getContext(),getString(R.string.HqAiNoPeer),Toast.LENGTH_SHORT).show();
             return;
         }
-        getSendMessagesHelper().sendMessage(SendMessagesHelper.SendMessageParams.ofRichMessage(rich,d,null,null,null,null,true,0,0));
+        getSendMessagesHelper().sendMessage(SendMessagesHelper.SendMessageParams.ofRichMessage(rich,d,null,null,null,null,notify,date,repeat).keepDraft());
     }
 
     private void copy(TLGen_RichMessage rich,String source,boolean select) {
@@ -1139,7 +1139,7 @@ public final class AssistantChat extends BaseFragment {
             HashMap<Long,TL_iv.RichText> authors=new HashMap<>();
             ArrayList<BlockRow> rows=RichEditorListView.flattenForCopy(rich,authors);
             if (!rows.isEmpty()) html=RichHtml.serialize(rows,0,rows.size()-1,0,Integer.MAX_VALUE,authors);
-            if (!TextUtils.isEmpty(html)) plain=android.text.Html.fromHtml(html,android.text.Html.FROM_HTML_MODE_COMPACT);
+            if (!TextUtils.isEmpty(html)) plain=androidx.core.text.HtmlCompat.fromHtml(html,androidx.core.text.HtmlCompat.FROM_HTML_MODE_COMPACT);
         } catch (RuntimeException ignored) {}
         if (!select) {
             if (html==null) AndroidUtilities.addToClipboard(plain);
@@ -1233,7 +1233,7 @@ public final class AssistantChat extends BaseFragment {
             if (lines==null || lines.getLineCount()<12) return;
             int hidden=text.length()-lines.getLineEnd(11);
             if (hidden<=0) return;
-            more.setText(formatString(R.string.HqAiCardMore,hidden));
+            more.setText(LocaleController.formatPluralString("HqAiCardMore",hidden));
             more.setVisibility(View.VISIBLE);
             more.setOnClickListener(v->{ x.expanded=true; text.setMaxLines(Integer.MAX_VALUE); more.setVisibility(View.GONE); });
         });
@@ -1339,6 +1339,7 @@ public final class AssistantChat extends BaseFragment {
         if (danger) head.setTextColor(color(Theme.key_text_RedBold));
         head.getCompoundDrawables()[0].mutate().setTint(head.getCurrentTextColor());
         if (x.dialog!=0) peer(card,x.dialog);
+        if (!TextUtils.isEmpty(x.topicTitle) && s.tools.available(x.dialog)) label(card,"# "+x.topicTitle,15,ink());
         if (x.as!=0 && x.as!=s.owner) label(card,formatString(R.string.HqAiCardAs,s.tools.title(x.as)),14,muted());
         boolean pending=x.waiting();
         TextView[] destructive={null};
@@ -1545,8 +1546,7 @@ public final class AssistantChat extends BaseFragment {
         Set<Long> unique=new HashSet<>();
         int count=0;
         for (Conversation.Step step:t.steps) { unique.add(step.dialog); count+=step.count; }
-        int form=Selection.form(unique.size(),"ru".equals(LocaleController.getInstance().getCurrentLocale().getLanguage()));
-        String chats=unique.size()+" "+getString(form==0?R.string.HqAiChatNoun:form==1?R.string.HqAiChatSeveral:R.string.HqAiChatMany);
+        String chats=AssistantSheet.count(unique.size(),true);
         String title=t.seconds>0?LocaleController.formatString(R.string.HqAiThoughtTime,t.seconds):getString(R.string.HqAiThoughts);
         return unique.isEmpty()?title:title+" · "+chats+" · "+AssistantSheet.count(count,false);
     }
@@ -1558,8 +1558,7 @@ public final class AssistantChat extends BaseFragment {
         body.addView(card,new LinearLayout.LayoutParams(-1,-2));
         if (jobs.get(0).sort) {
             int total=jobs.get(0).limit;
-            boolean one=Selection.form(total,"ru".equals(LocaleController.getInstance().getCurrentLocale().getLanguage()))==0;
-            label(card,formatString(one?R.string.HqAiSortAskOne:R.string.HqAiSortAsk,total),17,ink()).setTypeface(AndroidUtilities.bold());
+            label(card,LocaleController.formatPluralString("HqAiSortAsk",total),17,ink()).setTypeface(AndroidUtilities.bold());
             label(card,AiSettings.destination(getString(R.string.HqAiSortRecipient)),14,muted());
             button(card,getString(R.string.HqAiAllow),()->s.decideSort(jobs,true,true)).setGravity(Gravity.CENTER);
             button(card,getString(R.string.HqAiSortTitles),()->s.decideSort(jobs,true,false)).setGravity(Gravity.CENTER);
@@ -1571,18 +1570,22 @@ public final class AssistantChat extends BaseFragment {
             return;
         }
         if (jobs.get(0).preview) {
-            Set<Long> checked=new LinkedHashSet<>(s.previewAsk);
-            label(card,formatString(R.string.HqAiPreviewAsk,AssistantSheet.count(jobs.get(0).limit,false),checked.size()),17,ink()).setTypeface(AndroidUtilities.bold());
+            Job question=jobs.get(0);
+            Set<Long> checked=question.selection(s.previewAsk);
+            label(card,LocaleController.formatPluralString("HqAiPreviewAsk",s.previewAsk.size(),AssistantSheet.count(question.limit,false)),17,ink()).setTypeface(AndroidUtilities.bold());
             LinearLayout rows=box(false);
             TextView expand=button(card,getString(R.string.HqAiShowChats),()->{
-                rows.setVisibility(rows.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE);
+                question.expanded=!question.expanded;
+                rows.setVisibility(question.expanded?View.VISIBLE:View.GONE);
             });
-            rows.setVisibility(View.GONE);
+            rows.setVisibility(question.expanded?View.VISIBLE:View.GONE);
             card.addView(rows,new LinearLayout.LayoutParams(-1,-2));
             TextView allow=button(card,getString(R.string.HqAiAllow),()->s.decide(jobs,checked,false));
             allow.setGravity(Gravity.CENTER);
             allow.setBackground(Theme.createRoundRectDrawable(dp(14),color(Theme.key_featuredStickers_addButton)));
             allow.setTextColor(color(Theme.key_featuredStickers_buttonText));
+            allow.setEnabled(!checked.isEmpty());
+            allow.setAlpha(checked.isEmpty()?.5f:1f);
             for (long id:s.previewAsk) {
                 LinearLayout row=box(true);
                 rows.addView(row,new LinearLayout.LayoutParams(-1,-2));
@@ -1596,7 +1599,7 @@ public final class AssistantChat extends BaseFragment {
                 box.setText(s.tools.title(id));
                 box.setTextColor(ink());
                 box.setButtonTintList(ColorStateList.valueOf(blue()));
-                box.setChecked(true);
+                box.setChecked(checked.contains(id));
                 box.setOnCheckedChangeListener((v,on)->{
                     if (on) checked.add(id); else checked.remove(id);
                     allow.setEnabled(!checked.isEmpty());
@@ -1612,7 +1615,7 @@ public final class AssistantChat extends BaseFragment {
         // One answer per chat, however many reads of it are waiting. 0 is a search in all chats.
         Map<Long,List<Job>> groups=new LinkedHashMap<>();
         for (Job job:jobs) groups.computeIfAbsent(job.dialog,id -> new ArrayList<>()).add(job);
-        Set<Long> checked=new HashSet<>(groups.keySet());
+        Set<Long> checked=jobs.get(0).selection(groups.keySet());
         boolean many=groups.size()>1,global=groups.containsKey(0L);
         List<TextView> yes=new ArrayList<>();
         if (many) label(card,getString(R.string.HqAiChooseChats),17,ink()).setTypeface(AndroidUtilities.bold());
@@ -1649,7 +1652,7 @@ public final class AssistantChat extends BaseFragment {
                 check.setTextSize(16);
                 check.setMinHeight(dp(48));
                 check.setButtonTintList(ColorStateList.valueOf(blue()));
-                check.setChecked(true);
+                check.setChecked(checked.contains(id));
                 check.setOnCheckedChangeListener((v,on) -> {
                     if (on) checked.add(id); else checked.remove(id);
                     for (TextView b:yes) { b.setEnabled(!checked.isEmpty()); b.setAlpha(checked.isEmpty()?.5f:1f); }
@@ -1665,9 +1668,13 @@ public final class AssistantChat extends BaseFragment {
         allow.setTextColor(color(Theme.key_featuredStickers_buttonText));
         yes.add(allow);
         if (many || !global) yes.add(button(card,getString(many?R.string.HqAiAlwaysMany:R.string.HqAiAlways),() -> s.decide(jobs,checked,true)));
-        if (groups.keySet().stream().allMatch(s.tools::publicChannel))
+        if (jobs.stream().noneMatch(job->job.scheduled) && groups.keySet().stream().allMatch(s.tools::publicChannel))
             yes.add(button(card,getString(R.string.HqAiPublic),()->s.allowPublic(jobs,checked)));
-        for (TextView b:yes) b.setGravity(Gravity.CENTER);
+        for (TextView b:yes) {
+            b.setGravity(Gravity.CENTER);
+            b.setEnabled(!checked.isEmpty());
+            b.setAlpha(checked.isEmpty()?.5f:1f);
+        }
         button(card,getString(R.string.HqAiDeny),() -> s.decide(jobs,Collections.emptySet(),false)).setGravity(Gravity.CENTER);
     }
 
@@ -1825,7 +1832,7 @@ public final class AssistantChat extends BaseFragment {
     }
 
     private void attachChat() {
-        pick(false,id -> {
+        pick(false,(id,notify,date,repeat) -> {
             if (s.attachments().size()<10 && s.tools.available(id)) {
                 s.attachTopic(id,0);
                 s.save();
@@ -1834,7 +1841,9 @@ public final class AssistantChat extends BaseFragment {
         });
     }
 
-    private void pick(boolean forwarding,java.util.function.LongConsumer selected) {
+    private interface Recipient { void accept(long id,boolean notify,int date,int repeat); }
+
+    private void pick(boolean forwarding,Recipient selected) {
         android.os.Bundle args=new android.os.Bundle();
         args.putBoolean("onlySelect",true);
         args.putInt("dialogsType",forwarding?DialogsActivity.DIALOGS_TYPE_FORWARD:DialogsActivity.DIALOGS_TYPE_DEFAULT);
@@ -1854,7 +1863,7 @@ public final class AssistantChat extends BaseFragment {
                 return false;
             }
             fragment.finishFragment();
-            selected.accept(d);
+            selected.accept(d,notify,date,repeat);
             return true;
         });
         presentFragment(picker);
@@ -1863,13 +1872,14 @@ public final class AssistantChat extends BaseFragment {
     private void permissions() {
         String all=AiSettings.account.get("permissions");
         List<String> names=new ArrayList<>();
-        List<Long> ids=new ArrayList<>();
-        Matcher m=Pattern.compile("\\|"+s.owner+"/(-?\\d+)\\|").matcher(all);
+        List<String> ids=new ArrayList<>();
+        Matcher m=Pattern.compile("\\|"+s.owner+"/(s?)(-?\\d+)\\|").matcher(all);
         while (m.find()) {
-            long id=Long.parseLong(m.group(1));
+            long id=Long.parseLong(m.group(2));
             if (!s.tools.available(id)) continue;
-            ids.add(id);
-            names.add(s.tools.title(id)+" · "+getString(R.string.HqAiRevoke));
+            ids.add(m.group());
+            String scope=m.group(1).isEmpty()?"":getString(R.string.ScheduledMessages)+" · ";
+            names.add(scope+s.tools.title(id)+" · "+getString(R.string.HqAiRevoke));
         }
         List<String> grants=new ArrayList<>();
         for (String kind:new String[]{"archive","unarchive","mute","unmute","mark_read","mark_unread","pin","unpin"})
@@ -1877,8 +1887,10 @@ public final class AssistantChat extends BaseFragment {
                 grants.add(kind);
                 names.add(getString(changeName(kind))+" · "+getString(R.string.HqAiRevoke));
             }
-        if (!ids.isEmpty() || AiSettings.account.fullAccess(s.owner)) names.add(getString(R.string.HqAiForget));
         boolean enabled="yes".equals(AiSettings.account.get(s.publicGrant()));
+        if (all.contains("|"+s.owner+"/") || !grants.isEmpty() || enabled || s.access().tab() || s.access().remembered()!=null
+                || s.history.stream().anyMatch(c->c.global || c.news || c.newsClosed!=null || !c.granted.isEmpty() || !c.scheduledGranted.isEmpty() || !c.attached.isEmpty()))
+            names.add(getString(R.string.HqAiForget));
         int channel=names.size();
         names.add(getString(R.string.HqAiPublic)+" · "+getString(enabled?R.string.HqAiYes:R.string.HqAiDeny));
         names.add(getString(R.string.HqAiNewsTab)+" · "+getString("yes".equals(AiSettings.account.get(s.access().tabKey()))?R.string.HqAiYes:R.string.HqAiDeny));
@@ -1949,7 +1961,7 @@ public final class AssistantChat extends BaseFragment {
         return row;
     }
 
-    private void changePermission(int i,int channel,boolean enabled,List<Long> ids,List<String> grants) {
+    private void changePermission(int i,int channel,boolean enabled,List<String> ids,List<String> grants) {
         if (i==channel) {
             store(s.publicGrant(),enabled?null:"yes");
             permissions();
@@ -1968,9 +1980,9 @@ public final class AssistantChat extends BaseFragment {
             return;
         }
         if (i>=ids.size()) {
-            try { AiSettings.account.resetPermissions(s.owner); }
+            try { ChatSession.resetPermissions(s.owner); }
             catch (Http.Failure error) { AiSettings.changed(R.string.HqAiSave); }
-        } else store("permissions",AiSettings.account.get("permissions").replace(s.permission(ids.get(i)),""));
+        } else store("permissions",AiSettings.account.get("permissions").replace(ids.get(i),""));
         permissions();
     }
 

@@ -146,7 +146,9 @@ private:
 		for (auto i = start; i < end; ++i) {
 			const auto history = _preview.chats[i];
 			if (!Allowed(history)) continue;
-			auto row = Row{ history, SortMetadata(_session, history) };
+			auto row = Row{ history, _inside
+				? SortMetadata(_session, history)
+				: QJsonObject{{"title", ToolText(ChatTitle(history, Ayu::UseRussian()))}} };
 			auto snippets = QJsonArray();
 			for (const auto &message : selection.messages) {
 				if (message.chat != i + 1 || snippets.size() >= 3) continue;
@@ -284,9 +286,10 @@ private:
 				--_looked;
 				continue;
 			}
-			const auto data = SortMetadata(_session, history);
-			(found->second.certain ? matches : unsure).append(QJsonObject{
-				{"chat", _labels.chatLabel(history)}, {"title", data["title"]}, {"kind", data["kind"]}});
+			auto match = QJsonObject{{"chat", _labels.chatLabel(history)},
+				{"title", ToolText(ChatTitle(history, Ayu::UseRussian()))}};
+			if (_inside) match["kind"] = SortMetadata(_session, history).value("kind");
+			(found->second.certain ? matches : unsure).append(match);
 			result.chats.push_back(history);
 		}
 		const auto total = int(_chats.size());

@@ -27,6 +27,7 @@
 #include "ayu/utils/telegram_helpers.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/hq_ghost.h"
+#include "ayu/hq_lock.h"
 #include "ayu/hq_lock_ui.h"
 #include "ayu/hq_typing.h"
 #include "ayu/hq_typing_lang.h"
@@ -642,22 +643,26 @@ void AddHistoryAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
 		return;
 	}
 
-	const auto has = AyuMessages::hasRevisions(item);
-	if (!has) {
-		return;
-	}
-
-	const auto history = item->history();
+	const auto session = &item->history()->session();
 	const auto itemId = item->fullId();
-	menu->addAction(tr::ayu_EditsHistoryMenuText(tr::now), [=] {
-		if (const auto window = history->session().tryResolveWindow()) {
-			window->showSection(
-				std::make_shared<MessageHistory::SectionMemento>(
-					history->peer,
-					itemId,
-					0));
+	AyuMessages::requestRevisions(item, crl::guard(menu, crl::guard(session, [=](bool has) {
+		const auto current = has ? session->data().message(itemId) : nullptr;
+		if (!current || AyuLock::Closed(current->history()->peer)) {
+			return;
 		}
-	}, &st::ayuEditsHistoryIcon);
+		menu->addAction(tr::ayu_EditsHistoryMenuText(tr::now), crl::guard(session, [=] {
+			const auto message = session->data().message(itemId);
+			const auto window = session->tryResolveWindow();
+			if (message && window && !AyuLock::Closed(message->history()->peer)) {
+				window->showSection(
+					std::make_shared<MessageHistory::SectionMemento>(
+						message->history()->peer,
+						itemId,
+						0));
+			}
+		}), &st::ayuEditsHistoryIcon);
+		menu->refreshAnimationCache();
+	})));
 }
 
 void AddHideMessageAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
@@ -1048,8 +1053,8 @@ void AddRepeatMessageAction(
 		if (useNoQuote) {
 			if (currentItem->richPage() && session->premium()) {
 				if (preserveReply) {
-					crl::async([=] {
-						AyuForward::forwardRichMessage(session, itemId, action);
+					crl::async([=, weak = base::make_weak(session)] {
+						AyuForward::forwardRichMessage(weak, itemId, action);
 					});
 				} else {
 					const auto forwardDraft = Data::ForwardDraft{

@@ -625,6 +625,8 @@ public final class RoundVideoSession {
     private volatile OutputGeneration outputGeneration;
     private volatile RoundVideoMp4Writer writer;
     private volatile File previewFile;
+    /** A resumed writer is not playable until its next snapshot or finish. */
+    private volatile File trimSource;
     private ExoPlayer player;
 
     private final Runnable durationLimitRunnable = () -> {
@@ -1092,11 +1094,11 @@ public final class RoundVideoSession {
         return createStateInfo();
     }
 
-    /** Returns the current finalized preview snapshot, or null outside preview mode. */
+    /** The preview snapshot, or the last playable source if its replacement failed. */
     @MainThread
     public @Nullable File getPreviewFile() {
         requireMainThread();
-        return previewFile;
+        return state == State.ERROR ? trimSource : previewFile;
     }
 
     /** Returns the immutable encoded output resolution. */
@@ -1311,6 +1313,7 @@ public final class RoundVideoSession {
             try {
                 currentWriter.createPreview(snapshot);
                 ensureNotCancelled();
+                discardTrimSource();
                 long duration = currentWriter.getDurationMs();
                 diagnostics.log("preview snapshot completed: durationMs=" + duration
                         + ", size=" + snapshot.length()
@@ -1326,8 +1329,10 @@ public final class RoundVideoSession {
         if (state != State.PAUSING) return;
         previewSourceDurationMs = durationMs;
         recordedDurationMs = Math.min(maximumDurationMs, durationMs);
-        trimStartMs = 0;
-        trimEndMs = recordedDurationMs;
+        if (trimSource == null) {
+            trimStartMs = 0;
+            trimEndMs = recordedDurationMs;
+        }
         previewView.setSurfaceTextureListener(null);
         previewView.setTransform(identityPreviewTransform);
         player = VideoPlayer.withSteadyPositionUpdates(new ExoPlayer.Builder(context)).build();
@@ -1415,23 +1420,21 @@ public final class RoundVideoSession {
     }
 
     private void rebuildForResume() {
-        final boolean trimChanged = isTrimChanged();
+        final boolean trimChanged = isTrimChanged() || trimSource != null;
         final File sourcePreview = previewFile;
         final RoundVideoMp4Writer oldWriter = writer;
         final OutputGeneration oldGeneration = outputGeneration;
         fileExecutor.execute(() -> {
             long rebuildStartedNs = System.nanoTime();
-            File replacedFile = null;
             try {
                 ensureNotCancelled();
                 long retainedDuration = recordedDurationMs;
                 long keptStartMs = 0;
                 if (trimChanged) {
+                    trimSource = sourcePreview;
                     oldWriter.closeForReplacement();
                     ensureNotCancelled();
                     invalidateOutput(oldGeneration, OutputInvalidationReason.TRIMMED);
-                    File oldFile = oldWriter.getFile();
-                    replacedFile = oldFile;
                     createOutputGenerationOnFileThread(true);
                     RoundVideoRemuxer.Result result = RoundVideoRemuxer.copyRange(
                             sourcePreview,
@@ -1456,6 +1459,7 @@ public final class RoundVideoSession {
                 }
                 ensureNotCancelled();
                 previewFile = null;
+                RoundVideoRemuxer.erase(trimChanged ? oldWriter.getFile() : sourcePreview);
                 long finalRetainedDuration = retainedDuration;
                 final long finalKeptStartMs = keptStartMs;
                 if (!trimChanged) {
@@ -1477,10 +1481,27 @@ public final class RoundVideoSession {
                     );
                 });
             } catch (Exception e) {
-                mainHandler.post(() -> fail(asException(e)));
-            } finally {
-                if (sourcePreview != null) RoundVideoRemuxer.erase(sourcePreview);
-                if (replacedFile != null) RoundVideoRemuxer.erase(replacedFile);
+                if (!trimChanged || cancelRequested) {
+                    if (writer != oldWriter) RoundVideoRemuxer.erase(oldWriter.getFile());
+                    mainHandler.post(() -> fail(asException(e)));
+                    return;
+                }
+                diagnostics.error("resume trim failed, keeping preview", e);
+                if (writer != oldWriter) {
+                    invalidateOutput(OutputInvalidationReason.ERROR);
+                    try {
+                        writer.closeForReplacement();
+                    } catch (IOException ignore) {
+                    }
+                    RoundVideoRemuxer.erase(writer.getFile());
+                    writer = oldWriter;
+                    outputGeneration = oldGeneration;
+                }
+                mainHandler.post(() -> {
+                    if (state != State.RESUMING) return;
+                    setState(State.PAUSING);
+                    enterPreview(previewSourceDurationMs);
+                });
             }
         });
     }
@@ -1492,6 +1513,7 @@ public final class RoundVideoSession {
             long finishStartedNs = System.nanoTime();
             try {
                 currentWriter.finish();
+                discardTrimSource();
                 long actualDurationMs = currentWriter.getDurationMs();
                 diagnostics.log("active output finalized: size=" + currentWriter.getFile().length()
                         + ", durationMs=" + actualDurationMs
@@ -1501,21 +1523,18 @@ public final class RoundVideoSession {
                 if (includeAudio && !exceedsLimit) {
                     completeOutput(currentGeneration, currentWriter.getFile(), actualDurationMs, true);
                 } else {
-                    File source = currentWriter.getFile();
-                    try {
-                        replaceWithFinalRange(
-                                source,
-                                currentWriter,
-                                0,
-                                Math.min(maximumDurationMs, actualDurationMs),
-                                includeAudio,
-                                exceedsLimit
-                                        ? OutputInvalidationReason.TRIMMED
-                                        : OutputInvalidationReason.AUDIO_REMOVED
-                        );
-                    } finally {
-                        RoundVideoRemuxer.erase(source);
-                    }
+                    trimSource = currentWriter.getFile();
+                    replaceWithFinalRange(
+                            trimSource,
+                            currentWriter,
+                            0,
+                            Math.min(maximumDurationMs, actualDurationMs),
+                            includeAudio,
+                            exceedsLimit
+                                    ? OutputInvalidationReason.TRIMMED
+                                    : OutputInvalidationReason.AUDIO_REMOVED
+                    );
+                    discardTrimSource();
                 }
             } catch (Exception e) {
                 mainHandler.post(() -> fail(asException(e)));
@@ -1524,8 +1543,9 @@ public final class RoundVideoSession {
     }
 
     private void finishFromPreview(boolean includeAudio) {
-        final boolean replace = isTrimChanged() || !includeAudio;
-        final OutputInvalidationReason reason = isTrimChanged()
+        final boolean trimChanged = isTrimChanged() || trimSource != null;
+        final boolean replace = trimChanged || !includeAudio;
+        final OutputInvalidationReason reason = trimChanged
                 ? OutputInvalidationReason.TRIMMED
                 : OutputInvalidationReason.AUDIO_REMOVED;
         final File source = previewFile;
@@ -1534,6 +1554,7 @@ public final class RoundVideoSession {
         fileExecutor.execute(() -> {
             long finishStartedNs = System.nanoTime();
             try {
+                if (replace) trimSource = source;
                 currentWriter.finish();
                 diagnostics.log("preview output finalized: size=" + currentWriter.getFile().length()
                         + ", replace=" + replace
@@ -1559,11 +1580,12 @@ public final class RoundVideoSession {
                     );
                 }
                 previewFile = null;
+                if (replace) discardTrimSource();
+                else RoundVideoRemuxer.erase(source);
             } catch (Exception e) {
                 mainHandler.post(() -> fail(asException(e)));
             } finally {
-                if (source != null) RoundVideoRemuxer.erase(source);
-                if (replace) RoundVideoRemuxer.erase(currentWriter.getFile());
+                if (writer != currentWriter) RoundVideoRemuxer.erase(currentWriter.getFile());
             }
         });
     }
@@ -1922,6 +1944,7 @@ public final class RoundVideoSession {
     private void fail(@NonNull Exception error) {
         if (state == State.ERROR || state == State.RELEASED) return;
         diagnostics.error("fatal error in state=" + state, error);
+        if (trimSource != null) diagnostics.log("trim source retained: file=" + trimSource.getName());
         if (!cancelOutput(OutputInvalidationReason.ERROR, false)) return;
         disableCameraEffects();
         releasePlayer();
@@ -1941,7 +1964,14 @@ public final class RoundVideoSession {
         }
     }
 
+    private void discardTrimSource() {
+        if (trimSource == null) return;
+        RoundVideoRemuxer.erase(trimSource);
+        trimSource = null;
+    }
+
     private void deleteMediaFiles() {
+        final boolean failed = state == State.ERROR;
         fileExecutor.execute(() -> {
             RoundVideoMp4Writer currentWriter = writer;
             File currentPreview = previewFile;
@@ -1950,9 +1980,10 @@ public final class RoundVideoSession {
                     currentWriter.closeForReplacement();
                 } catch (IOException ignore) {
                 }
-                RoundVideoRemuxer.erase(currentWriter.getFile());
+                if (!currentWriter.getFile().equals(trimSource)) RoundVideoRemuxer.erase(currentWriter.getFile());
             }
-            if (currentPreview != null) RoundVideoRemuxer.erase(currentPreview);
+            if (currentPreview != null && !currentPreview.equals(trimSource)) RoundVideoRemuxer.erase(currentPreview);
+            if (!failed) discardTrimSource();
         });
     }
 

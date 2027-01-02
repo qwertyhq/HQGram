@@ -17,7 +17,7 @@ sys.dont_write_bytecode = True
 from hqgram_deb import make_deb
 from hqgram_paths import has_paths, scrub
 import hqgram_ccache
-from hqgram_release import check_linux_archive, check_linux_binary, release_version
+from hqgram_release import check_linux_archive, check_linux_binary, linux_marker, release_version
 
 
 DESKTOP = Path(__file__).resolve().parents[2]
@@ -72,7 +72,7 @@ def package_binary(binary, output, version, build):
             entry.size = binary.stat().st_size
             with binary.open('rb') as stream:
                 archive.addfile(entry, stream)
-        check_linux_archive(archive_path)
+        check_linux_archive(archive_path, build)
         digest = hashlib.sha256()
         with archive_path.open('rb') as stream:
             for block in iter(lambda: stream.read(1024 * 1024), b''):
@@ -139,6 +139,7 @@ def build_inside(output, jobs, values, ccache=None):
 
 
 def compile_and_package(work, output, jobs, values):
+    version, build = release_version()
     cache = work / 'credentials.cmake'
     cache.write_text('foreach(key API_ID API_HASH)\n'
                      '  set(TDESKTOP_${key} "$ENV{TELEGRAM_${key}}" CACHE STRING "" FORCE)\n'
@@ -178,7 +179,9 @@ def compile_and_package(work, output, jobs, values):
     if any(not path.startswith((b'/lib/', b'/lib64/', b'/usr/lib/', b'/usr/lib64/'))
            for path in library_paths):
         raise ValueError('Linux executable depends on build-machine libraries.')
-    version, build = release_version()
+    # Only the fresh link from this clean build gets the marker, never an input archive.
+    with binary.open('ab') as stream:
+        stream.write(linux_marker(build))
     package_binary(binary, output, version, build)
 
 
@@ -216,7 +219,7 @@ def main():
                 version, build = release_version()
                 name = f'HQGram-{version}-{build}-linux-x64.tar.xz'
                 archive = stage / name
-                check_linux_archive(archive)
+                check_linux_archive(archive, build)
                 package = make_deb(archive, stage, version, build)
                 results = (archive, stage / (name + '.sha256'), package)
                 for path in results:

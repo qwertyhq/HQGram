@@ -12,6 +12,11 @@ public class AyuNotificationIdsTest {
             assertTrue(ids.add(AyuNotificationIds.summary(i)));
             assertTrue(ids.add(AyuNotificationIds.stories(i)));
             assertTrue(ids.add(AyuNotificationIds.dialog(i, -1000123456789L)));
+            for (int j=0;j<16;j++) {
+                assertEquals(i==j,AyuNotificationIds.belongsTo(i,AyuNotificationIds.dialog(j,-1000123456789L)));
+                assertEquals(i==j,AyuNotificationIds.belongsTo(i,AyuNotificationIds.stories(j)));
+            }
+            assertFalse(AyuNotificationIds.belongsTo(i,1));
         }
     }
 }

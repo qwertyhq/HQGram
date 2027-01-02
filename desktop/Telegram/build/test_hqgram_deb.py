@@ -32,7 +32,8 @@ class DebTest(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         binary = self.root / 'program'
-        binary.write_bytes(b'\x7fELF\x02\x01\x01' + bytes(9) + b'\x03\x00\x3e\x00' + bytes(3001))
+        binary.write_bytes(b'\x7fELF\x02\x01\x01' + bytes(9) + b'\x03\x00\x3e\x00' + bytes(3001)
+                           + b'\0HQGram build 7540400\0')
         self.program = binary.read_bytes()
         self.archive = linux.package_binary(binary, self.root / 'archive', '7.5.4', 7540400)
         self.package = deb.make_deb(self.archive, self.root / 'one', '7.5.4', 7540400)
@@ -115,6 +116,10 @@ class DebTest(unittest.TestCase):
     def test_same_program_gives_the_same_package(self):
         again = deb.make_deb(self.archive, self.root / 'two', '7.5.4', 7540400)
         self.assertEqual(again.read_bytes(), self.package.read_bytes())
+
+    def test_refuses_to_relabel_an_old_program(self):
+        with self.assertRaisesRegex(ValueError, 'build'):
+            deb.make_deb(self.archive, self.root / 'wrong', '7.6.1', 7610100)
 
     def test_existing_package_is_preserved(self):
         with self.assertRaises(FileExistsError):

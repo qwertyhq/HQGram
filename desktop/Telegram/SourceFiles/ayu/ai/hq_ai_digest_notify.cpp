@@ -14,6 +14,7 @@
 #include "main/main_session.h"
 #include "mainwindow.h"
 #include "platform/platform_notifications_manager.h"
+#include "ui/rp_widget.h"
 #include "ui/toast/toast.h"
 #include "window/notifications_manager.h"
 #include "window/window_controller.h"
@@ -99,6 +100,20 @@ void Open(Main::Session *session, QString conversation) {
 	}
 }
 
+void Forget(const QString &token) {
+	const auto found = Notices.find(token);
+	if (found == Notices.end()) return;
+	ClearDigestNotification(token);
+	Notices.erase(found);
+}
+
+void Dismiss(const QString &token) {
+	const auto found = Notices.find(token);
+	if (found == Notices.end()) return;
+	if (const auto toast = found->second.toast.get()) toast->hide();
+	Forget(token);
+}
+
 void ShowToast(const QString &token) {
 	const auto found = Notices.find(token);
 	if (found == Notices.end()) {
@@ -108,13 +123,12 @@ void ShowToast(const QString &token) {
 	const auto session = notice.session.get();
 	const auto window = session ? Core::App().activePrimaryWindow() : nullptr;
 	if (!window) {
+		Dismiss(token);
 		return;
 	}
-	if (const auto toast = notice.toast.get()) {
-		toast->hide();
-	}
-	const auto hidden = Core::App().passcodeLocked() || window->maybeSession() != session;
-	auto text = tr::marked(hidden ? QString() : notice.body);
+	auto text = tr::marked(window->maybeSession() == session
+		? DigestNotificationBody(token)
+		: QString());
 	if (!text.text.isEmpty()) text.append('\n');
 	text.append(tr::link(Text("Open", "Открыть"), 1));
 	notice.toast = Ui::Toast::Show(window->widget(), {
@@ -129,32 +143,25 @@ void ShowToast(const QString &token) {
 		.acceptinput = true,
 		.duration = kDigestToastDuration,
 	});
+	if (const auto toast = notice.toast.get()) {
+		QObject::connect(toast->widget().get(), &QObject::destroyed, [token] {
+			Forget(token);
+		});
+	} else {
+		Forget(token);
+	}
 }
 
 void ShowNotice(const QString &token) {
-	const auto found = Notices.find(token);
-	if (found == Notices.end()) {
-		return;
-	}
-	if (const auto toast = found->second.toast.get()) {
-		toast->hide();
-		found->second.toast = {};
-	}
-	const auto text = DigestNotificationBody(token);
 	const auto active = QApplication::activeWindow();
 	if (active && !active->isMinimized()) {
 		ShowToast(token);
-	} else if (!PostDigestNotification(token, text, [token] { ShowToast(token); })) {
+	} else if (!PostDigestNotification(
+			token,
+			DigestNotificationBody(token),
+			[token] { ShowToast(token); })) {
 		ShowToast(token);
 	}
-}
-
-void Dismiss(const QString &token) {
-	const auto found = Notices.find(token);
-	if (found == Notices.end()) return;
-	if (const auto toast = found->second.toast.get()) toast->hide();
-	ClearDigestNotification(token);
-	Notices.erase(found);
 }
 
 bool EnabledFor(Main::Session *session) {
@@ -193,8 +200,7 @@ void Notify(Main::Session *session, QString conversation, QString title, QString
 	Core::App().passcodeLockValue() | rpl::skip(1) | rpl::on_next(
 		[token](bool locked) {
 			if (locked) {
-				ClearDigestNotification(token);
-				ShowNotice(token);
+				Dismiss(token);
 			}
 		}, notice.lifetime);
 	ShowNotice(token);
@@ -207,7 +213,10 @@ bool PostDigestNotification(const QString &token, const QString &text, Fn<void()
 	const auto manager = dynamic_cast<Platform::Notifications::Manager*>(
 		Core::App().notifications().nativeManager());
 	if (!manager) return false;
-	if (manager->skipToast()) return true;
+	if (manager->skipToast()) {
+		Forget(token);
+		return true;
+	}
 	auto &notice = Notices.at(token);
 	const auto session = notice.session.get();
 	if (!session) return false;
@@ -263,6 +272,7 @@ QString DigestNotificationTitle(const QString &token) {
 QString DigestNotificationBody(const QString &token) {
 	const auto found = Notices.find(token);
 	return found != Notices.end() && !Core::App().passcodeLocked()
+		&& !Core::App().screenIsLocked()
 		&& Core::App().settings().notifyView() == Core::Settings::NotifyView::ShowPreview
 		? found->second.body : QString();
 }

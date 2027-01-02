@@ -24,6 +24,11 @@ inline constexpr auto kDigestPartNumber = 12;
 // With more channels than this an unimportant one gets a single line.
 inline constexpr auto kDigestChannelLimit = 30;
 
+[[nodiscard]] inline qint64 DigestLastSecond(const QJsonObject &config, qint64 now) {
+	const auto attempt = qint64(config["attempt"].toDouble());
+	return !config["_once"].toBool() && attempt > 0 ? attempt - 1 : now;
+}
+
 [[nodiscard]] inline qint64 DigestSince(qint64 last, qint64 now) {
 	return last > 0 ? std::min(last, now) : now - 86400;
 }

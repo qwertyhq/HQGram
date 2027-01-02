@@ -34,6 +34,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/notifications_manager.h"
 #include "window/window_session_controller.h"
 
+// AyuGram includes
+#include "ayu/data/messages_storage.h"
+
+
 namespace Data {
 namespace {
 
@@ -508,7 +512,18 @@ void Forum::applyReceivedTopics(
 		}
 		topic.match([&](const MTPDforumTopicDeleted &data) {
 			if (rootId != ForumTopic::kGeneralId) {
+				auto saving = rpl::lifetime();
+				if (const auto topic = topicFor(rootId)
+					; topic && !topic->pendingRemoval() && !topic->pendingClear()) {
+					owner().itemsAboutToBeDestroyed() | rpl::on_next([&](const auto &items) {
+						if (!items.empty() && items.front()->history() == _history
+							&& items.front()->topicRootId() == rootId) {
+							AyuMessages::addDeletedMessages(items);
+						}
+					}, saving);
+				}
 				applyTopicDeleted(rootId);
+				saving.destroy();
 				if (_staleRootIds.remove(rootId)) {
 					// A request already sent finishes on its own response.
 					const auto i = _topicRequests.find(rootId);

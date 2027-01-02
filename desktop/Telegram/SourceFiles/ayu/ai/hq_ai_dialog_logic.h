@@ -4,6 +4,7 @@
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtCore/QMap>
+#include <QtCore/QSet>
 #include <QtCore/QString>
 
 #include <algorithm>
@@ -77,9 +78,29 @@ inline void CancelDialogCalls(
 	}
 }
 
+inline void TrimDialogConversations(
+		QJsonArray &saved,
+		const QSet<QString> &active = {}) {
+	auto regular = 0;
+	auto digests = QMap<QString, int>();
+	for (auto i = 0; i < saved.size(); ++i) {
+		const auto id = saved[i].toObject()["id"].toString();
+		if (active.contains(id)) {
+			continue;
+		}
+		const auto excess = id.startsWith("digest:")
+			? (++digests[id.section(':', 1, 1)] > 30)
+			: (++regular > 20);
+		if (excess) {
+			saved.removeAt(i--);
+		}
+	}
+}
+
 inline void RememberDialogConversation(
 		QJsonArray &saved,
-		const QJsonObject &conversation) {
+		const QJsonObject &conversation,
+		const QSet<QString> &active = {}) {
 	for (auto i = 0; i != saved.size(); ++i) {
 		if (saved[i].toObject()["id"] == conversation["id"]) {
 			saved.removeAt(i);
@@ -89,17 +110,7 @@ inline void RememberDialogConversation(
 	if (!conversation["entries"].toArray().isEmpty()) {
 		saved.prepend(conversation);
 	}
-	auto regular = 0;
-	auto digests = QMap<QString, int>();
-	for (auto i = 0; i < saved.size(); ++i) {
-		const auto id = saved[i].toObject()["id"].toString();
-		const auto excess = id.startsWith("digest:")
-			? (++digests[id.section(':', 1, 1)] > 30)
-			: (++regular > 20);
-		if (excess) {
-			saved.removeAt(i--);
-		}
-	}
+	TrimDialogConversations(saved, active);
 }
 
 [[nodiscard]] inline QString DialogEarlierResult() {
@@ -116,8 +127,9 @@ inline void RememberDialogConversation(
 		QJsonDocument::Compact)).size();
 }
 
-inline void TrimDialogInput(QJsonArray &input, qsizetype maximum) {
-	auto size = DialogInputSize(input);
+inline bool TrimDialogInput(QJsonArray &input, qsizetype maximum) {
+	const auto original = DialogInputSize(input);
+	auto size = original;
 	for (auto i = 0; i != input.size() && size > maximum; ++i) {
 		auto item = input[i].toObject();
 		if (item["type"].toString() != QString::fromLatin1("function_call_output")) {
@@ -145,6 +157,7 @@ inline void TrimDialogInput(QJsonArray &input, qsizetype maximum) {
 		}
 		size = DialogInputSize(input);
 	}
+	return size < original;
 }
 
 [[nodiscard]] inline QString BoundedDialogResult(QString output, int limit) {

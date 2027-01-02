@@ -317,6 +317,9 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
             public void onScrollStateChanged(RecyclerView recyclerView, int newState) {
                 if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
                     AndroidUtilities.hideKeyboard(fragment.getParentActivity().getCurrentFocus());
+                    if (dialogsSearchAdapter.isStoppedOnHidden() && !recyclerView.canScrollVertically(1)) { // too short for onScrolled
+                        dialogsSearchAdapter.loadMoreSearchMessages();
+                    }
                 }
             }
 

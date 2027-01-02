@@ -6,6 +6,7 @@ import androidx.core.app.NotificationCompat;
 import com.google.gson.*;
 import com.radolyn.ayugram.notifications.AyuNotificationIcons;
 import org.telegram.messenger.*;
+import org.telegram.messenger.simbinding.SimBindController;
 import org.telegram.ui.LaunchActivity;
 import org.telegram.ui.ActionBar.BaseFragment;
 import java.time.*;
@@ -24,6 +25,7 @@ public final class DigestManager {
     private static final Map<String,String> progress=new HashMap<>();
     private static final Map<String,Runnable> deadlines=new HashMap<>();
     private static String pendingOpen;
+    private static int pendingSlot;
 
     static String progress(Conversation c) { return progress.get(c.digest); }
 
@@ -85,7 +87,7 @@ public final class DigestManager {
             session.digestFinished(c,text==null?number:reader.partialError);
             boolean visible=session.chat==c && !ApplicationLoader.mainInterfacePaused && session.listener!=null;
             if (!visible && number!=R.string.HqAiStopped && reader.partialError!=R.string.HqAiStopped)
-                notifyReady(d,text!=null,number);
+                notifyReady(d,text!=null,number,reader);
             // Only now: a question that waited for this digest may already be at work.
             AssistantWork.changed();
         };
@@ -162,7 +164,13 @@ public final class DigestManager {
         List<Digest> result=all();
         result.removeIf(d->d.slot!=slot || !owns(d));
         for (Digest d:result) if (d.folders()) {
-            var filter=MessagesController.getInstance(slot).dialogFiltersById.get(d.folderId);
+            MessagesController mc=MessagesController.getInstance(slot);
+            if (!d.sameFolder(mc.folderGeneration(d.folderId)) || mc.dialogFiltersLoaded && mc.dialogFiltersById.get(d.folderId)==null) {
+                d.folderId=-1;
+                d.enabled=false;
+                continue;
+            }
+            var filter=mc.dialogFiltersById.get(d.folderId);
             if (filter!=null && filter.name!=null) d.folder=filter.name;
         }
         return result;
@@ -181,6 +189,7 @@ public final class DigestManager {
     static JsonArray state(ChatTools tools,Conversation conversation) {
         JsonArray rows=new JsonArray();
         for (Digest d:list(tools.account)) {
+            if (!account.identity().equals(d.provider)) continue;
             JsonObject row=new JsonObject();
             row.addProperty("name",Conversation.safe(title(d)));
             row.addProperty("source",d.news()?"news":d.chosen()?"chats":"folder");
@@ -196,7 +205,7 @@ public final class DigestManager {
                 row.add("chats",chats);
             }
             row.addProperty("focus",d.focus==null?"":d.focus);
-            row.addProperty("enabled",d.enabled && d.scheduled && account.identity().equals(d.provider));
+            row.addProperty("enabled",d.enabled && d.scheduled);
             row.addProperty("time",d.time);
             row.add("days",gson.toJsonTree(d.days));
             rows.add(row);
@@ -216,6 +225,7 @@ public final class DigestManager {
             result.removeIf(id->!tools.available(id));
             return result.isEmpty()?null:result;
         }
+        if (!d.sameFolder(tools.mc.folderGeneration(d.folderId))) return null;
         MessagesController.DialogFilter filter=tools.mc.dialogFiltersById.get(d.folderId);
         if (filter==null || filter.locked || filter.id<=1 || !d.folder.equals(filter.name)) return null;
         Set<Long> result=new LinkedHashSet<>();
@@ -237,6 +247,7 @@ public final class DigestManager {
         for (Digest d:list(slot)) if (d.folders() && d.folderId==f.id) { d.folder=f.name; return d; }
         Digest d=blank(slot,"folder");
         d.folderId=f.id; d.folder=f.name;
+        d.folderGeneration=MessagesController.getInstance(slot).folderGeneration(f.id);
         d.name=vacant(slot,d);
         return d;
     }
@@ -297,14 +308,15 @@ public final class DigestManager {
                 Digest place=prepare(slot,requested.folder);
                 if (place==null) return "unavailable";
                 if (saved.stream().anyMatch(old->!old.id.equals(id) && old.folders() && old.folderId==place.folderId)) return "already scheduled";
-                d.folderId=place.folderId; d.folder=place.folder;
+                d.folderId=place.folderId; d.folder=place.folder; d.folderGeneration=place.folderGeneration;
             }
         }
         if ((create || edit) && requested.chosen()) d.allowed=chats;
         if (create || edit) {
             if (!requested.time.isEmpty()) d.time=requested.time;
             if (requested.focus!=null) d.focus=requested.focus;
-            d.days=requested.days; d.scheduled=true;
+            d.days=requested.days;
+            if (create) d.scheduled=true;
             if (!name.isEmpty()) {
                 d.name="";
                 if (!ChatChangePolicy.matches(title(d),name)) d.name=name;
@@ -327,7 +339,8 @@ public final class DigestManager {
         Digest old=items.stream().filter(v->v.id.equals(d.id)).findFirst().orElse(null);
         if (old!=null && (old.running || old.owner!=d.owner || old.revision!=d.revision)
                 || old==null && (!Set.of("create","run_now").contains(d.change) || d.revision!=0)
-                || d.folders() && items.stream().anyMatch(v->!v.id.equals(d.id) && v.owner==d.owner && v.folders() && v.folderId==d.folderId)) {
+                || d.folders() && d.folderId>1 && items.stream().anyMatch(v->!v.id.equals(d.id) && v.owner==d.owner
+                    && v.folders() && v.folderId==d.folderId && v.folderGeneration==d.folderGeneration)) {
             done.accept("changed"); return;
         }
         items.remove(old);
@@ -343,11 +356,7 @@ public final class DigestManager {
                 if (!manual || old==null || !old.provider.equals(account.identity()))
                     // A chosen chat under a password stays in the choice: it returns when the password is removed.
                     d.activate(now(),ZoneId.systemDefault(),account.identity(),d.chosen()?d.allowed:members(d));
-                if (manual) {
-                    d.scheduled=old!=null && old.scheduled;
-                    d.manual=UUID.randomUUID().toString();
-                    d.retried=false;d.retryUntil=0;d.disclosed=false;
-                } else d.scheduled=true;
+                d.confirmSchedule(old);
             }
             d.revision++;
             items.add(d);
@@ -379,14 +388,14 @@ public final class DigestManager {
                 d.compact();
                 if (!d.retry(now)) {
                     d.complete(now,false);
-                    notifyReady(d,false,R.string.HqAiDigestFailed);
+                    notifyReady(d,false,R.string.HqAiDigestFailed,null);
                 }
                 dirty=true;
             }
             if (!d.manual.isEmpty() && d.retried && d.retryUntil<now) {
                 d.manual="";
                 dirty=true;
-                notifyReady(d,false,R.string.HqAiDigestFailed);
+                notifyReady(d,false,R.string.HqAiDigestFailed,null);
             }
             if (d.due(now,zone,identity)>0 || !d.manual.isEmpty()) due=true;
             long time=d.next(now,zone,identity);
@@ -474,6 +483,10 @@ public final class DigestManager {
         List<Digest> items=all();
         Digest saved=items.stream().filter(v->v.id.equals(d.id)).findFirst().orElse(null);
         if (saved!=null && saved.running && saved.revision==d.revision && owns(d) && account.enabled() && account.identity().equals(d.provider)) {
+            if (d.folders() && !d.sameFolder(reader.tools.mc.folderGeneration(d.folderId))) {
+                text=null;
+                number=R.string.HqAiDigestMissing;
+            }
             if (text==null && number!=R.string.HqAiStopped && number!=R.string.HqAiDigestMissing && d.retry(now())) {
                 d.links=saved.links;
                 items.set(items.indexOf(saved),d);
@@ -483,7 +496,7 @@ public final class DigestManager {
             }
             d.complete(d.started,text!=null);
             if (!reader.complete()) d.lastSuccess=saved.lastSuccess;
-            if (number==R.string.HqAiDigestMissing && text==null) d.enabled=false;
+            if (number==R.string.HqAiDigestMissing && text==null) { d.enabled=false; d.folderId=-1; }
             var filter=d.folders()?MessagesController.getInstance(d.slot).dialogFiltersById.get(d.folderId):null;
             if (filter!=null) d.folder=filter.name;
             if (text!=null) {
@@ -497,7 +510,7 @@ public final class DigestManager {
             try {
                 save(items);
                 update(d,null,text==null?number:reader.partialError);
-                if (reader.partialError!=R.string.HqAiStopped) notifyReady(d,text!=null,number);
+                if (reader.partialError!=R.string.HqAiStopped) notifyReady(d,text!=null,number,reader);
             }
             catch (Http.Failure ignored) {}
         }
@@ -505,13 +518,14 @@ public final class DigestManager {
         AndroidUtilities.runOnUIThread(DigestManager::runNext);
     }
 
-    private static void notifyReady(Digest d,boolean success,int number) {
+    private static void notifyReady(Digest d,boolean success,int number,DigestReader reader) {
+        if (!owns(d) || SimBindController.isFrozen(d.slot)) return;
         try {
             Context c=ApplicationLoader.applicationContext;
-            boolean locked=SharedConfig.appLocked || SharedConfig.isWaitingForPasscodeEnter || AndroidUtilities.needShowPasscode(false);
+            boolean locked=AssistantNotice.locked() || reader!=null && !reader.previewsAllowed();
             String title=locked?getString(success?R.string.HqAiDigestReady:R.string.HqAiDigestFailed):
                 success?d.news()?formatString(R.string.HqAiDigestNewsNotice,title(d)):formatString(R.string.HqAiDigestNotice,title(d),number):
-                    d.failures>=3?getString(R.string.HqAiDigestErrorsPaused):getString(number>0?number:R.string.HqAiDigestFailed);
+                    d.failures>=3 && number!=R.string.HqAiDigestMissing?getString(R.string.HqAiDigestErrorsPaused):getString(number>0?number:R.string.HqAiDigestFailed);
             int id=d.id.hashCode();
             Intent open=new Intent(c,LaunchActivity.class).setAction(ACTION+d.id).putExtra("currentAccount",d.slot)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -520,12 +534,20 @@ public final class DigestManager {
                 .setContentTitle(title).setSmallIcon(AyuNotificationIcons.smallIcon()).setAutoCancel(true)
                 .setVisibility(NotificationCompat.VISIBILITY_SECRET)
                 .setContentIntent(PendingIntent.getActivity(c,id,open,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT)).build();
-            ((NotificationManager)c.getSystemService(Context.NOTIFICATION_SERVICE)).notify("assistant-digest",id,n);
+            n.extras.putInt(AssistantNotice.SLOT,d.slot);
+            n.extras.putBoolean(AssistantNotice.SUCCESS,success);
+            ((NotificationManager)c.getSystemService(Context.NOTIFICATION_SERVICE)).notify(AssistantNotice.DIGEST,id,n);
         } catch (RuntimeException denied) { /* Issues remain available from the assistant menu. */ }
+    }
+
+    static void freeze(int slot) {
+        if (pendingSlot==slot) pendingOpen=null;
     }
 
     public static boolean notification(String action) {
         if (action==null || !action.startsWith(ACTION)) return false;
+        pendingSlot=UserConfig.selectedAccount;
+        if (SimBindController.isFrozen(pendingSlot)) { pendingOpen=null; return true; }
         pendingOpen=action.substring(ACTION.length());
         AndroidUtilities.runOnUIThread(DigestManager::deliver,350);
         return true;
@@ -533,9 +555,11 @@ public final class DigestManager {
 
     public static void deliver() {
         BaseFragment host=LaunchActivity.getLastFragment();
+        if (pendingOpen!=null && SimBindController.isFrozen(pendingSlot)) { pendingOpen=null; return; }
         if (pendingOpen==null || host==null || SharedConfig.appLocked || SharedConfig.isWaitingForPasscodeEnter || !Assistant.enabled()) return;
         String id=pendingOpen;
         pendingOpen=null;
+        if (host.getCurrentAccount()!=pendingSlot) return;
         if (id.startsWith("missed-")) {
             ChatSession s=ChatSession.get(host.getCurrentAccount());
             if (!s.running()) for (Conversation c:s.history) if (id.equals(c.digest)) {
@@ -546,7 +570,7 @@ public final class DigestManager {
             return;
         }
         for (Digest d:list(host.getCurrentAccount())) if (d.id.equals(id)) {
-            if (d.issues.isEmpty() || !d.provider.equals(account.identity())) DigestPicker.show(host);
+            if (d.issues.isEmpty() || d.folders() && d.folderId<0 || !d.provider.equals(account.identity())) DigestPicker.show(host);
             else open(host,d);
             break;
         }

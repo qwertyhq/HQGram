@@ -81,13 +81,28 @@ std::vector<History*> StoredPeers(Main::Session *session, const QJsonObject &con
 
 } // namespace
 
-DigestFolderStatus CheckDigestFolder(Main::Session *session, int folderId) {
+DigestFolderStatus CheckDigestFolder(Main::Session *session,
+		const QJsonObject &config, QString *renamed) {
 	auto &filters = session->data().chatsFilters();
 	if (!filters.loaded()) {
 		filters.load();
 		return DigestFolderStatus::Loading;
 	}
-	return DigestFolder(session, folderId) ? DigestFolderStatus::Ready : DigestFolderStatus::Missing;
+	const auto folder = DigestFolder(session, config["folderId"].toInt());
+	if (!folder) return DigestFolderStatus::Missing;
+	const auto name = config["folder"].toString();
+	if (!name.isEmpty() && name != folder->titleText().text) {
+		const auto peers = config["peers"].toArray();
+		const auto current = DigestPeers(session, *folder);
+		// Telegram can reuse the filter ID between two syncs.
+		if (!current.empty() && std::none_of(current.begin(), current.end(), [&](History *history) {
+			return peers.contains(QString::number(history->peer->id.value));
+		})) {
+			return DigestFolderStatus::Missing;
+		}
+		if (renamed && !current.empty()) *renamed = folder->titleText().text;
+	}
+	return DigestFolderStatus::Ready;
 }
 
 QString PrepareDigest(Main::Session *session, const ToolLabels &labels, ActionCard &card) {

@@ -155,6 +155,7 @@ protected:
 	void paintEvent(QPaintEvent *e) override;
 	void focusOutEvent(QFocusEvent *e) override;
 	void hideEvent(QHideEvent *e) override;
+	void closeEvent(QCloseEvent *e) override;
 	void keyPressEvent(QKeyEvent *e) override;
 	void mouseMoveEvent(QMouseEvent *e) override;
 	void mousePressEvent(QMouseEvent *e) override;
@@ -167,6 +168,7 @@ private:
 
 	void paintBg(QPainter &p);
 	void hideFast();
+	[[nodiscard]] bool showWindow();
 	void setOrigin(PanelAnimation::Origin origin);
 	void showAnimated(PanelAnimation::Origin origin);
 	void hideAnimated();
@@ -267,6 +269,8 @@ private:
 
 	bool _useTransparency = true;
 	bool _hiding = false;
+	bool _showingWindow = false;
+	bool _closeAfterShow = false;
 	QPixmap _cache;
 	Animations::Simple _a_opacity;
 

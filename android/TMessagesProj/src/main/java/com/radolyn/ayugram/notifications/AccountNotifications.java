@@ -15,12 +15,13 @@
 package com.radolyn.ayugram.notifications;
 
 import org.telegram.messenger.*;
+import org.telegram.messenger.simbinding.SimBindController;
 
 public final class AccountNotifications {
     private AccountNotifications() {}
 
-    static boolean visible(int slot,int selected,boolean all,boolean enabled) {
-        return slot==selected || all && enabled;
+    static boolean visible(int slot,int selected,boolean all,boolean enabled,boolean frozen) {
+        return !frozen && (slot==selected || all && enabled);
     }
 
     private static String key(int slot) {
@@ -35,7 +36,8 @@ public final class AccountNotifications {
     }
 
     public static boolean shouldShow(int slot) {
-        return visible(slot,UserConfig.selectedAccount,SharedConfig.showNotificationsForAllAccounts,enabled(slot));
+        return visible(slot,UserConfig.selectedAccount,SharedConfig.showNotificationsForAllAccounts,enabled(slot),
+            SimBindController.isFrozen(slot));
     }
 
     public static void toggle(int slot) {
@@ -48,5 +50,18 @@ public final class AccountNotifications {
         if (!UserConfig.isValidAccount(slot)) return;
         if (shouldShow(slot)) NotificationsController.getInstance(slot).showNotifications();
         else NotificationsController.getInstance(slot).hideNotifications();
+    }
+
+    public static void refreshSimState(int slot) {
+        if (!UserConfig.isValidAccount(slot)) return;
+        refresh(slot);
+        NotificationsController controller=NotificationsController.getInstance(slot);
+        controller.updateBadge();
+        if (SimBindController.isFrozen(slot)) {
+            com.radolyn.ayugram.ai.AssistantNotice.freeze(slot);
+            controller.popupMessages.clear();
+            controller.popupReplyMessages.clear();
+            NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.pushMessagesUpdated);
+        }
     }
 }

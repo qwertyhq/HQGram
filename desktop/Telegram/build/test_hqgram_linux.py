@@ -21,8 +21,14 @@ class LinuxPackageTest(unittest.TestCase):
         self.root = Path(self.directory.name)
         self.binary = self.root / 'program'
         self.binary.write_bytes(b'\x7fELF\x02\x01\x01' + bytes(9)
-                                + b'\x03\x00\x3e\x00' + bytes(100))
+                                + b'\x03\x00\x3e\x00' + bytes(100) + b'\0HQGram build 7540400\0')
         self.binary.chmod(0o755)
+
+    def test_packaging_does_not_stamp_an_existing_program(self):
+        original = self.binary.read_bytes()
+        with self.assertRaisesRegex(ValueError, 'build'):
+            linux.package_binary(self.binary, self.root / 'wrong', '7.6.1', 7610100)
+        self.assertEqual(self.binary.read_bytes(), original)
 
     def test_archive_has_one_program_and_no_host_metadata(self):
         output = linux.package_binary(self.binary, self.root / 'output', '7.5.4', 7540400)

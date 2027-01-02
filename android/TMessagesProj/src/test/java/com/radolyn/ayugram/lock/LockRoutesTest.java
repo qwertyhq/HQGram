@@ -32,6 +32,25 @@ public class LockRoutesTest {
         }
     }
 
+    @Test public void serverListsLeaveOutClosedChatsAndGoOn() throws Exception {
+        for (String file : new String[]{"messenger/MediaController","ui/FilteredSearchView","ui/Adapters/DialogsSearchAdapter",
+                "ui/Components/ChatAttachAlertAudioLayout","ui/Components/ChatAttachAlertDocumentLayout",
+                "ui/Stories/recorder/SelectAudioAlert"}) {
+            String code = source(file);
+            assertTrue(file,code.contains("ayugram.lock.ChatLocks."));
+            assertTrue(file,code.contains("ages.next("));
+        }
+    }
+
+    @Test public void storageUsageDoesNotListFilesOfClosedChats() throws Exception {
+        String list = source("ui/CachedMediaLayout");
+        int files = list.indexOf("private abstract class BaseFilesAdapter");
+        assertTrue(list.substring(files,list.indexOf("private class ItemInner",files)).contains("if (!shown("));
+        String page = source("ui/CacheControlActivity");
+        int sheet = page.indexOf("private void showClearCacheDialog");
+        assertTrue(page.substring(sheet,page.indexOf("private void cleanupDialogFiles",sheet)).contains("ChatLocks.closed"));
+    }
+
     @Test public void checkPrecedesHistoryCreation() throws Exception {
         String chat = source("ui/ChatActivity");
         int start = chat.indexOf("public boolean onFragmentCreate()");

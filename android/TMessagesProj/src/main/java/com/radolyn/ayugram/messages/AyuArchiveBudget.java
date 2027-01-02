@@ -34,6 +34,10 @@ final class AyuArchiveBudget {
         return name != null && !name.isEmpty() && prefs(user).contains("skip:" + name);
     }
 
+    static void allow(long user, String name) {
+        if (skipped(user, name)) prefs(user).edit().remove("skip:" + name).apply();
+    }
+
     static boolean safe(File folder, File target) {
         return !AyuMediaStore.isTemporary(target) && AyuArchivePath.safe(
                 ApplicationLoader.applicationContext.getFilesDir(), folder, target);

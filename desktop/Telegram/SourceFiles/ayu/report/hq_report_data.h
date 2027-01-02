@@ -47,6 +47,7 @@ void EndRun(const QString &directory);
 [[nodiscard]] Record FindIps(const QString &directory, Run previous);
 [[nodiscard]] QList<Record> Load(const QString &directory, qint64 now);
 void Save(const QString &directory, QList<Record> &records, qint64 now);
+[[nodiscard]] bool RemoveHistory(const QString &directory);
 [[nodiscard]] QString Compose(const Info &info, const QList<Record> &records);
 
 } // namespace HqReport

@@ -2,6 +2,7 @@
 package com.radolyn.ayugram.database;
 
 import androidx.room.Dao;
+import androidx.room.Embedded;
 import androidx.room.Insert;
 import androidx.room.OnConflictStrategy;
 import androidx.room.Query;
@@ -37,6 +38,15 @@ public interface MessageSnapshotDao {
 
     @Query("SELECT * FROM message_snapshots WHERE userId = :userId ORDER BY dialogId, messageId, kind, version LIMIT :limit OFFSET :offset")
     List<MessageSnapshot> accountRows(long userId, int offset, int limit);
+
+    class ExportRow {
+        public long position;
+        @Embedded public MessageSnapshot snapshot;
+    }
+
+    // Rows added or removed meanwhile cannot shift a page. Without the unary plus SQLite sorts the whole account for each one.
+    @Query("SELECT rowid AS position, * FROM message_snapshots WHERE +userId = :userId AND rowid > :after ORDER BY rowid LIMIT :limit")
+    List<ExportRow> exportRows(long userId, long after, int limit);
 
     @Query("DELETE FROM message_snapshots WHERE userId = :userId AND dialogId = :dialogId AND messageId IN (:messageIds)")
     int removeMessages(long userId, long dialogId, List<Integer> messageIds);

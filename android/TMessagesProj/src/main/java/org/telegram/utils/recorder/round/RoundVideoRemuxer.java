@@ -80,17 +80,18 @@ final class RoundVideoRemuxer {
         writer.setEncoderFrameRate(config.videoFrameRate);
         if (audioFormat != null) writer.setTrackFormat(false, audioFormat);
 
-        long[] syncs = findSyncSamples(source, startUs, endUs);
-        long previousSyncUs = syncs[0];
-        long nextSyncUs = syncs[1];
-        if (previousSyncUs == Long.MIN_VALUE) {
+        TrimRange range = findSyncSamples(source, startUs, endUs);
+        long previousSyncUs = range.previousSyncUs;
+        long nextSyncUs = range.nextSyncUs;
+        long copyFromUs = range.copyFromUs();
+        if (previousSyncUs == Long.MIN_VALUE && copyFromUs == Long.MAX_VALUE) {
             throw new IOException("Trim range has no video sync sample");
         }
 
         String mode;
-        if (previousSyncUs == startUs) {
+        if (copyFromUs != Long.MAX_VALUE) {
             writer.setTrackFormat(true, videoFormat);
-            copyVideo(source, writer, startUs, startUs, endUs);
+            copyVideo(source, writer, copyFromUs, startUs, endUs);
             mode = "copy";
         } else {
             long headEndUs = Math.min(nextSyncUs, endUs);
@@ -127,7 +128,7 @@ final class RoundVideoRemuxer {
             } else {
                 // A fresh encoder produced other parameter sets, which cannot share one track
                 // with the copied frames: re-encode everything instead.
-                RoundVideoTranscoder.transcode(
+                int encoded = RoundVideoTranscoder.transcode(
                         source,
                         previousSyncUs,
                         startUs,
@@ -151,6 +152,7 @@ final class RoundVideoRemuxer {
                             }
                         }
                 );
+                if (encoded == 0) throw new IOException("Re-encoded trim produced no frames");
                 mode = "reencode-all";
             }
         }
@@ -193,6 +195,7 @@ final class RoundVideoRemuxer {
             if (track < 0) throw new IOException("Source track disappeared");
             extractor.selectTrack(track);
             extractor.seekTo(fromUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+            boolean copied = false;
             while (extractor.getSampleTime() >= 0) {
                 long sampleTimeUs = extractor.getSampleTime();
                 if (sampleTimeUs >= endUs) break;
@@ -202,9 +205,11 @@ final class RoundVideoRemuxer {
                     if (size < 0) break;
                     info.set(0, size, sampleTimeUs, extractor.getSampleFlags());
                     writer.writeSample(true, buffer, info, -startUs);
+                    copied = true;
                 }
                 extractor.advance();
             }
+            if (!copied) throw new IOException("Trim copy produced no video frames");
         } finally {
             extractor.release();
         }
@@ -241,18 +246,45 @@ final class RoundVideoRemuxer {
         }
     }
 
-    /**
-     * Returns the last video sync sample at or before startUs and the first one after it within
-     * the range ({@link Long#MAX_VALUE} when there is none).
-     */
+    static final class TrimRange {
+        private final long startUs, endUs;
+        private boolean hasHead;
+        long previousSyncUs = Long.MIN_VALUE;
+        long nextSyncUs = Long.MAX_VALUE;
+
+        TrimRange(long startUs, long endUs) {
+            this.startUs = startUs;
+            this.endUs = endUs;
+        }
+
+        boolean scan(long timeUs, boolean sync) {
+            if (timeUs >= endUs) return false;
+            if (sync) {
+                if (timeUs > startUs) {
+                    nextSyncUs = timeUs;
+                    return false;
+                }
+                previousSyncUs = timeUs;
+            } else if (timeUs >= startUs) {
+                hasHead = true;
+            }
+            return true;
+        }
+
+        long copyFromUs() {
+            // A cut between the last frame of a GOP and the next keyframe has no head to encode.
+            if (previousSyncUs == startUs) return startUs;
+            return hasHead ? Long.MAX_VALUE : nextSyncUs;
+        }
+    }
+
     @NonNull
-    private static long[] findSyncSamples(
+    private static TrimRange findSyncSamples(
             @NonNull File file,
             long startUs,
             long endUs
     ) throws IOException {
-        long previousSyncUs = Long.MIN_VALUE;
-        long nextSyncUs = Long.MAX_VALUE;
+        TrimRange range = new TrimRange(startUs, endUs);
         MediaExtractor extractor = new MediaExtractor();
         try {
             extractor.setDataSource(file.getAbsolutePath());
@@ -262,22 +294,14 @@ final class RoundVideoRemuxer {
                 while (extractor.getSampleTime() >= 0) {
                     long sampleTimeUs = extractor.getSampleTime();
                     boolean sync = (extractor.getSampleFlags() & MediaExtractor.SAMPLE_FLAG_SYNC) != 0;
-                    if (sampleTimeUs >= endUs) break;
-                    if (sync) {
-                        if (sampleTimeUs <= startUs) {
-                            previousSyncUs = sampleTimeUs;
-                        } else {
-                            nextSyncUs = sampleTimeUs;
-                            break;
-                        }
-                    }
+                    if (!range.scan(sampleTimeUs, sync)) break;
                     extractor.advance();
                 }
             }
         } finally {
             extractor.release();
         }
-        return new long[]{previousSyncUs, nextSyncUs};
+        return range;
     }
 
     private static int findTrack(@NonNull MediaExtractor extractor, boolean video) {

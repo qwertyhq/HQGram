@@ -64,23 +64,31 @@ public final class MessageExport extends BaseFragment {
     private static final class Entry {
         final MessageObject source;
         final TLRPC.Message message;
-        final String text,raw;
+        final String text,original,raw;
         final int edit;
         final ArrayList<int[]> hidden=new ArrayList<>();
         boolean included=true;
+        private static CharSequence content(MessageObject object) {
+            // Only the original visible transcript shares the spoiler offsets of the message.
+            return ExportPolicy.content(object.caption,object.messageText,object.messageOwner.message,
+                object.canQuoteTranscription() && !object.isRestrictedMessage && !object.hasMediaSpoilers());
+        }
         Entry(MessageObject object) {
             source=object;message=object.messageOwner;edit=message.edit_date;raw=message.message;
-            CharSequence content=object.caption!=null?object.caption:object.messageText;
-            text=content==null?"":content.toString();
-            // Spoilers start hidden. The spans may be missing for text that was never laid out.
+            CharSequence content=content(object);
+            original=content==null?"":content.toString();
+            // Mask before showing the word picker. Restore only clears the user's own masks.
+            ArrayList<int[]> spoilers=new ArrayList<>();
             if (content instanceof Spanned spanned) for (TextStyleSpan span:spanned.getSpans(0,spanned.length(),TextStyleSpan.class))
-                if (span.isSpoiler()) hidden.add(new int[]{spanned.getSpanStart(span),spanned.getSpanEnd(span)});
-            if (text.equals(raw)) for (TLRPC.MessageEntity entity:message.entities)
-                if (entity instanceof TLRPC.TL_messageEntitySpoiler) hidden.add(new int[]{entity.offset,entity.offset+entity.length});
+                if (span.isSpoiler()) spoilers.add(new int[]{spanned.getSpanStart(span),spanned.getSpanEnd(span)});
+            if (original.equals(raw) && message.entities!=null) for (TLRPC.MessageEntity entity:message.entities)
+                if (entity instanceof TLRPC.TL_messageEntitySpoiler) spoilers.add(new int[]{entity.offset,entity.offset+entity.length});
+            text=spoilers.isEmpty()?original:ExportPolicy.redact(original,spoilers);
         }
         boolean unchanged() {
-            CharSequence current=source.caption!=null?source.caption:source.messageText;
-            return source.messageOwner==message && message.edit_date==edit && Objects.equals(raw,message.message) && Objects.equals(text,current==null?"":current.toString());
+            if (source.messageOwner!=message) return false;
+            CharSequence current=content(source);
+            return message.edit_date==edit && Objects.equals(raw,message.message) && Objects.equals(original,current==null?"":current.toString());
         }
     }
 

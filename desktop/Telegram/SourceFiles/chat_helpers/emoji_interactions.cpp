@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/emoji_interactions.h"
 
 #include "apiwrap.h"
+#include "ayu/hq_ghost.h"
 #include "base/random.h"
 #include "chat_helpers/stickers_emoji_pack.h"
 #include "data/data_changes.h"
@@ -470,6 +471,9 @@ void EmojiInteractions::setWaitingForDownload(bool waiting) {
 }
 
 void EmojiInteractions::playStarted(not_null<PeerData*> peer, QString emoji) {
+	if (AyuGhost::hideRead(peer) || AyuGhost::hideTyping(peer)) {
+		return;
+	}
 	auto &map = _playStarted[peer];
 	const auto i = map.find(emoji);
 	const auto now = crl::now();

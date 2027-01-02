@@ -81,6 +81,7 @@ struct BoxState {
 	bool closed = false;
 	bool busy = false;
 	bool approved = false;
+	bool remembered = false;
 };
 
 // A prepared reply: the whole card puts it into the message field.
@@ -440,7 +441,10 @@ void GenerateAnswer(
 		if (state->intent) {
 			state->intent->setEnabled(true);
 		}
-		state->status(ErrorText(failure));
+		state->status(failure.code == u"sort_changed"_q
+			? Text("Messages have changed. Start again.",
+				"Сообщения изменились. Начните заново.")
+			: ErrorText(failure));
 		RefreshButtons(
 			box,
 			controller,
@@ -475,6 +479,12 @@ void GenerateAnswer(
 				}));
 		}
 		RefreshButtons(box, controller, history, state, Buttons::Finished);
+	}, [=, messages = data.value(u"messages"_q).toArray()] {
+		return !state->closed && StillAllowed(history, state->selection)
+			&& (!state->changed || messages == state->selection.json())
+			&& (!state->target || Allowed(history->owner().message(state->target)))
+			&& (!state->remembered || Permitted(
+				history->session().uniqueId(), history->peer->id.value));
 	});
 }
 
@@ -496,6 +506,7 @@ void ConfirmSend(
 	const auto peerId = history->peer->id.value;
 	if (state->remember && state->remember->checked()) {
 		Permit(selfId, peerId);
+		state->remembered = true;
 	}
 	state->remember = nullptr;
 	GenerateAnswer(box, controller, history, state);
@@ -543,6 +554,7 @@ void Prepared(
 		history->peer->id.value);
 	state->content->clear();
 	state->approved = permitted;
+	state->remembered = permitted;
 	if (permitted && state->action != Action::Reply
 		&& state->action != Action::Question) {
 		GenerateAnswer(box, controller, history, state);

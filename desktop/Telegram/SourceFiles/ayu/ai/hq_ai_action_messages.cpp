@@ -15,6 +15,7 @@
 #include "data/data_channel.h"
 #include "data/data_chat_participant_status.h"
 #include "data/data_histories.h"
+#include "data/data_media_types.h"
 #include "data/data_peer.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
@@ -517,9 +518,13 @@ QString PrepareMessages(Main::Session *session, const ToolLabels &labels, Action
 			++local;
 		}
 		snapshot.append(MessageSnapshot(item, !forward && revoke));
+		const auto preview = forward && item->media()
+			? item->media()->notificationText().text
+			: !item->originalText().text.isEmpty()
+			? item->originalText().text
+			: item->notificationText().text;
 		card.lines.push_back(Visible(item->author()->name()) + u": "_q
-			+ Visible((!forward && !item->originalText().text.isEmpty())
-				? item->originalText().text : item->notificationText().text));
+			+ (forward ? preview : Visible(preview)));
 		if (!forward && std::find(card.chats.begin(), card.chats.end(), history) == card.chats.end()) {
 			card.chats.push_back(history);
 		}

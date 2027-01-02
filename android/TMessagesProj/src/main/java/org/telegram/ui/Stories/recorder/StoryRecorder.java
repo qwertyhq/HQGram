@@ -1217,7 +1217,8 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
             flingDetected = false;
             int action = ev.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN) touchInLensBar = false;
-            if ((action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN)
+            // a second finger of a drag that already moves the screen stays with the drag
+            if ((action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN && !scrollingY && !scrollingX)
                     && lensBar != null && lensBar.isShown()) {
                 lensBar.getDrawingRect(lensBarTouchRect);
                 offsetDescendantRectToMyCoords(lensBar, lensBarTouchRect);

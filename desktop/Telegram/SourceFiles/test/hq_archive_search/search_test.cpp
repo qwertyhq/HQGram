@@ -34,14 +34,14 @@ int main(int argc, char **argv) {
 	Execute(db, "CREATE TABLE SchemaVersion(id INTEGER PRIMARY KEY, version INTEGER);"
 		"INSERT INTO SchemaVersion VALUES(1,1);"
 		"CREATE TABLE DeletedMessage(fakeId INTEGER PRIMARY KEY, userId INTEGER,"
-		"dialogId INTEGER, fromId INTEGER, messageId INTEGER, date INTEGER, text TEXT, textEntities BLOB, mediaPath TEXT);"
+		"dialogId INTEGER, fromId INTEGER, messageId INTEGER, date INTEGER, text TEXT, textEntities BLOB, mediaPath TEXT, documentType INTEGER);"
 		"CREATE TABLE EditedMessage(fakeId INTEGER PRIMARY KEY, userId INTEGER,"
-		"dialogId INTEGER, fromId INTEGER, messageId INTEGER, date INTEGER, text TEXT, textEntities BLOB, mediaPath TEXT);"
-		"INSERT INTO DeletedMessage VALUES(1,10,20,30,1,100,'ЁЖИК 100%_test',X'00FF10','/');"
-		"INSERT INTO DeletedMessage VALUES(2,10,20,31,2,200,'Second',X'010203','/');"
-		"INSERT INTO DeletedMessage VALUES(3,10,21,32,3,300,'ёжик elsewhere',X'FEFF','/');"
-		"INSERT INTO DeletedMessage VALUES(4,11,20,33,4,400,'ёжик other account',X'00','/');"
-		"INSERT INTO EditedMessage VALUES(1,10,20,30,1,150,'old ёжик version',X'EE','/');");
+		"dialogId INTEGER, fromId INTEGER, messageId INTEGER, date INTEGER, text TEXT, textEntities BLOB, mediaPath TEXT, documentType INTEGER);"
+		"INSERT INTO DeletedMessage VALUES(1,10,20,30,1,100,'ЁЖИК 100%_test',X'00FF10','/',0);"
+		"INSERT INTO DeletedMessage VALUES(2,10,20,31,2,200,'Second',X'010203','/',0);"
+		"INSERT INTO DeletedMessage VALUES(3,10,21,32,3,300,'ёжик elsewhere',X'FEFF','',1);"
+		"INSERT INTO DeletedMessage VALUES(4,11,20,33,4,400,'ёжик other account',X'00','/',0);"
+		"INSERT INTO EditedMessage VALUES(1,10,20,30,1,150,'old ёжик version',X'EE','/',0);");
 	assert(sqlite3_close(db) == SQLITE_OK);
 	assert(QFile::copy(original, copy));
 	const auto before = Digest(copy);
@@ -52,6 +52,7 @@ int main(int argc, char **argv) {
 	assert(result.error.isEmpty());
 	assert(result.rows.size() == 4);
 	assert(result.rows.front().date == 300);
+	assert(result.rows.front().documentType == int(ArchiveMedia::Photo));
 	query.text = QString::fromUtf8("ЁжИк");
 	result = Ayu::Archive::Search(copy, query);
 	assert(result.rows.size() == 3);

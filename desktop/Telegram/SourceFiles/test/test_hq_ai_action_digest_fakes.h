@@ -90,6 +90,8 @@ inline bool UseRussian() { return false; }
 } // namespace Ayu
 namespace HqAi {
 enum class DigestFolderStatus { Loading, Ready, Missing };
+DigestFolderStatus CheckDigestFolder(Main::Session *session,
+	const QJsonObject &config, QString *renamed = nullptr);
 QJsonArray DigestData(quint64 selfId);
 bool SaveDigestData(quint64 selfId, QJsonArray digests);
 bool Enabled();

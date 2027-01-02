@@ -31,6 +31,7 @@ void ClearAll();
 [[nodiscard]] Delay GetDelay(not_null<Main::Session*> session);
 void SetDelay(not_null<Main::Session*> session, Delay delay);
 void SetLocked(not_null<PeerData*> peer, bool locked);
+void ForgetDeletedSecretChats(not_null<Main::Session*> session);
 [[nodiscard]] rpl::producer<> Changes(not_null<Main::Session*> session);
 [[nodiscard]] QString ClosedText();
 void Open(not_null<PeerData*> peer);

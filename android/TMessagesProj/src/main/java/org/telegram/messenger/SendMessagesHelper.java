@@ -4443,8 +4443,10 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
     public void sendMessage(SendMessageParams sendMessageParams) {
         if (!sendMessageParams.mediaConfirmed && sendMessageParams.retryMessageObject == null
                 && sendMessageParams.document != null && SendConfirmation.enabled(currentAccount, SendConfirmation.STICKER)
+                // an album or a poll would wait for the held back file forever
+                && !SendConfirmation.grouped(sendMessageParams.params) && sendMessageParams.pollSendParams == null
                 && (MessageObject.isStickerDocument(sendMessageParams.document) || MessageObject.isGifDocument(sendMessageParams.document))) {
-            SendConfirmation.ask(currentAccount, SendConfirmation.STICKER, () -> {
+            SendConfirmation.ask(currentAccount, SendConfirmation.STICKER, sendMessageParams.batch, () -> {
                 sendMessageParams.mediaConfirmed = true;
                 sendMessage(sendMessageParams);
             });
@@ -5423,7 +5425,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                         TLRPC.TL_messages_sendMedia reqSend = new TLRPC.TL_messages_sendMedia();
                         reqSend.ephemeralReceiverBotId = ephemeralReceiverBotId;
                         reqSend.message = message;
-                        reqSend.clear_draft = retryMessageObject == null;
+                        reqSend.clear_draft = retryMessageObject == null && !sendMessageParams.keepDraft;
                         reqSend.silent = newMsg.silent;
                         reqSend.peer = sendToPeer;
                         reqSend.random_id = newMsg.random_id;
@@ -5481,14 +5483,14 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                             StarsController.getInstance(currentAccount).beforeSendingMessage(newMsgObj);
                         }
                         performSendMessageRequest(reqSend, newMsgObj, null, null, parentObject, params, scheduleDate != 0);
-                        if (retryMessageObject == null) {
+                        if (retryMessageObject == null && !sendMessageParams.keepDraft) {
                             getMediaDataController().cleanDraft(peer, replyToTopMsg != null ? replyToTopMsg.getId() : 0, false);
                         }
                     } else {
                         final TLRPC.TL_messages_sendMessage reqSend = new TLRPC.TL_messages_sendMessage();
                         reqSend.ephemeralReceiverBotId = ephemeralReceiverBotId;
                         reqSend.message = message;
-                        reqSend.clear_draft = retryMessageObject == null;
+                        reqSend.clear_draft = retryMessageObject == null && !sendMessageParams.keepDraft;
                         reqSend.silent = newMsg.silent;
                         reqSend.peer = sendToPeer;
                         reqSend.random_id = newMsg.random_id;
@@ -5544,7 +5546,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                             StarsController.getInstance(currentAccount).beforeSendingMessage(newMsgObj);
                         }
                         performSendMessageRequest(reqSend, newMsgObj, null, null, parentObject, params, scheduleDate != 0);
-                        if (retryMessageObject == null) {
+                        if (retryMessageObject == null && !sendMessageParams.keepDraft) {
                             getMediaDataController().cleanDraft(peer, replyToTopMsg != null ? replyToTopMsg.getId() : 0, false);
                         }
                     }
@@ -5575,7 +5577,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                         reqSend.media = new TLRPC.TL_decryptedMessageMediaEmpty();
                     }
                     getSecretChatHelper().performSendEncryptedRequest(reqSend, newMsgObj.messageOwner, encryptedChat, null, null, newMsgObj);
-                    if (retryMessageObject == null) {
+                    if (retryMessageObject == null && !sendMessageParams.keepDraft) {
                         getMediaDataController().cleanDraft(peer, replyToTopMsg != null ? replyToTopMsg.getId() : 0, false);
                     }
                 }
@@ -5583,7 +5585,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                 final TLRPC.TL_messages_sendMessage reqSend = new TLRPC.TL_messages_sendMessage();
                 reqSend.ephemeralReceiverBotId = ephemeralReceiverBotId;
                 reqSend.message = "";
-                reqSend.clear_draft = retryMessageObject == null;
+                reqSend.clear_draft = retryMessageObject == null && !sendMessageParams.keepDraft;
                 reqSend.silent = newMsg.silent;
                 reqSend.peer = sendToPeer;
                 reqSend.random_id = newMsg.random_id;
@@ -5628,7 +5630,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                     StarsController.getInstance(currentAccount).beforeSendingMessage(newMsgObj);
                 }
                 performSendMessageRequest(reqSend, newMsgObj, null, null, parentObject, params, scheduleDate != 0);
-                if (retryMessageObject == null) {
+                if (retryMessageObject == null && !sendMessageParams.keepDraft) {
                     getMediaDataController().cleanDraft(peer, replyToTopMsg != null ? replyToTopMsg.getId() : 0, false);
                 }
             } else if (type >= 1 && type <= 3 || type >= 5 && type <= 8 || type == 9 && encryptedChat != null || type == 10 || type == MEDIA_TYPE_DICE || type == MEDIA_TYPE_STORY) {
@@ -6506,7 +6508,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                         request.files.add(encryptedFile);
                         performSendDelayedMessage(delayedMessage);
                     }
-                    if (retryMessageObject == null) {
+                    if (retryMessageObject == null && !sendMessageParams.keepDraft) {
                         getMediaDataController().cleanDraft(peer, replyToTopMsg != null ? replyToTopMsg.getId() : 0, false);
                     }
                 }
@@ -6587,7 +6589,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                 }
                 reqSend.query_id = Utilities.parseLong(params.get("query_id"));
                 reqSend.id = params.get("id");
-                if (retryMessageObject == null) {
+                if (retryMessageObject == null && !sendMessageParams.keepDraft) {
                     reqSend.clear_draft = true;
                     getMediaDataController().cleanDraft(peer, replyToTopMsg != null ? replyToTopMsg.getId() : 0, false);
                 }
@@ -9786,6 +9788,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                 sendMessageParams.suggestionParams = suggestionParams;
                 sendMessageParams.pollIndex = pollIndex;
                 sendMessageParams.pollSendParams = pollSendParams;
+                sendMessageParams.batch = groupId;
                 accountInstance.getSendMessagesHelper().sendMessage(sendMessageParams);
             }
         });
@@ -11092,6 +11095,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
 
             long groupId = 0;
             long lastGroupId = 0;
+            final long[] groupId2 = new long[1];
 
             ArrayList<String> sendAsDocuments = null;
             ArrayList<String> sendAsDocumentsOriginal = null;
@@ -11219,6 +11223,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                                 sendMessageParams.suggestionParams = suggestionParams;
                                 sendMessageParams.pollIndex = info.pollIndex;
                                 sendMessageParams.pollSendParams = pollSendParams;
+                                sendMessageParams.batch = groupId2;
                                 accountInstance.getSendMessagesHelper().sendMessage(sendMessageParams);
                             }
                         });
@@ -11575,6 +11580,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                                     sendMessageParams.isLivePhoto = info.isLivePhoto;
                                     sendMessageParams.livePhotoTimestamp = info.livePhotoTimestampUs / 1000L;
                                     sendMessageParams.pollSendParams = pollSendParams;
+                                    sendMessageParams.batch = groupId2;
                                     accountInstance.getSendMessagesHelper().sendMessage(sendMessageParams);
                                 }
                             });
@@ -11815,7 +11821,6 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                 inputContent.releasePermission();
             }
             if (sendAsDocuments != null && !sendAsDocuments.isEmpty()) {
-                long[] groupId2 = new long[1];
                 int documentsCount = sendAsDocuments.size();
                 for (int a = 0; a < documentsCount; a++) {
                     if (forceDocument && !isEncrypted && count > 1 && mediaCount % 10 == 0) {
@@ -12375,7 +12380,21 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
     }
 
     public static class SendMessageParams {
+        // Assistant sends do not consume the draft in the destination chat.
+        public boolean keepDraft;
+        public SendMessageParams keepDraft() {
+            keepDraft = true;
+            return this;
+        }
+
         private boolean mediaConfirmed;
+        /** The caller has already asked. */
+        public SendMessageParams confirmed() {
+            mediaConfirmed = true;
+            return this;
+        }
+        // The same object in everything sent in one go, so that it is confirmed once.
+        private Object batch;
         public String message;
         public String caption;
         public TLRPC.MessageMedia location;

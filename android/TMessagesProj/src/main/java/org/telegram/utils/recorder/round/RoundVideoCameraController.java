@@ -216,7 +216,7 @@ final class RoundVideoCameraController {
     private Surface previewSurface;
     private Surface recordingSurface;
     private Surface secondaryRecordingSurface;
-    private RoundVideoGlProcessor glProcessor;
+    private volatile RoundVideoGlProcessor glProcessor;
     private RoundVideoCodecRecorder recorder;
     private RoundVideoCodecRecorder commonStartRecorder;
     private CameraDevice cameraDevice;
@@ -271,6 +271,7 @@ final class RoundVideoCameraController {
     private volatile boolean dualEndedByZoom;
     private boolean activeDualSessionConfigured;
     private volatile boolean warmDualSessionConfigured;
+    private volatile boolean dualFramesReceived;
     private boolean activeInputSecondary;
     private CameraDevice warmCameraDevice;
     private CameraSelection warmCameraSelection;
@@ -346,6 +347,28 @@ final class RoundVideoCameraController {
     };
 
     private final Runnable firstFrameTimeoutRunnable = this::onFirstFrameTimeout;
+    private final Runnable dualFrameTimeoutRunnable = this::onDualFrameTimeout;
+    private final Runnable standbyOpenTimeout = () -> {
+        if (!active || stopping || dualActiveMode || warmOpenRequest == null) return;
+        warmOpenRequest = null;
+        if (closingDevices.isEmpty()) openCameraIfReady();
+    };
+
+    private void onDualFrameTimeout() {
+        if (!active || stopping || !dualActiveMode || glProcessor == null || dualFramesReceived) return;
+        onDualFrames();
+        if (dualFramesReceived) return;
+        boolean keepActive = glProcessor.dualFrames.fresh(activeInputSecondary, SystemClock.elapsedRealtimeNanos());
+        fallbackFromDualMode("dual first frame timeout", null, keepActive);
+    }
+
+    private void onDualFrames() {
+        if (!active || stopping || !dualActiveMode || glProcessor == null
+                || !activeDualSessionConfigured || !warmDualSessionConfigured
+                || !glProcessor.dualFrames.ready(SystemClock.elapsedRealtimeNanos())) return;
+        dualFramesReceived = true;
+        completePendingDualSwitchIfReady();
+    }
 
     /**
      * Some HALs (OnePlus) occasionally stream only the standby camera of a concurrent pair, so
@@ -441,7 +464,9 @@ final class RoundVideoCameraController {
 
     /** Both cameras already give a picture, not only are to. */
     boolean isDualStreaming() {
-        return isDualActive() && warmDualSessionConfigured;
+        RoundVideoGlProcessor processor = glProcessor;
+        return isDualActive() && warmDualSessionConfigured && dualFramesReceived && processor != null
+                && processor.dualFrames.ready(SystemClock.elapsedRealtimeNanos());
     }
 
     /** A zoom closed the second camera, nothing else stands in its way. */
@@ -464,14 +489,13 @@ final class RoundVideoCameraController {
                 applyZoomRequest(); // a lens is still on its way: it ends at 1× at least, the caller asks again
                 return;
             }
-            final CameraSelection peer = selectionForFacing(activeFacing == RoundVideoSession.CameraFacing.FRONT
-                    ? RoundVideoSession.CameraFacing.BACK : RoundVideoSession.CameraFacing.FRONT);
-            if (peer == null) return;
             diagnostics.log("camera dual-active restored after zoom");
             dualEndedByZoom = false;
             dualDisabled = false;
-            dualPairSupported = true;
+            // Either side's cached selection may now be a separate zoom lens.
+            dualPairSupported = false;
             dualActiveMode = true;
+            dualFramesReceived = false;
             activeDualSessionConfigured = false;
             warmDualSessionConfigured = false;
             switchingCamera = true;
@@ -481,7 +505,6 @@ final class RoundVideoCameraController {
                 activeInputSecondary = false;
                 glProcessor.setSecondaryInputActive(false);
             }
-            glProcessor.configureSecondaryInput(peer.recordingSize, peer.sourceCropSize, isCameraTimestampRealtime(peer.characteristics));
             continueSequentialSwitch();
         });
         return true;
@@ -997,6 +1020,7 @@ final class RoundVideoCameraController {
     @SuppressLint("MissingPermission")
     private void openCameraIfReady() {
         if (!active || stopping || isOpening() || cameraDevice != null) return;
+        if (!dualActiveMode && isStandbyOpening()) return;
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA)
                 != PackageManager.PERMISSION_GRANTED) {
             reportError(new SecurityException("Camera permission is not granted"));
@@ -1009,9 +1033,10 @@ final class RoundVideoCameraController {
         }
         try {
             switchSelectionStartedNs = SystemClock.elapsedRealtimeNanos();
+            if (dualActiveMode && !dualPairSupported) zoomRatio = 1f;
             selectCameraAndSizes(requestedFacing);
             long selectionElapsedMs = elapsedMs(switchSelectionStartedNs);
-            if (cameraDevice == null && recorder == null) {
+            if (recorder == null || dualActiveMode && !dualPairSupported) {
                 prepareDualActiveSupport();
             }
             SurfaceTexture previewTexture = previewView.getSurfaceTexture();
@@ -1031,9 +1056,17 @@ final class RoundVideoCameraController {
                     glProcessor.setSecondaryInputActive(false);
                 }
                 recordingSurface = glProcessor.getCameraSurface();
-                secondaryRecordingSurface = dualActiveMode
-                        ? glProcessor.getSecondaryCameraSurface()
-                        : null;
+                try {
+                    configureSecondarySurface();
+                } catch (RuntimeException e) {
+                    disableDualActive("secondary surface unavailable", e);
+                    secondaryRecordingSurface = null;
+                }
+            }
+            Handler handler = cameraHandler;
+            if (dualActiveMode && handler != null) {
+                handler.removeCallbacks(dualFrameTimeoutRunnable);
+                handler.postDelayed(dualFrameTimeoutRunnable, 3_000L);
             }
             openStandbyCameraIfNeeded();
             cameraOpenRequestedNs = SystemClock.elapsedRealtimeNanos();
@@ -1042,8 +1075,13 @@ final class RoundVideoCameraController {
                     + ", crop=" + sourceCropSize
                     + ", selectionElapsedMs=" + selectionElapsedMs
                     + ", dualActive=" + dualActiveMode);
-            openCameraTracked(cameraId, false);
-            Handler handler = cameraHandler;
+            try {
+                openCameraTracked(cameraId, false);
+            } catch (CameraAccessException | RuntimeException e) {
+                if (!dualActiveMode) throw e;
+                fallbackFromDualMode("active open request failed", e, false);
+                return;
+            }
             if (changingLens && handler != null) {
                 handler.removeCallbacks(lensTimeout);
                 handler.postDelayed(lensTimeout, 3_000L);
@@ -1133,6 +1171,11 @@ final class RoundVideoCameraController {
                 (presentationTimeUs, bitmap) -> callback.onKeyframe(keyframeOffsetUs + presentationTimeUs, bitmap));
         glProcessor.setPreviewReveal(timelineOffsetUs == 0);
         recordingSurface = glProcessor.start();
+        configureSecondarySurface();
+    }
+
+    private void configureSecondarySurface() {
+        dualFramesReceived = false;
         if (dualActiveMode) {
             CameraSelection secondarySelection = selectionForFacing(
                     selectedFacing == RoundVideoSession.CameraFacing.FRONT
@@ -1145,7 +1188,8 @@ final class RoundVideoCameraController {
             glProcessor.configureSecondaryInput(
                     secondarySelection.recordingSize,
                     secondarySelection.sourceCropSize,
-                    isCameraTimestampRealtime(secondarySelection.characteristics)
+                    isCameraTimestampRealtime(secondarySelection.characteristics),
+                    () -> postToCameraThread(this::onDualFrames)
             );
             secondaryRecordingSurface = glProcessor.getSecondaryCameraSurface();
         } else {
@@ -1182,6 +1226,8 @@ final class RoundVideoCameraController {
 
     private void switchCameraIfNeeded(@NonNull RoundVideoSession.CameraFacing facing) {
         if (!active || stopping || facing == activeFacing || switchingCamera && !changingLens) return;
+        // onConfigured picks up requestedFacing. Both open callbacks must still be able to start sessions.
+        if (dualActiveMode && captureSession == null) return;
         if (changingLens) finishLensSwitch();
         switchingCamera = true;
         notifySwitchCompletion = true;
@@ -1208,6 +1254,7 @@ final class RoundVideoCameraController {
             @NonNull RoundVideoSession.CameraFacing facing
     ) {
         if (!dualActiveMode
+                || !dualFramesReceived
                 || !activeDualSessionConfigured
                 || !warmDualSessionConfigured
                 || cameraDevice == null
@@ -1312,6 +1359,7 @@ final class RoundVideoCameraController {
         RoundVideoSession.CameraFacing pending = pendingWarmSwitchFacing;
         if (pending == null
                 || !dualActiveMode
+                || !dualFramesReceived
                 || !activeDualSessionConfigured
                 || !warmDualSessionConfigured) {
             return;
@@ -1408,9 +1456,13 @@ final class RoundVideoCameraController {
         cameraDevice = null;
         warmCameraDevice = null;
         warmCameraSelection = null;
-        // Opens still in flight are superseded: their devices are closed when they arrive.
+        // The rejected main open may race a successful standby open. Retire that device before retrying.
         mainOpenRequest = null;
-        warmOpenRequest = null;
+        Handler handler = cameraHandler;
+        if (warmOpenRequest != null && handler != null) {
+            handler.removeCallbacks(standbyOpenTimeout);
+            handler.postDelayed(standbyOpenTimeout, 1_000L);
+        }
         diagnostics.log("camera recovery: reason=" + reason
                 + ", target=" + requestedFacing
                 + ", devices=" + ownedDevices.size()
@@ -1426,8 +1478,9 @@ final class RoundVideoCameraController {
             return;
         }
         cameraCloseRequestedNs = SystemClock.elapsedRealtimeNanos();
+        afterClose = AfterClose.REOPEN;
         for (CameraDevice device : new ArrayList<>(ownedDevices)) {
-            closeDevice(device, AfterClose.REOPEN);
+            if (!isClosing(device)) closeDevice(device, AfterClose.REOPEN);
         }
     }
 
@@ -1473,6 +1526,10 @@ final class RoundVideoCameraController {
                 cameraDevice = null;
             }
             closeDevice(device, AfterClose.NONE);
+            if (dualActiveMode && !dualFramesReceived) {
+                fallbackFromDualMode("active disconnected during dual open", null, false);
+                return;
+            }
             if (unexpected) {
                 if (changingLens && retryWithoutLenses()) return;
                 reportCameraLoss(new IllegalStateException("Camera device disconnected"));
@@ -1501,6 +1558,10 @@ final class RoundVideoCameraController {
                 cameraDevice = null;
             }
             closeDevice(device, AfterClose.NONE);
+            if (dualActiveMode && !dualFramesReceived) {
+                fallbackFromDualMode("active dual open failed: " + cameraErrorName(error), null, false);
+                return;
+            }
             if (changingLens && retryWithoutLenses()) return;
             reportCameraLoss(new IllegalStateException("Camera device error: "
                     + cameraErrorName(error) + " (" + error + ")"));
@@ -1521,7 +1582,7 @@ final class RoundVideoCameraController {
                             || warmCameraSelection == null
                             || !device.getId().equals(warmCameraSelection.id)) {
                         diagnostics.log("stale warm camera open ignored: id=" + device.getId());
-                        closeDevice(device, AfterClose.NONE);
+                        closeDevice(device, active && !stopping && !dualActiveMode ? AfterClose.REOPEN : AfterClose.NONE);
                         return;
                     }
                     warmCameraDevice = device;
@@ -1609,9 +1670,15 @@ final class RoundVideoCameraController {
                     : new IllegalStateException("Active camera " + reason));
             return;
         }
+        if (device == warmCameraDevice && dualActiveMode && !dualFramesReceived && cameraDevice != null) {
+            // The main session may still be configuring. Never issue a second session on top of it.
+            fallbackFromDualMode("standby device " + reason, error, true);
+            return;
+        }
         if (device == warmCameraDevice) warmCameraDevice = null;
         if (!dualActiveMode) {
-            closeDevice(device, AfterClose.NONE);
+            closeDevice(device, active && !stopping && cameraDevice == null && !isOpening()
+                    ? AfterClose.REOPEN : AfterClose.NONE);
             return;
         }
         diagnostics.log("camera dual-active fallback: reason=standby device " + reason
@@ -1690,7 +1757,7 @@ final class RoundVideoCameraController {
                     warmSessionCallback,
                     cameraHandler
             );
-        } catch (CameraAccessException | IllegalArgumentException e) {
+        } catch (CameraAccessException | IllegalArgumentException | IllegalStateException e) {
             fallbackFromDualMode("session request failed", e, false);
         }
     }
@@ -1699,7 +1766,7 @@ final class RoundVideoCameraController {
             new CameraCaptureSession.StateCallback() {
                 @Override
                 public void onConfigured(@NonNull CameraCaptureSession session) {
-                    if (!active || !dualActiveMode || warmCameraDevice == null
+                    if (!active || stopping || !dualActiveMode || warmCameraDevice == null
                             || session.getDevice() != warmCameraDevice
                             || secondaryRecordingSurface == null
                             || warmCameraSelection == null) {
@@ -1758,6 +1825,10 @@ final class RoundVideoCameraController {
             boolean keepActiveSession
     ) {
         if (!dualActiveMode) return;
+        if (keepActiveSession && firstFrameReceived && !dualFramesReceived) {
+            keepActiveSession = glProcessor != null
+                    && glProcessor.dualFrames.fresh(activeInputSecondary, SystemClock.elapsedRealtimeNanos());
+        }
         diagnostics.log("camera dual-active fallback: reason=" + reason
                 + ", keepActive=" + keepActiveSession
                 + (error == null ? "" : ", error=" + error));
@@ -2582,6 +2653,7 @@ final class RoundVideoCameraController {
                     + (dualPairSupported ? "" : ", reason=pair not advertised"));
         } catch (Exception e) {
             dualDisabled = true;
+            dualActiveMode = false;
             diagnostics.log("camera dual-active capability unavailable: " + e);
         } finally {
             applySelection(initial);
@@ -3027,6 +3099,8 @@ final class RoundVideoCameraController {
         Handler handler = cameraHandler;
         if (handler != null) {
             handler.removeCallbacks(firstFrameTimeoutRunnable);
+            handler.removeCallbacks(dualFrameTimeoutRunnable);
+            handler.removeCallbacks(standbyOpenTimeout);
             handler.removeCallbacksAndMessages(zoomToken);
         }
         finishLensSwitch();

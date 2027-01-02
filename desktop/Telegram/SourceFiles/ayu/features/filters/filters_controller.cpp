@@ -24,6 +24,14 @@
 #include <unordered_set>
 
 namespace FiltersController {
+namespace {
+
+// One unit is 10000 steps of the engine. A rule like ".*word" takes about 800
+// units for the longest message in one line, so only the rules with
+// exponential backtracking, that would freeze the app, reach the limit.
+constexpr auto kMatchTimeLimit = 2000;
+
+} // namespace
 
 std::unordered_set<long long> showingFilteredMessages;
 
@@ -61,7 +69,13 @@ std::optional<bool> isFiltered(
 			LOG(("FILTER FAILED: %1").arg(u_errorName(status)));
 			return false;
 		}
-		const auto match = bool(matcher->find());
+		matcher->setTimeLimit(kMatchTimeLimit, status);
+		const auto match = bool(matcher->find(status));
+		if (U_FAILURE(status)) {
+			// Not checked till the end, so it can't hide the message.
+			LOG(("FILTER FAILED: %1").arg(u_errorName(status)));
+			return false;
+		}
 		return (match != pattern.reversed);
 	};
 

@@ -661,26 +661,29 @@ void Download::showError() {
 }
 
 void Download::offer() {
-	const auto manifest = VerifyHQManifest(_envelope, Ayu::kHQBuild);
+	// A signed rollback can be older than this installation. It still revokes a cached offer.
+	const auto manifest = VerifyHQManifest(_envelope, 0);
 	if (!manifest || manifest->tag != _redirectTag) {
 		_error = Ayu::UpdateVerifyErrorText();
 		return fail();
 	}
 	const auto asset = PlatformAsset(*manifest);
-	if (_cached && (_cached->build > manifest->build
-		|| (_cached->build == manifest->build
-			&& PlatformAsset(*_cached).name == asset.name
-			&& PlatformAsset(*_cached).sha256 == asset.sha256
-			&& PlatformAsset(*_cached).size == asset.size))) {
-		return ready(*_cached, _manual);
+	if (_cached) {
+		const auto cached = PlatformAsset(*_cached);
+		if (_cached->build == manifest->build
+				&& cached.name == asset.name
+				&& cached.sha256 == asset.sha256
+				&& cached.size == asset.size) {
+			return ready(*manifest, _manual);
+		}
+		_cached.reset();
+		if (const auto dir = HQCacheDetails::Directory(CacheDirectory(), false)) {
+			QFile::remove(HQCacheDetails::EnvelopePath(*dir));
+			QFile::remove(QDir(*dir).filePath(cached.name));
+		}
 	}
 	closeProgress();
-#ifdef HQGRAM_PORTABLE_LINUX
-	const auto missing = asset.name.isEmpty() && !HQLinuxUpdate::IsPackage();
-#else
-	const auto missing = asset.name.isEmpty();
-#endif // HQGRAM_PORTABLE_LINUX
-	if (manifest->build == Ayu::kHQBuild || missing) {
+	if (manifest->build <= Ayu::kHQBuild || asset.name.isEmpty()) {
 		if (_manual) {
 			Ui::show(Ui::MakeInformBox(Ayu::UpdateCurrentText()));
 		}

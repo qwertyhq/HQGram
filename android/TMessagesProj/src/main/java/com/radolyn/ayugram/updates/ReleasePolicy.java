@@ -37,6 +37,6 @@ public final class ReleasePolicy {
         return result.replaceAll("\n{3,}", "\n\n").trim();
     }
     public static boolean due(long now, long last, boolean enabled) {
-        return enabled && (last == 0 || now - last >= 86400000L);
+        return enabled && (last == 0 || now < last || now - last >= 86400000L);
     }
 }

@@ -152,7 +152,9 @@ class AssistantPrivacy(unittest.TestCase):
         self.assertIn('peer->amMonoforumAdmin()', loader)
         reset = (SOURCE / 'main/main_domain.cpp').read_text()
         reset = reset[reset.index('::resetWithForgottenPasscode()'):]
-        self.assertLess(reset.index('HqAi::SignOut('), reset.index('logOut()'))
+        self.assertLess(reset.index('HqAi::ClearAccount('), reset.index('logOut()'))
+        logout = reset[reset.index('::finishLogoutFlush()'):reset.index('::removePasscodeIfEmpty()')]
+        self.assertRegex(logout, r'none_of\(_accounts,[^}]+sessionExists\(\)[^}]+}\)\) \{\s+HqAi::ClearAccount\(')
         self.assertNotRegex(loader, 'readHistory|markAsRead|processMessages|AyuDatabase')
         self.assertIn('Flag::f_noforwards', loader)
         self.assertIn('peer->isAyuNoForwards()', loader)

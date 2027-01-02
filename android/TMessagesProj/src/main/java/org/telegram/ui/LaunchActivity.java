@@ -601,6 +601,10 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
 
             try {
                 if (savedInstanceState != null) {
+                    long settingsOwner = savedInstanceState.getLong("ayuSettingsOwner");
+                    if (settingsOwner != 0 && settingsOwner == UserConfig.getInstance(currentAccount).getClientUserId()) {
+                        restoreAyuSettings(savedInstanceState.getString("ayuSettingsPage", ""));
+                    }
                     String fragmentName = savedInstanceState.getString("fragment");
                     if (fragmentName != null) {
                         Bundle args = savedInstanceState.getBundle("args");
@@ -1534,6 +1538,50 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         return !AndroidUtilities.isInMultiwindow && (!AndroidUtilities.isSmallTablet() || getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE);
     }
 
+    // Restore only the ordinary sections. Locked chats need fresh authentication.
+    private void restoreAyuSettings(String page) {
+        if (!actionBarLayout.presentFragment(new INavigationLayout.NavigationParams(new com.radolyn.ayugram.AyuSettingsActivity())
+                .setNoAnimation(true).setCheckPresentFromDelegate(false))) return;
+        BaseFragment section = switch (page) {
+            case "ghost" -> new com.radolyn.ayugram.AyuGhostSettingsActivity();
+            case "archive" -> new com.radolyn.ayugram.AyuArchiveSettingsActivity();
+            case "filters" -> new com.radolyn.ayugram.filters.AyuFilterSettingsActivity(currentAccount);
+            case "appearance" -> new com.radolyn.ayugram.AyuAppearanceSettingsActivity();
+            case "rotation" -> new com.radolyn.ayugram.rotation.RotationSettings();
+            case "ai" -> new com.radolyn.ayugram.ai.AiSettings();
+            case "extra" -> new com.radolyn.ayugram.ExtraSettings();
+            case "report" -> new com.radolyn.ayugram.report.ReportActivity();
+            default -> null;
+        };
+        if (section == null) return;
+        section.setCurrentAccount(currentAccount);
+        INavigationLayout target = tabletLayout && isTabletSplitMode() ? rightActionBarLayout : actionBarLayout;
+        target.presentFragment(new INavigationLayout.NavigationParams(section).setNoAnimation(true).setCheckPresentFromDelegate(false));
+    }
+
+    // The target will rebuild its views. Keep the existing screen and its lifecycle state.
+    private boolean moveLivePane(BaseFragment fragment, List<BaseFragment> source, INavigationLayout target) {
+        if (!(fragment instanceof ChatActivity || fragment instanceof com.radolyn.ayugram.ui.AyuSettingsPage)) return false;
+        if (!fragment.isPaused() && fragment.getFragmentView() != null) {
+            if (fragment instanceof ChatActivity chat) {
+                chat.setIgnoreAttachOnPause(chat.chatAttachAlert != null);
+                chat.setKeepVoiceRecordingOnPause(true);
+            }
+            fragment.onPause();
+        }
+        source.remove(fragment);
+        if (com.radolyn.ayugram.lock.LockScreen.dropOnMove(fragment)) {
+            fragment.onFragmentDestroy();
+            fragment.setParentLayout(null);
+            return true;
+        }
+        BaseFragment previous = target.getLastFragment();
+        if (previous != null && !previous.isPaused()) previous.onPause();
+        fragment.setParentLayout(target);
+        target.getFragmentStack().add(fragment);
+        return true;
+    }
+
     private void checkLayout() {
         if (!tabletLayout || !AndroidUtilities.isTablet()) { // AyuGram
             return;
@@ -1542,12 +1590,13 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         if (isTabletSplitMode()) {
             tabletFullSize = false;
             List<BaseFragment> fragmentStack = actionBarLayout.getFragmentStack();
-            if (fragmentStack.size() >= 2) {
-                for (int a = 1; a < fragmentStack.size(); a++) {
+            int first = fragmentStack.size() > 1 && fragmentStack.get(1) instanceof com.radolyn.ayugram.AyuSettingsActivity ? 2 : 1;
+            if (fragmentStack.size() > first) {
+                for (int a = first; a < fragmentStack.size(); a++) {
                     BaseFragment chatFragment = fragmentStack.get(a);
-                    if (chatFragment instanceof ChatActivity) {
-                        ((ChatActivity) chatFragment).setIgnoreAttachOnPause(true);
-                        ((ChatActivity) chatFragment).setKeepVoiceRecordingOnPause(true);
+                    if (moveLivePane(chatFragment, fragmentStack, rightActionBarLayout)) {
+                        a--;
+                        continue;
                     }
                     if (chatFragment instanceof com.radolyn.ayugram.ai.AssistantChat assistant) assistant.movingPane();
                     if (chatFragment instanceof com.radolyn.ayugram.messageexport.MessageExport export) export.movingPane();
@@ -1572,9 +1621,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             if (!fragmentStack.isEmpty()) {
                 for (int a = 0; a < fragmentStack.size(); a++) {
                     BaseFragment chatFragment = fragmentStack.get(a);
-                    if (chatFragment instanceof ChatActivity) {
-                        ((ChatActivity) chatFragment).setIgnoreAttachOnPause(true);
-                        ((ChatActivity) chatFragment).setKeepVoiceRecordingOnPause(true);
+                    if (moveLivePane(chatFragment, fragmentStack, actionBarLayout)) {
+                        a--;
+                        continue;
                     }
                     if (chatFragment instanceof com.radolyn.ayugram.ai.AssistantChat assistant) assistant.movingPane();
                     if (chatFragment instanceof com.radolyn.ayugram.messageexport.MessageExport export) export.movingPane();
@@ -7534,6 +7583,11 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 for (BaseFragment fragment : fragments) {
                     if (fragment instanceof MainTabsActivity || fragment instanceof DialogsActivity && ((DialogsActivity) fragment).isMainDialogList() && !((DialogsActivity) fragment).isArchive() && !((DialogsActivity) fragment).isCommunity()) {
                         mainFragmentsStack.add(fragment);
+                    } else if (fragment instanceof com.radolyn.ayugram.AyuSettingsActivity) {
+                        mainFragmentsStack.add(fragment);
+                    } else if (fragment instanceof com.radolyn.ayugram.ui.AyuSettingsPage && !mainFragmentsStack.isEmpty()
+                            && mainFragmentsStack.get(mainFragmentsStack.size() - 1) instanceof com.radolyn.ayugram.AyuSettingsActivity) {
+                        rightFragmentsStack.add(fragment);
                     } else if (fragment instanceof ChatActivity && !((ChatActivity) fragment).isInScheduleMode()) {
                         rightFragmentsStack.add(fragment);
                         if (dialogId == 0) {
@@ -8746,6 +8800,21 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 }
             }
 
+            if (!mainFragmentsStack.isEmpty() && mainFragmentsStack.get(0) instanceof MainTabsActivity tabs && tabs != lastFragment) {
+                tabs.saveSelfArgs(outState);
+            }
+            if (mainFragmentsStack.size() > 1 && mainFragmentsStack.get(1) instanceof com.radolyn.ayugram.AyuSettingsActivity settings) {
+                outState.putLong("ayuSettingsOwner", settings.getUserConfig().getClientUserId());
+                outState.putString("ayuSettingsPage",
+                        lastFragment instanceof com.radolyn.ayugram.AyuGhostSettingsActivity ? "ghost" :
+                        lastFragment instanceof com.radolyn.ayugram.AyuArchiveSettingsActivity ? "archive" :
+                        lastFragment instanceof com.radolyn.ayugram.filters.AyuFilterSettingsActivity ? "filters" :
+                        lastFragment instanceof com.radolyn.ayugram.AyuAppearanceSettingsActivity ? "appearance" :
+                        lastFragment instanceof com.radolyn.ayugram.rotation.RotationSettings ? "rotation" :
+                        lastFragment instanceof com.radolyn.ayugram.ai.AiSettings ? "ai" :
+                        lastFragment instanceof com.radolyn.ayugram.ExtraSettings ? "extra" :
+                        lastFragment instanceof com.radolyn.ayugram.report.ReportActivity ? "report" : "");
+            }
             if (lastFragment != null) {
                 Bundle args = lastFragment.getArguments();
                 if (lastFragment instanceof ChatActivity && args != null) {

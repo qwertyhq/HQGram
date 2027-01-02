@@ -7,6 +7,7 @@
 #pragma once
 
 #include "api/api_common.h"
+#include "base/weak_ptr.h"
 #include "history/history.h"
 #include "main/main_session.h"
 
@@ -41,7 +42,10 @@ public:
 	, stopRequested(other.stopRequested.load()) {
 	}
 
-	void updateBottomBar(const Main::Session &session, const PeerId *peer, const State &st);
+	void updateBottomBar(
+		base::weak_ptr<const Main::Session> session,
+		PeerId peerId,
+		State st);
 
 	std::atomic<int> totalChunks = 0;
 	std::atomic<int> currentChunk = 0;

@@ -130,6 +130,7 @@ public final class AyuGhostRequests {
                 || request instanceof TLMethod_messages_reportReadMetrics
                 || request instanceof TLMethod_messages_reportFeedEvents
                 || request instanceof TLMethod_feed_readFeed
+                || request instanceof TLMethod_messages_reportMusicListen
                 || request instanceof TLMethod_messages_markDialogUnread
                 && !((TLMethod_messages_markDialogUnread) request).unread) {
             return AyuGhostPolicy.Kind.READ;

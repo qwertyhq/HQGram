@@ -179,7 +179,8 @@ final class ChatCompletions {
     /** Both callbacks receive cumulative text. Reasoning is transient provider output, never a disk transcript. */
     static Result stream(InputStream input,Consumer<String> snapshot,Consumer<String> summary,Http http) throws IOException {
         Parser parser=new Parser(snapshot,summary,http);
-        BufferedInputStream in=new BufferedInputStream(input);
+        Http.Events events=http.new Events(input);
+        BufferedInputStream in=new BufferedInputStream(events);
         ByteArrayOutputStream line=new ByteArrayOutputStream();
         boolean cr=false,first=true;
         int count=0;
@@ -205,7 +206,10 @@ final class ChatCompletions {
                 if (first && value.startsWith("\ufeff")) value=value.substring(1);
                 first=false;
                 if (value.isEmpty()) { if (parser.event()) return parser.result; }
-                else parser.line(value);
+                else {
+                    if (value.startsWith("data:") || value.equals("data")) events.data();
+                    parser.line(value);
+                }
             }
         } catch (Http.Failure failure) { throw failure; }
         catch (IOException interrupted) { http.check();throw new Http.Failure("stream_interrupted"); }

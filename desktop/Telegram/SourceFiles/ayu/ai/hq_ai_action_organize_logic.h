@@ -36,6 +36,14 @@ inline bool OrganizeUndoCanApply(
 	return !selected.empty();
 }
 
+inline QJsonArray OrganizeRemainingPins(const QJsonArray &order, const QStringList &moved) {
+	auto result = QJsonArray();
+	for (const auto &id : order) {
+		if (!moved.contains(id.toString())) result.append(id);
+	}
+	return result;
+}
+
 inline bool OrganizePinOrdersMatch(const QJsonObject &expected, const QJsonObject &current) {
 	for (auto i = current.begin(); i != current.end(); ++i) {
 		if (!expected.contains(i.key()) || expected[i.key()] != i.value()) return false;

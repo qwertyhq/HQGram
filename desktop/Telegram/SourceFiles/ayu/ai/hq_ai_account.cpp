@@ -36,6 +36,7 @@ constexpr auto kDynamic = "dynamic_agent_client";
 constexpr auto kHeaderLimit = 16 * 1024;
 constexpr auto kRefreshMargin = 120;
 rpl::event_stream<> ProviderUpdates;
+rpl::event_stream<quint64> Resets;
 
 QString LoginError() {
 	return Translate("Could not sign in. Try again.", "Не удалось войти. Повторите попытку.");
@@ -844,6 +845,7 @@ bool RemoveProvider(QString id, bool eraseConversations) {
 			data.remove("automatic");
 			data.remove("public_channels");
 			data.remove("news");
+			data.remove("news_closed");
 			data.remove("all_chats");
 			auto conversations = data["conversations"].toArray();
 			for (auto j = 0; j != conversations.size(); ++j) {
@@ -1113,6 +1115,9 @@ static void ClearAllChatsAccess(quint64 selfId = 0) {
 		if (!selfId || i.key() == QString::number(selfId)) {
 			auto data = i.value().toObject();
 			data.remove("all_chats");
+			data.remove("public_channels");
+			data.remove("news");
+			data.remove("news_closed");
 			i.value() = data;
 		}
 	}
@@ -1130,6 +1135,7 @@ bool RevokeAll(quint64 selfId) {
 	}
 	PutSetting("permissions", permissions);
 	Flush();
+	Resets.fire_copy(selfId);
 	Local::Changed();
 	return !Current().dirty;
 }
@@ -1138,20 +1144,33 @@ void ResetPermissions() {
 	ClearAllChatsAccess();
 	PutSetting("permissions", QJsonValue());
 	Flush();
+	Resets.fire(0);
 	Local::Changed();
 }
 
-void SignOut(std::function<void(QString)> done) {
+rpl::producer<quint64> PermissionResets() {
+	return Resets.events();
+}
+
+static void FinishSignOut(bool clearAccount, std::function<void(QString)> done) {
 	CancelSignIn();
 	Stop();
-	const auto remaining = WithoutSubscription(Current().record);
-	if (!Local::Save(remaining)) {
+	const auto remaining = clearAccount
+		? QJsonObject()
+		: WithoutSubscription(Current().record);
+	const auto saved = Local::Save(remaining);
+	if (!saved && !clearAccount) {
 		done(Translate("Could not remove your sign-in. Please sign out again.",
 			"Не удалось удалить данные входа. Повторите выход."));
 		return;
 	}
 	const auto record = std::exchange(Current().record, remaining);
-	Current().dirty = false;
+	Current().dirty = !saved;
+	if (!saved) {
+		QTimer::singleShot(5000, &Current(), [] {
+			if (Current().dirty && Current().record.isEmpty()) Flush();
+		});
+	}
 	Current().retryClient.clear();
 	if (ProviderId().isEmpty()) {
 		ProviderUpdates.fire({});
@@ -1162,6 +1181,7 @@ void SignOut(std::function<void(QString)> done) {
 		done({});
 		return;
 	}
+	const auto client = record["client_id"];
 	const auto unconfirmed = Translate(
 		"Signed out locally. Disconnect HQGram in ChatGPT settings to finish.",
 		"Вы вышли на этом устройстве. Завершите отключение HQGram в настройках ChatGPT.");
@@ -1173,13 +1193,21 @@ void SignOut(std::function<void(QString)> done) {
 			return;
 		}
 		Request(endpoint.path(), {
-			{ "client_id", record["client_id"] },
+			{ "client_id", client },
 			{ "token", token },
 			{ "token_type_hint", "refresh_token" },
 		}, [=](int status, QJsonObject) {
 			done(status == 200 ? QString() : unconfirmed);
 		});
 	});
+}
+
+void SignOut(std::function<void(QString)> done) {
+	FinishSignOut(false, std::move(done));
+}
+
+void ClearAccount() {
+	FinishSignOut(true, [](QString) {});
 }
 
 } // namespace HqAi

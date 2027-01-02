@@ -5,6 +5,7 @@
 #include "ayu/ai/hq_ai_file_types.h"
 #include "ayu/ai/hq_ai_tools.h"
 #include "rpl/producer.h"
+#include "rpl/variable.h"
 
 #include <QtCore/QDateTime>
 #include <QtCore/QObject>
@@ -26,6 +27,7 @@ struct DialogEntry {
 	QStringList timeline;
 	int seconds = 0;
 	std::vector<FileAttachment> files;
+	std::vector<History*> attached;
 };
 
 // Sent while the assistant works, waits for the end of the current step.
@@ -62,6 +64,7 @@ struct DialogRead {
 	// The private channels met in News, one question for all of them.
 	std::vector<History*> newsPrivate;
 	int newsPublic = 0;
+	std::shared_ptr<rpl::variable<bool>> selected;
 
 	friend bool operator==(const DialogRead&, const DialogRead&) = default;
 };
@@ -152,6 +155,7 @@ public:
 private:
 	class Impl;
 	struct State;
+	[[nodiscard]] QSet<QString> activeConversations() const;
 	void switchConversation(const QJsonObject &conversation);
 
 	std::unique_ptr<State> _state;

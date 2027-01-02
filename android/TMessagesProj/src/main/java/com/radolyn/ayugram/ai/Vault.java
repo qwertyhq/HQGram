@@ -32,6 +32,17 @@ final class Vault implements Account.Store {
         return generator.generateKey();
     }
 
+    private boolean missing() {
+        String base=file.getBaseFile().getPath();
+        for (String path:new String[]{base,base+".bak"}) try {
+            android.system.Os.stat(path);
+            return false;
+        } catch (android.system.ErrnoException e) {
+            if (e.errno!=android.system.OsConstants.ENOENT) return false;
+        }
+        return true;
+    }
+
     @Override public JsonObject load() {
         try {
             byte[] data = file.readFully();
@@ -39,16 +50,17 @@ final class Vault implements Account.Store {
             cipher.init(Cipher.DECRYPT_MODE,key(false),new GCMParameterSpec(128,Arrays.copyOf(data,12)));
             return Http.json(cipher.doFinal(data,12,data.length-12));
         } catch (FileNotFoundException empty) {
-            return new JsonObject();
+            return missing()?new JsonObject():null;
         } catch (Exception invalid) {
-            erase();
-            return new JsonObject();
+            // A temporarily unavailable keystore must not cost the owner their conversations.
+            return null;
         }
     }
 
     @Override public void save(JsonObject record) throws Exception {
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.ENCRYPT_MODE,key(true));
+        // Never replace a temporarily inaccessible key while there is still data encrypted with it.
+        cipher.init(Cipher.ENCRYPT_MODE,key(missing()));
         byte[] ciphertext = cipher.doFinal(record.toString().getBytes(UTF_8));
         FileOutputStream out = file.startWrite();
         try {

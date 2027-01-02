@@ -48,7 +48,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 // AyuGram includes
 #include "ayu/ayu_settings.h"
 #include "ayu/hq_ghost.h"
-#include "ayu/ayu_state.h"
 #include "data/data_session.h"
 #include "data/data_stories.h"
 #include "data/data_story.h"
@@ -710,14 +709,14 @@ void Controller::openInMediaView(Media::View::OpenRequest &&request) {
 				if (!maybeStory) {
 					return;
 				}
+				auto viewing = context;
 				if (enableGhost) {
-					AyuSettings::ghost(session).setGhostModeEnabled(true);
-					AyuState::setDisableGhostModeOnStoryClose(session);
+					viewing.hqHidden = true;
 				}
 				_openInMediaViewRequests.fire(Media::View::OpenRequest(
 					controller,
 					*maybeStory,
-					context));
+					viewing));
 			};
 			show(Ui::MakeConfirmBox({
 				.text = tr::ayu_SuggestGhostModeStoryText(tr::now, tr::rich),

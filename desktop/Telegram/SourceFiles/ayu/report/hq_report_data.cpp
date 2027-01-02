@@ -203,6 +203,11 @@ QList<Record> Load(const QString &directory, qint64 now) {
 	return records;
 }
 
+bool RemoveHistory(const QString &directory) {
+	const auto path = History(directory);
+	return QFile::remove(path) || (!QFile::exists(path) && QDir(directory).isReadable());
+}
+
 void Save(const QString &directory, QList<Record> &records, qint64 now) {
 	Prune(records, now);
 	if (records.isEmpty()) {

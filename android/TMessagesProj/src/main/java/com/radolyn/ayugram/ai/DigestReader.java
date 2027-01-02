@@ -104,6 +104,11 @@ final class DigestReader {
         if(!tools.mc.dialogFiltersLoaded)tools.mc.loadRemoteFilters(false);
         waitFolders();
     }
+    boolean previewsAllowed(){
+        if(chats.isEmpty()&&digest.news())
+            return MessagesController.getNotificationsSettings(tools.account).getBoolean("EnablePreviewChannel",true);
+        return AssistantNotice.previews(tools.account,chats.isEmpty()&&digest.chosen()?digest.allowed:chats);
+    }
     boolean complete(){
         return full;
     }
@@ -128,7 +133,7 @@ final class DigestReader {
             AndroidUtilities.runOnUIThread(folderWait,150);
             return;
         }
-        if(tools.mc.dialogFiltersById.get(digest.folderId)==null){
+        if(!currentFolder()){
             finish(null,R.string.HqAiDigestMissing);
             return;
         }
@@ -294,7 +299,11 @@ final class DigestReader {
         return tools.available(id)&&(selected!=null?selected.contains(id):digest.chosen()?digest.allowed.contains(id)
             :(digest.future||digest.allowed.contains(id))&&inFolder(id));
     }
+    private boolean currentFolder(){
+        return digest.sameFolder(tools.mc.folderGeneration(digest.folderId))&&tools.mc.dialogFiltersById.get(digest.folderId)!=null;
+    }
     private boolean inFolder(long id){
+        if(!currentFolder())return false;
         MessagesController.DialogFilter filter=tools.mc.dialogFiltersById.get(digest.folderId);
         return filter!=null&&!filter.locked&&filter.includesDialog(AccountInstance.getInstance(tools.account),id);
     }
@@ -303,7 +312,7 @@ final class DigestReader {
             finish(null,R.string.HqAiUnavailable);
             return false;
         }
-        if(selected==null&&digest.folders()&&tools.mc.dialogFiltersLoaded&&tools.mc.dialogFiltersById.get(digest.folderId)==null){
+        if(selected==null&&digest.folders()&&tools.mc.dialogFiltersLoaded&&!currentFolder()){
             finish(null,R.string.HqAiDigestMissing);
             return false;
         }
@@ -746,10 +755,10 @@ final class DigestReader {
     }
     private void appendCounts(StringBuilder text,int excluded){
         if(noNew>0)text.append("\n\n> ").append(LocaleController.formatString(R.string.HqAiDigestNoNew,noNew));
-        if(excluded>0)text.append("\n\n> ").append(LocaleController.formatString(R.string.HqAiDigestNotIncluded,excluded));
+        if(excluded>0)text.append("\n\n> ").append(LocaleController.formatPluralString("HqAiDigestNotIncluded",excluded));
         if(newsCut)text.append("\n\n> ").append(getString(R.string.HqAiDigestNewsLimit));
         if(omittedMessages>0)text.append("\n\n> ").append(LocaleController.formatString(R.string.HqAiMissedOmittedMessages,omittedMessages));
-        if(cappedChats>0)text.append("\n\n> ").append(LocaleController.formatString(R.string.HqAiDigestMessageLimit,cappedChats));
+        if(cappedChats>0)text.append("\n\n> ").append(LocaleController.formatPluralString("HqAiDigestMessageLimit",cappedChats));
         if(!full)text.append("\n\n> ").append(getString(R.string.HqAiMissedPartial));
     }
     private void fail(Exception failure){

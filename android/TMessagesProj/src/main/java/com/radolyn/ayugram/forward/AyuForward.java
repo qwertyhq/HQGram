@@ -11,6 +11,7 @@ import com.radolyn.ayugram.AyuConfig;
 import com.radolyn.ayugram.messages.AyuMessagesController;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.DialogObject;
 import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.ImageLocation;
 import org.telegram.messenger.LocaleController;
@@ -53,7 +54,7 @@ public final class AyuForward implements NotificationCenter.NotificationCenterDe
             Collections.synchronizedMap(new WeakHashMap<>());
     private static final int[] events = {NotificationCenter.fileLoaded, NotificationCenter.fileLoadFailed,
             NotificationCenter.fileLoadProgressChanged, NotificationCenter.fileUploadProgressChanged,
-            NotificationCenter.messageReceivedByServer, NotificationCenter.messageSendError};
+            NotificationCenter.messageReceivedByServer, NotificationCenter.messageSendError, NotificationCenter.messagesDeleted};
 
     private final BaseFragment fragment;
     private final int account;
@@ -90,7 +91,10 @@ public final class AyuForward implements NotificationCenter.NotificationCenterDe
 
     public static boolean canCopy(int account, MessageObject message) {
         return AyuConfig.forward(account) && message != null && message.currentAccount == account
-                && AyuForwardPayload.allowed(message.messageOwner, message.scheduled)
+                && message.messageOwner != null && !message.isRestrictedMessage
+                && AyuForwardPayload.allowed(message.messageOwner, message.scheduled, DialogObject.isEncryptedDialog(message.getDialogId()))
+                && !(message.hasSavedTranscription() && (message.hasMediaSpoilers() || message.isPaidSuggestedPostProtected()
+                        || message.hasRevealedExtendedMedia()))
                 && AyuForwardPayload.supported(message.messageOwner)
                 && !AyuMessagesController.isDeleted(account, message.getDialogId(), message.getId())
                 && !message.isSponsored() && !message.isSending() && !message.isSendError();
@@ -98,7 +102,8 @@ public final class AyuForward implements NotificationCenter.NotificationCenterDe
 
     /** Shows the official destination selector after explaining attribution and media transfer. */
     public static void showPicker(ChatActivity source, Collection<MessageObject> messages) {
-        if (source.getParentActivity() == null || messages == null || messages.isEmpty()) return;
+        if (source.getParentActivity() == null || DialogObject.isEncryptedDialog(source.getDialogId())
+                || messages == null || messages.isEmpty()) return;
         int account = source.getCurrentAccount();
         ArrayList<MessageObject> selection = new ArrayList<>(messages);
         for (MessageObject message : selection) if (!canCopy(account, message)) return;
@@ -263,7 +268,7 @@ public final class AyuForward implements NotificationCenter.NotificationCenterDe
                     if (!valid()) { if (local != null) local.delete(); cancel(); return; }
                     upload = local;
                     if (MessagesController.getInstance(account).getSendPaidMessagesStars(destination) > 0) { fail(); return; }
-                    if (params == null) { fail(); return; }
+                    if (params == null || !canCopy(account, source)) { fail(); return; }
                     uploadTracking = local == null ? null : local.getPath();
                     if (params.photo != null && !params.photo.sizes.isEmpty()) {
                         TLRPC.PhotoSize size = params.photo.sizes.get(params.photo.sizes.size() - 1);
@@ -310,6 +315,7 @@ public final class AyuForward implements NotificationCenter.NotificationCenterDe
             params.path = file.getAbsolutePath();
             params.caption = params.message;
             params.message = null;
+            if (source.hasSavedTranscription()) AyuForwardPayload.copyTranscription(source.messageOwner, params);
         } else if (photo != null && file != null) {
             params.photo = SendMessagesHelper.getInstance(account).generatePhotoSizes(file.getAbsolutePath(), null);
             if (params.photo == null) return null;
@@ -360,7 +366,10 @@ public final class AyuForward implements NotificationCenter.NotificationCenterDe
         } else if (id == NotificationCenter.fileUploadProgressChanged && uploadTracking != null && uploadTracking.equals(args[0])) {
             update(R.string.AyuForwardUpload, percentage(args));
         } else if (outgoing != null && ((id == NotificationCenter.messageReceivedByServer && outgoingId == (Integer) args[0])
-                || (id == NotificationCenter.messageSendError && outgoingId == (Integer) args[0]))) {
+                || (id == NotificationCenter.messageSendError && outgoingId == (Integer) args[0])
+                // The server accepted a video and moved it to scheduled until it is processed.
+                || (id == NotificationCenter.messagesDeleted && args.length > 4 && (Boolean) args[4]
+                        && ((ArrayList<?>) args[0]).contains(outgoingId)))) {
             if (id == NotificationCenter.messageSendError) { fail(); return; }
             MessageObject completed = queue.current();
             outgoing = null;

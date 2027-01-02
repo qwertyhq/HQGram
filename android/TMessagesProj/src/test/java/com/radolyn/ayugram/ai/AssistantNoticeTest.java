@@ -9,6 +9,27 @@ public class AssistantNoticeTest {
         return AssistantNotice.text(answer,Map.of("c1","Анна","c2","Семья & дом")::get);
     }
 
+    @Test public void previewsRequireEverySourceAndItsOwnChatKind() {
+        Set<String> off=new HashSet<>();
+        java.util.function.Predicate<String> enabled=key->!off.contains(key);
+        java.util.function.Function<Long,Boolean> channel=id->id==-3L;
+        List<Long> mixed=List.of(1L,-2L,-3L);
+        assertTrue(AssistantNotice.previews(mixed,enabled,channel));
+        off.add("EnablePreviewAll");
+        assertFalse(AssistantNotice.previews(mixed,enabled,channel));
+        assertTrue(AssistantNotice.previews(List.of(-2L,-3L),enabled,channel));
+        off.add("EnablePreviewGroup");
+        assertFalse(AssistantNotice.previews(List.of(-2L,-3L),enabled,channel));
+        assertTrue(AssistantNotice.previews(List.of(-3L),enabled,channel));
+        off.clear();
+        off.add("EnablePreviewChannel");
+        assertFalse(AssistantNotice.previews(mixed,enabled,channel));
+        off.clear();
+        off.add("content_preview_-2");
+        assertFalse(AssistantNotice.previews(mixed,enabled,channel));
+        assertFalse(AssistantNotice.previews(List.of(-3L),enabled,id->null));
+    }
+
     @Test public void namesReplaceLabelsAndNumbersGoAway() {
         assertEquals("Анна ждёт ответа. В Семья & дом тихо.",text("{{c1}} ждёт ответа [12]. В {{c2}} тихо [3, 4][5–7]."));
         assertEquals("Чат удалён",text("Чат {{c9}} удалён"));

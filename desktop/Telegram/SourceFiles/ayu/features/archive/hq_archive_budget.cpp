@@ -13,7 +13,15 @@
 namespace Ayu::Archive::Budget {
 namespace {
 
+bool LinkedRoot(const QString &root) {
+	const auto info = QFileInfo(root);
+	return root.isEmpty() || info.isSymLink() || QFileInfo(info.path()).isSymLink();
+}
+
 QFileInfoList Files(const QString &root) {
+	if (LinkedRoot(root)) {
+		return {};
+	}
 	return QDir(root).entryInfoList(
 		{ QString::fromLatin1("hq-*") },
 		QDir::Files | QDir::NoSymLinks,
@@ -50,6 +58,9 @@ QString FileName(quint64 mediaId, const QString &filename, bool photo) {
 }
 
 QString Path(const QString &root, const QString &name) {
+	if (LinkedRoot(root)) {
+		return {};
+	}
 	const auto target = QDir(root).absoluteFilePath(name);
 	if (QFileInfo(target).exists()) {
 		return target;
@@ -74,7 +85,7 @@ QString Path(const QString &root, const QString &name) {
 QString Resolve(const QString &root, const QString &saved) {
 	const auto directory = QFileInfo(root).canonicalFilePath();
 	const auto name = SavedName(saved);
-	if (directory.isEmpty() || !name.startsWith(QLatin1StringView("hq-"))) {
+	if (LinkedRoot(root) || directory.isEmpty() || !name.startsWith(QLatin1String("hq-"))) {
 		return {};
 	}
 	const auto candidate = QFileInfo(QDir(directory).filePath(name));
@@ -85,16 +96,21 @@ QString Resolve(const QString &root, const QString &saved) {
 		: QString();
 }
 
-void Prune(const QString &root, const QStringList &referenced) {
+bool Prune(const QString &root, const QStringList &referenced) {
+	if (LinkedRoot(root) || (QDir(root).exists() && !QDir(root).isReadable())) {
+		return false;
+	}
+	auto ok = true;
 	auto keep = QSet<QString>();
 	for (const auto &path : referenced) {
 		keep.insert(SavedName(path));
 	}
 	for (const auto &file : Files(root)) {
-		if (!keep.contains(file.fileName())) {
-			QFile::remove(file.absoluteFilePath());
+		if (!keep.contains(file.fileName()) && !QFile::remove(file.absoluteFilePath())) {
+			ok = false;
 		}
 	}
+	return ok;
 }
 
 qint64 Size(const QString &root) {
@@ -120,11 +136,12 @@ void Enforce(const QString &root, qint64 limit) {
 bool Copy(
 		const QString &source,
 		const QString &target,
-		const QByteArray &bytes) {
+		const QByteArray &bytes,
+		bool overwrite) {
 	const auto existing = QFileInfo(target);
 	if (existing.isSymLink()) {
 		return false;
-	} else if (existing.exists()) {
+	} else if (!overwrite && existing.exists()) {
 		return existing.isFile();
 	} else if (source.isEmpty() && bytes.isEmpty()) {
 		return false;

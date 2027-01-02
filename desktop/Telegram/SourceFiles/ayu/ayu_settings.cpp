@@ -23,7 +23,10 @@
 
 #include <QtCore/QFile>
 #include <QtCore/QSaveFile>
+#include <QtCore/QUuid>
 #include <QtWidgets/QApplication>
+
+#include <optional>
 
 using json = nlohmann::json;
 
@@ -39,6 +42,8 @@ void RepaintApp() {
 	}
 }
 
+bool InvalidSettingsValue = false;
+
 template <typename Type>
 [[nodiscard]] Type ValueOr(
 		const json &j,
@@ -51,20 +56,47 @@ template <typename Type>
 	try {
 		return i->get<Type>();
 	} catch (...) {
+		InvalidSettingsValue = true;
 		return fallback;
 	}
 }
 
-[[nodiscard]] json ReadSettingsJson() {
+std::optional<json> StoredSettings;
+
+[[nodiscard]] std::optional<json> PreserveBrokenSettings(
+		json recovered = nullptr) {
+	const auto path = SettingsPath();
+	const auto backup = path + u".broken-"_q
+		+ QUuid::createUuid().toString(QUuid::WithoutBraces);
+	const auto preserved = recovered.is_object()
+		? QFile::copy(path, backup)
+		: QFile::rename(path, backup);
+	if (!preserved) {
+		LOG(("AyuGramSettings: cannot back up damaged settings, saving disabled"));
+		return std::nullopt;
+	}
+	LOG(("AyuGramSettings: saved damaged settings to %1").arg(backup));
+	return recovered;
+}
+
+[[nodiscard]] std::optional<json> ReadSettingsJson() {
 	auto file = QFile(SettingsPath());
-	if (!file.open(QIODevice::ReadOnly)) {
+	if (!file.exists()) {
 		return json();
 	}
+	if (!file.open(QIODevice::ReadOnly)) {
+		LOG(("AyuGramSettings: cannot open settings, saving disabled"));
+		return std::nullopt;
+	}
 	const auto bytes = file.readAll();
+	if (file.error() != QFileDevice::NoError) {
+		LOG(("AyuGramSettings: cannot read settings, saving disabled"));
+		return std::nullopt;
+	}
+	file.close();
 	auto result = json::parse(bytes.cbegin(), bytes.cend(), nullptr, false);
 	if (!result.is_object()) {
-		LOG(("AyuGramSettings: failed to read settings file (not json-like)"));
-		return json();
+		return PreserveBrokenSettings();
 	}
 	return result;
 }
@@ -410,8 +442,10 @@ AyuSettings &AyuSettings::getInstance() {
 void AyuSettings::load() {
 	auto &settings = getInstance();
 
-	auto p = ReadSettingsJson();
-	if (p.is_object()) {
+	InvalidSettingsValue = false;
+	StoredSettings = ReadSettingsJson();
+	if (StoredSettings && StoredSettings->is_object()) {
+		auto &p = *StoredSettings;
 		if (!p.contains("ghostModeSettings")) {
 			p["ghostModeSettings"] = nlohmann::json::object({
 				{"0", {
@@ -433,24 +467,23 @@ void AyuSettings::load() {
 		try {
 			from_json(p, settings);
 		} catch (...) {
-			LOG(("AyuGramSettings: failed to parse settings file"));
+			InvalidSettingsValue = true;
 		}
-	}
-
-	if (cGhost()) {
-		auto &ghost = AyuSettings::ghost();
-		ghost._sendReadMessages = false;
-		ghost._sendReadStories = false;
-		ghost._sendOnlinePackets = false;
-		ghost._sendUploadProgress = false;
-		ghost._sendOfflinePacketAfterOnline = true;
+		if (InvalidSettingsValue) {
+			StoredSettings = PreserveBrokenSettings(std::move(p));
+		}
 	}
 
 	settings.validate();
 }
 
 void AyuSettings::save() {
-	const auto data = json(getInstance()).dump(
+	if (!StoredSettings) {
+		return;
+	}
+	auto merged = *StoredSettings;
+	merged.merge_patch(json(getInstance()));
+	const auto data = merged.dump(
 		4,
 		' ',
 		false,
@@ -461,8 +494,8 @@ void AyuSettings::save() {
 		LOG(("AyuGramSettings: failed to open settings file for writing"));
 		return;
 	}
-	file.write(data.data(), qint64(data.size()));
-	if (!file.commit()) {
+	if (file.write(data.data(), qint64(data.size())) != qint64(data.size())
+		|| !file.commit()) {
 		LOG(("AyuGramSettings: failed to write settings file"));
 	}
 }
@@ -492,7 +525,18 @@ GhostModeAccountSettings &AyuSettings::ghost(uint64 userId) {
 		it = settings._ghostAccounts.emplace(overriddenId, std::move(account)).first;
 	}
 
-	return *it->second;
+	auto &ghost = *it->second;
+	if (cGhost()
+		&& !ghost._launchGhostApplied
+		&& (overriddenId || settings.useGlobalGhostMode())) {
+		ghost._launchGhostApplied = true;
+		ghost._sendReadMessages = false;
+		ghost._sendReadStories = false;
+		ghost._sendOnlinePackets = false;
+		ghost._sendUploadProgress = false;
+		ghost._sendOfflinePacketAfterOnline = true;
+	}
+	return ghost;
 }
 
 GhostModeAccountSettings &AyuSettings::ghost() {
@@ -1266,8 +1310,14 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 			if (!account) {
 				account = std::make_unique<GhostModeAccountSettings>();
 			}
-			from_json(value, *account);
+			if (value.is_object()) {
+				from_json(value, *account);
+			} else {
+				InvalidSettingsValue = true;
+			}
 		}
+	} else if (ghostModeSettings != j.end()) {
+		InvalidSettingsValue = true;
 	}
 
 	s._useGlobalGhostMode = ValueOr(j, "useGlobalGhostMode", defaults._useGlobalGhostMode.current());
@@ -1368,5 +1418,7 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	const auto messageShotSettings = j.find("messageShotSettings");
 	if (messageShotSettings != j.end() && messageShotSettings->is_object()) {
 		from_json(*messageShotSettings, s._messageShotSettings);
+	} else if (messageShotSettings != j.end()) {
+		InvalidSettingsValue = true;
 	}
 }

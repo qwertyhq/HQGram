@@ -27,6 +27,11 @@ public class VideoMessageShapeIsland extends View {
     public interface Listener {
         void onShapeSelected(int shape);
 
+        /** A tap on the closed island. False when the shapes are not to be had and the listener has said why. */
+        default boolean mayOpen() {
+            return true;
+        }
+
         void onOpenChanged(float openWidthPx, boolean open);
     }
 
@@ -152,7 +157,7 @@ public class VideoMessageShapeIsland extends View {
         }
         if (event.getActionMasked() == MotionEvent.ACTION_UP) {
             if (!open) {
-                setOpen(true);
+                if (listener == null || listener.mayOpen()) setOpen(true);
             } else {
                 final float pad = AndroidUtilities.dp(5), slot = AndroidUtilities.dp(34);
                 final float rel = (event.getX() - (right - width + pad)) / Math.max(1f, width - pad * 2);

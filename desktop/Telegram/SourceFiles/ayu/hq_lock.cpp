@@ -244,6 +244,30 @@ void SetLocked(not_null<PeerData*> peer, bool locked) {
 	Save(session, state);
 }
 
+void ForgetDeletedSecretChats(not_null<Main::Session*> session) {
+	using Protection = Storage::Account::SecretChatsProtection;
+	auto &local = session->local();
+	auto &state = Get(session);
+	auto &policy = state.policy;
+	if (policy.failed || local.secretChatsProtection() == Protection::Locked) {
+		return;
+	}
+	// The unlocked storage index includes chats whose peers haven't loaded.
+	const auto was = policy.locked.size();
+	for (auto i = policy.locked.begin(); i != policy.locked.end();) {
+		const auto id = PeerId(uint64(*i));
+		++i;
+		if (peerIsSecretChat(id)
+			&& !local.hasStoredSecretChat(peerToSecretChat(id))) {
+			policy.unlock(id.value);
+		}
+	}
+	if (policy.locked.size() != was) {
+		Refresh(state);
+		Save(session, state);
+	}
+}
+
 rpl::producer<> Changes(not_null<Main::Session*> session) {
 	return Get(session).changes.events();
 }

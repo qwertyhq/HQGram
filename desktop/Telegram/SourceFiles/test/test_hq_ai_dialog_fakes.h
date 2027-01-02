@@ -29,6 +29,7 @@ template <typename T> struct TestPointer {
 	T *value = nullptr;
 	T *get() const { return value; }
 	T *operator->() const { return value; }
+	operator T*() const { return value; }
 };
 struct PeerData {
 	PeerId id;
@@ -52,7 +53,14 @@ struct Changes {
 	rpl::producer<MessageUpdate> messageUpdates(int) { return messages.events(); }
 	rpl::producer<PeerUpdate> peerUpdates(int) { return peers.events(); }
 };
+struct ChatFilters {
+	rpl::event_stream<> updates;
+	rpl::producer<> changed() const { return updates.events(); }
+	bool loaded() const { return true; }
+};
 struct Session {
+	ChatFilters filters;
+	ChatFilters &chatsFilters() { return filters; }
 	std::map<quint64, History*> histories;
 	std::map<std::pair<quint64, std::int64_t>, HistoryItem*> messages;
 	TestPointer<History> history(PeerId peer) { return { histories.at(peer.value) }; }
@@ -121,6 +129,7 @@ bool Permitted(quint64 selfId, quint64 peerId);
 void Permit(quint64 selfId, quint64 peerId);
 rpl::producer<> Changes();
 rpl::producer<> ProviderChanges();
+rpl::producer<quint64> PermissionResets();
 inline QString Text(const char *en, const char *) { return QString::fromUtf8(en); }
 } // namespace HqAi
 namespace Ayu {

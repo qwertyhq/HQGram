@@ -185,11 +185,11 @@ class ProviderTransport {
                 active=secure;
                 check();
                 secure.setSoTimeout(readTimeoutMillis());
-                SSLParameters parameters=secure.getSSLParameters();
-                parameters.setEndpointIdentificationAlgorithm("HTTPS");
-                if (!literal(host)) parameters.setServerNames(Collections.singletonList(new SNIHostName(host)));
-                secure.setSSLParameters(parameters);
+                if (android.os.Build.VERSION.SDK_INT>=24) configureTls(secure,host);
                 secure.startHandshake();
+                // Marshmallow must verify the peer before any headers or body leave the device.
+                if (android.os.Build.VERSION.SDK_INT<24 && !HttpsURLConnection.getDefaultHostnameVerifier().verify(host,secure.getSession()))
+                    throw new Failure("tls_error");
             }
             check();
             String target=destination.getRawPath();
@@ -245,6 +245,14 @@ class ProviderTransport {
             if (socket!=null) try { socket.close(); } catch (IOException ignored) { }
             finish();
         }
+    }
+
+    @android.annotation.TargetApi(24)
+    private static void configureTls(SSLSocket secure,String host) {
+        SSLParameters parameters=secure.getSSLParameters();
+        parameters.setEndpointIdentificationAlgorithm("HTTPS");
+        if (!literal(host)) parameters.setServerNames(Collections.singletonList(new SNIHostName(host)));
+        secure.setSSLParameters(parameters);
     }
 
     static int retryAfter(String value,long now) {

@@ -10,6 +10,10 @@ int main() {
 	assert(DigestSince(0, 100000) == 13600);
 	assert(DigestSince(90000, 100000) == 90000);
 	assert(DigestSince(110000, 100000) == 100000);
+	const auto run = QJsonObject{{"attempt", 100000}, {"_once", false}};
+	const auto last = DigestLastSecond(run, 100012);
+	assert(last == 99999 && DigestSince(last, 110000) + 1 == 100000);
+	assert(DigestLastSecond({{"attempt", 100000}, {"_once", true}}, 100012) == 100012);
 	assert(DigestSourceAllowed(true, true, true, false));
 	assert(DigestSourceAllowed(true, true, false, true));
 	assert(!DigestSourceAllowed(false, true, true, true));

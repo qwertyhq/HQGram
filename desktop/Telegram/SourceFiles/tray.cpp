@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "tray_accounts_menu.h"
 
 #include <QtWidgets/QApplication>
+#include <memory>
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
@@ -132,22 +133,24 @@ void Tray::rebuildMenu() {
 	const auto &settings = AyuSettings::getInstance();
 
 	if (settings.showGhostToggleInTray()) {
-		auto ghostActiveChanges = settings.useGlobalGhostModeValue(
-		) | rpl::map([](bool) {
-			return AyuSettings::ghost().ghostModeActiveValue();
-		}) | rpl::flatten_latest();
-
+		const auto target = std::make_shared<GhostModeAccountSettings*>(nullptr);
 		auto turnGhostModeText = rpl::combine(
 			_textUpdates.events_starting_with({}),
-			std::move(ghostActiveChanges)
-		) | rpl::map([=](auto, bool active) {
+			settings.useGlobalGhostModeValue()
+		) | rpl::map([=](auto, bool) {
+			*target = &AyuSettings::ghost();
+			return (*target)->ghostModeActiveValue();
+		}) | rpl::flatten_latest(
+		) | rpl::map([](bool active) {
 			return active
 				? tr::ayu_DisableGhostModeTray(tr::now)
 				: tr::ayu_EnableGhostModeTray(tr::now);
 		});
-		_tray.addAction(std::move(turnGhostModeText), [] {
+		_tray.addAction(std::move(turnGhostModeText), [=] {
 			auto &ghost = AyuSettings::ghost();
-			ghost.setGhostModeEnabled(!ghost.isGhostModeActive());
+			if (*target == &ghost) {
+				ghost.setGhostModeEnabled(!ghost.isGhostModeActive());
+			}
 		});
 	}
 

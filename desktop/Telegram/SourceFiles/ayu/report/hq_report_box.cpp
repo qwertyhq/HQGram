@@ -247,7 +247,10 @@ void FillBox(
 			}));
 	});
 	const auto clear = add(Text("Delete crash records", "Удалить записи о сбоях"), st::menuIconDeleteAttention, [=] {
-		Clear();
+		if (!Clear()) {
+			box->showToast(Text("Could not delete records", "Не удалось удалить записи"));
+			return;
+		}
 		refresh();
 		box->showToast(Text("Records deleted", "Записи удалены"));
 	}, st::settingsAttentionButtonWithIcon);

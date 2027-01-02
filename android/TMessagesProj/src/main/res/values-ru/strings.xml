@@ -294,7 +294,7 @@
     <string name="AyuLocal">На этом устройстве</string>
     <string name="AyuKeepDeleted">Сохранять удалённые сообщения</string>
     <string name="AyuKeepHistory">Сохранять историю правок</string>
-    <string name="AyuLocalInfo">Сохраняются только сообщения, полученные на этом устройстве. После отключения настроек старые копии останутся.</string>
+    <string name="AyuLocalInfo">Сохраняются только сообщения, полученные на этом устройстве. После долгого отсутствия в сети удалённое в активных чатах может не сохраниться. После отключения настроек старые копии останутся.</string>
     <!-- AyuGram -->
     <string name="AyuMessagesAppearance">Сообщения и оформление</string>
     <string name="AyuHideSponsored">Скрывать рекламные сообщения</string>

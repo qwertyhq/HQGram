@@ -7,6 +7,7 @@
 #include "ayu/ui/message_history/history_section.h"
 
 #include "apiwrap.h"
+#include "ayu/features/archive/hq_archive_policy.h"
 #include "ayu/features/message_shot/message_shot.h"
 #include "ayu/hq_lock.h"
 #include "ayu/hq_locked_export_lang.h"
@@ -87,6 +88,18 @@ private:
 	rpl::event_stream<QString> _searchRequests;
 
 };
+
+SectionMemento::SectionMemento(
+		not_null<PeerData*> peer,
+		FullMsgId itemId,
+		ID topicId)
+: _peer(peer)
+, _itemId(itemId)
+, _topicId(topicId) {
+	Ayu::Archive::Cleared(&peer->session()) | rpl::on_next([=] {
+		setItems({}, {}, {}, false, true);
+	}, _clearLifetime);
+}
 
 object_ptr<Window::SectionWidget> SectionMemento::createWidget(
 	QWidget *parent,
@@ -367,6 +380,11 @@ Widget::Widget(
 		peer,
 		itemId,
 		topicId));
+	Ayu::Archive::Cleared(&peer->session()) | rpl::on_next([=] {
+		hideChildren();
+		update();
+		crl::on_main(this, [=] { controller->showBackFromStack(); });
+	}, lifetime());
 	AyuLock::Changes(&peer->session()) | rpl::on_next([=] {
 		if (AyuLock::Closed(peer)) {
 			hideChildren();

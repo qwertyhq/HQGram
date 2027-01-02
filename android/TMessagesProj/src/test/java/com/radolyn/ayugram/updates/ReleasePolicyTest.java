@@ -5,6 +5,12 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class ReleasePolicyTest {
+    @Test public void clockRollback() {
+        assertTrue(ReleasePolicy.due(100, 101, true));
+        assertFalse(ReleasePolicy.due(100, 101, false));
+        assertFalse(ReleasePolicy.due(100, 100, true));
+    }
+
     @Test public void phoneNotes() {
         String body = "Intro\n\n| A | B |\n|---|---|\n| x | `y.apk` |\n\n**Во всех версиях**\n- **Значки:** [восемь](https://e.x/a) `HQ`.\n\n"
                 + "**Android 74603**\r\n- Окно обновления.\n\n**macOS и Windows, сборка 1**\n- Не для телефона.\n\n> Цитата\n\n**SHA-256**\n```\nabc\n```\n";

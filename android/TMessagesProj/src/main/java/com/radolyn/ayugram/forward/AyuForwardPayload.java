@@ -1,6 +1,7 @@
 /* AyuGram forwarding metadata, adapted from AyuGram in NagramXF, GNU GPL version 3 or later. */
 package com.radolyn.ayugram.forward;
 
+import org.telegram.messenger.SendMessagesHelper;
 import org.telegram.tgnet.TLRPC;
 import java.io.File;
 import java.util.ArrayList;
@@ -8,12 +9,24 @@ import java.util.ArrayList;
 final class AyuForwardPayload {
     private AyuForwardPayload() {}
 
-    static boolean allowed(TLRPC.Message source, boolean scheduled) {
-        return source != null && !scheduled && !(source instanceof TLRPC.TL_messageService)
+    static boolean allowed(TLRPC.Message source, boolean scheduled, boolean encrypted) {
+        // A saved transcript is displayed without entity spans on the receiving device.
+        if (source != null && source.transcribed && source.entities != null) {
+            for (TLRPC.MessageEntity entity : source.entities) {
+                if (entity instanceof TLRPC.TL_messageEntitySpoiler) return false;
+            }
+        }
+        return source != null && !encrypted && !scheduled && !(source instanceof TLRPC.TL_messageService)
+                && !(source instanceof TLRPC.TL_message_secret || source instanceof TLRPC.TL_message_secret_layer72)
                 && source.ttl == 0 && source.ttl_period == 0 && source.paid_message_stars == 0
                 && source.ephemeralReceiverBotId == 0
                 && (source.media == null || source.media.ttl_seconds == 0)
                 && !(source.media instanceof TLRPC.TL_messageMediaPaidMedia);
+    }
+
+    static void copyTranscription(TLRPC.Message source, SendMessagesHelper.SendMessageParams params) {
+        params.transcribed = source.transcribed;
+        params.transcription_timestamps = source.transcription_timestamps == null ? null : new ArrayList<>(source.transcription_timestamps);
     }
 
     static boolean supported(TLRPC.Message source) {

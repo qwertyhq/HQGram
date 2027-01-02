@@ -9,6 +9,7 @@ import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.Components.*;
 import org.telegram.ui.DialogsActivity;
 import java.util.ArrayList;
+import java.util.Set;
 import static org.telegram.messenger.LocaleController.getString;
 
 public final class LockedChats extends AyuSettingsPage {
@@ -38,8 +39,14 @@ public final class LockedChats extends AyuSettingsPage {
         items.add(UItem.asButton(2,R.drawable.msg_autodelete,getString(R.string.HqRelock),options()[ChatLocks.mode(currentAccount)]));
         items.add(UItem.asShadow(getString(R.string.HqLockInfo)));
         peers.clear();
-        for (long id : ChatLocks.ids(currentAccount)) {
+        Set<Long> ids = ChatLocks.ids(currentAccount);
+        for (long id : ids) {
             long key = id;
+            if (DialogObject.isChatDialog(id)) {
+                // The supergroup it became stands for both, and unlocking that one unlocks both.
+                var chat = getMessagesController().getChat(-id);
+                if (chat != null && chat.migrated_to != null && ids.contains(-chat.migrated_to.channel_id)) continue;
+            }
             if (DialogObject.isEncryptedDialog(id)) {
                 var secret = getMessagesController().getEncryptedChat(DialogObject.getEncryptedChatId(id));
                 if (secret != null) key = secret.user_id;

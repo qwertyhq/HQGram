@@ -82,6 +82,7 @@ Fn<void()> badgeClickHandler(not_null<PeerData*> peer);
 bool isMessageHidden(not_null<HistoryItem*> item);
 
 void MarkAsReadChatList(not_null<Dialogs::MainList*> list);
+void MarkAsReadChatListLocally(not_null<Dialogs::MainList*> list);
 void MarkAsReadThread(not_null<Data::Thread*> thread);
 
 void markReadAfterAction(not_null<History*> history);

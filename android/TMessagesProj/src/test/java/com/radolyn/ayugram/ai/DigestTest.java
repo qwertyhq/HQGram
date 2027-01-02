@@ -125,6 +125,60 @@ public class DigestTest {
         assertFalse(d.claim(due+3*86400,UTC,"provider:two"));
     }
 
+    @Test public void folderConsentSurvivesEditsButNotIdReuse() {
+        Digest d=sample();
+        d.folderId=2;
+        assertTrue(d.sameFolder(0)); // Existing records have no generation yet.
+        d.folder="Renamed";
+        d.allowed.add(13L);
+        assertTrue(d.sameFolder(0));
+        assertFalse(d.sameFolder(1));
+        d.folderGeneration=1;
+        Digest saved=new Gson().fromJson(new Gson().toJson(d),Digest.class);
+        assertTrue(saved.sameFolder(1));
+        assertFalse(saved.sameFolder(2));
+        saved.folderId=-1;
+        assertFalse(saved.sameFolder(1));
+    }
+
+    @Test public void oneRunOnlyKeepsAnAlreadyActiveScheduleForTheSameProvider() {
+        for (boolean active:List.of(false,true)) for (boolean same:List.of(false,true)) {
+            Digest old=sample(),d=sample();
+            old.enabled=active;
+            d.change="run_now";
+            d.scheduled=false; // The folder menu always asks about one run.
+            if (!same) d.activate(old.activated,UTC,"provider:two",old.allowed);
+            d.confirmSchedule(old);
+            assertTrue(d.scheduled);
+            assertFalse(d.manual.isEmpty());
+            assertEquals(active && same,d.enabled);
+            assertEquals(active && same,d.next(old.activated,UTC,d.provider)>0);
+        }
+        Digest fresh=sample();
+        fresh.change="run_now";
+        fresh.confirmSchedule(null);
+        assertFalse(fresh.scheduled);
+        assertFalse(fresh.enabled);
+        assertFalse(fresh.manual.isEmpty());
+    }
+
+    @Test public void editingDoesNotResumeOrSchedule() {
+        for (boolean scheduled:List.of(false,true)) {
+            Digest old=sample(),d=sample();
+            d.scheduled=old.scheduled=scheduled;
+            old.enabled=false;
+            d.change="edit";
+            d.confirmSchedule(old);
+            assertEquals(scheduled,d.scheduled);
+            assertFalse(d.enabled);
+            assertEquals(0,d.next(old.activated,UTC,PROVIDER));
+            d.change=scheduled?"resume":"create";
+            d.scheduled=true;
+            d.confirmSchedule(old);
+            assertTrue(d.enabled);
+        }
+    }
+
     @Test public void manualRunAndStandaloneDoNotEnableAnAlarm() {
         Digest d=sample();long now=at("2026-03-26T13:00:00Z");
         assertTrue(d.claimManual(now,PROVIDER,"tap-one"));assertFalse(d.claimManual(now,PROVIDER,"tap-two"));

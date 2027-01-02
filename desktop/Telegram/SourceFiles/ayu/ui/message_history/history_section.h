@@ -94,11 +94,7 @@ class SectionMemento : public Window::SectionMemento {
 public:
 	using Element = HistoryView::Element;
 
-	SectionMemento(not_null<PeerData*> peer, FullMsgId itemId, ID topicId)
-	: _peer(peer)
-	, _itemId(itemId)
-	, _topicId(topicId) {
-	}
+	SectionMemento(not_null<PeerData*> peer, FullMsgId itemId, ID topicId);
 
 	object_ptr<Window::SectionWidget> createWidget(
 		QWidget *parent,
@@ -178,6 +174,7 @@ private:
 	bool _upLoaded = false;
 	bool _downLoaded = true;
 	QString _searchQuery;
+	rpl::lifetime _clearLifetime;
 
 };
 

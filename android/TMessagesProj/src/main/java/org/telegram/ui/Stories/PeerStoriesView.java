@@ -7886,6 +7886,27 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
                 return dialogId;
             }
 
+            // without these the recorder shows the circle alone: no lenses, no shapes, no second camera
+            @Override
+            public boolean getRecordControlsAnchor(int[] outCenterInWindow) {
+                return chatActivityEnterView != null && chatActivityEnterView.getRecordLockCenterInWindow(outCenterInWindow);
+            }
+
+            @Override
+            public boolean isRecordLocked() {
+                return chatActivityEnterView != null && chatActivityEnterView.isRecordLocked();
+            }
+
+            @Override
+            public float getRecordButtonSlide() {
+                return chatActivityEnterView != null ? chatActivityEnterView.getVmButtonSlide() : 0f;
+            }
+
+            @Override
+            public boolean getRecordTrashAnchor(int[] outCenterInWindow) {
+                return chatActivityEnterView != null && chatActivityEnterView.getVmTrashCenterInWindow(outCenterInWindow);
+            }
+
         }, resourcesProvider, false);
         int i = Math.min(indexOfChild(chatActivityEnterView.getRecordCircle()), indexOfChild(chatActivityEnterView.controlsView));
         addView(instantCameraView, i, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.LEFT | Gravity.TOP));

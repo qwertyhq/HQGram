@@ -8,6 +8,7 @@ import com.radolyn.ayugram.notifications.AyuNotificationIcons;
 import java.util.function.Function;
 import java.util.regex.*;
 import org.telegram.messenger.*;
+import org.telegram.messenger.simbinding.SimBindController;
 import org.telegram.ui.LaunchActivity;
 import org.telegram.ui.ActionBar.BaseFragment;
 import static org.telegram.messenger.LocaleController.getString;
@@ -17,6 +18,32 @@ public final class AssistantNotice {
     private static final String ACTION="com.radolyn.ayugram.ai.CHAT.",TAG="assistant-chat",CHANNEL="hq_assistant";
     private static final int LENGTH=200,ENOUGH=2000;
     private static String pending;
+    private static int pendingSlot;
+    static final String SLOT="hq.assistant.slot",DIGEST="assistant-digest",SUCCESS="hq.assistant.success";
+
+    static boolean locked() {
+        return AndroidUtilities.needShowPasscode() || SharedConfig.isWaitingForPasscodeEnter;
+    }
+
+    static boolean previews(int slot,java.util.Collection<Long> dialogs) {
+        SharedPreferences settings=MessagesController.getNotificationsSettings(slot);
+        return previews(dialogs,key->settings.getBoolean(key,true),id->{
+            var chat=MessagesController.getInstance(slot).getChat(-id);
+            if (chat==null) return null;
+            return ChatObject.isChannel(chat) && !chat.megagroup;
+        });
+    }
+
+    // An answer may combine several sources. Every source must allow a preview.
+    static boolean previews(java.util.Collection<Long> dialogs,java.util.function.Predicate<String> enabled,Function<Long,Boolean> channel) {
+        if (dialogs.isEmpty()) return enabled.test("EnablePreviewAll");
+        for (long id:dialogs) {
+            if (!enabled.test("content_preview_"+id)) return false;
+            Boolean broadcast=id<0?channel.apply(id):Boolean.FALSE;
+            if (broadcast==null || !enabled.test(id>0?"EnablePreviewAll":broadcast?"EnablePreviewChannel":"EnablePreviewGroup")) return false;
+        }
+        return true;
+    }
 
     /** An answer may quote a chat which was closed while the model was writing, then only the title is shown. */
     static void ready(ChatSession s) {
@@ -61,17 +88,18 @@ public final class AssistantNotice {
     }
 
     private static void show(ChatSession s,int title,String body) {
+        if (SimBindController.isFrozen(s.tools.account)) return;
         try {
             Context c=ApplicationLoader.applicationContext;
             NotificationManager manager=c.getSystemService(NotificationManager.class);
             if (Build.VERSION.SDK_INT>=26) manager.createNotificationChannel(
                 new NotificationChannel(CHANNEL,getString(R.string.HqAiTitle),NotificationManager.IMPORTANCE_HIGH));
             Conversation chat=s.chat;
-            boolean[] hidden={SharedConfig.appLocked || SharedConfig.isWaitingForPasscodeEnter || AndroidUtilities.needShowPasscode(false)};
+            boolean[] hidden={locked() || !body.isEmpty() && !s.previewsAllowed()};
             String text=hidden[0]?"":text(body,label->{
                 Long dialog=chat.chats.get(label);
                 String name=dialog==null?"":s.tools.title(dialog);
-                if (dialog!=null && name.isEmpty()) hidden[0]=true;
+                if (dialog!=null && (name.isEmpty() || !previews(s.tools.account,java.util.Collections.singleton(dialog)))) hidden[0]=true;
                 return name;
             });
             if (hidden[0]) text="";
@@ -82,6 +110,7 @@ public final class AssistantNotice {
                 PendingIntent.getActivity(c,request,open,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT))
                 .setDefaults(NotificationCompat.DEFAULT_ALL);
             if (!text.isEmpty()) note.setContentText(text).setStyle(new NotificationCompat.BigTextStyle().bigText(text));
+            note.getExtras().putInt(SLOT,s.tools.account);
             manager.notify(TAG+chat.id(),0,note.build());
         } catch (RuntimeException denied) { /* The conversation keeps everything. */ }
     }
@@ -103,14 +132,54 @@ public final class AssistantNotice {
             NotificationManager manager=c.getSystemService(NotificationManager.class);
             for (android.service.notification.StatusBarNotification shown:manager.getActiveNotifications()) {
                 Notification n=shown.getNotification();
+                if (DIGEST.equals(shown.getTag())) {
+                    boolean success=n.extras.getBoolean(SUCCESS,true);
+                    String channel=Build.VERSION.SDK_INT>=26?n.getChannelId():NotificationsController.OTHER_NOTIFICATIONS_CHANNEL;
+                    NotificationCompat.Builder hidden=new NotificationCompat.Builder(c,channel)
+                        .setSmallIcon(AyuNotificationIcons.smallIcon()).setAutoCancel(true).setSilent(true)
+                        .setVisibility(NotificationCompat.VISIBILITY_SECRET).setContentIntent(n.contentIntent)
+                        .setContentTitle(getString(success?R.string.HqAiDigestReady:R.string.HqAiDigestFailed));
+                    hidden.getExtras().putBoolean(SUCCESS,success);
+                    hidden.getExtras().putInt(SLOT,n.extras.getInt(SLOT,-1));
+                    manager.notify(DIGEST,shown.getId(),hidden.build());
+                    continue;
+                }
                 if (shown.getTag()==null || !shown.getTag().startsWith(TAG) || n.extras.getCharSequence(Notification.EXTRA_TEXT)==null) continue;
-                manager.notify(shown.getTag(),shown.getId(),
-                    note(c,n.extras.getCharSequence(Notification.EXTRA_TITLE),n.contentIntent).setSilent(true).build());
+                NotificationCompat.Builder hidden=note(c,n.extras.getCharSequence(Notification.EXTRA_TITLE),n.contentIntent).setSilent(true);
+                hidden.getExtras().putInt(SLOT,n.extras.getInt(SLOT,-1));
+                manager.notify(shown.getTag(),shown.getId(),hidden.build());
             }
         } catch (RuntimeException unavailable) { }
     }
 
     static void clear(Conversation c) { clear(c.id()); }
+
+    public static void freeze(int slot) {
+        if (pendingSlot==slot) pending=null;
+        DigestManager.freeze(slot);
+        try {
+            NotificationManager manager=ApplicationLoader.applicationContext.getSystemService(NotificationManager.class);
+            for (android.service.notification.StatusBarNotification shown:manager.getActiveNotifications()) {
+                String tag=shown.getTag();
+                if (tag==null || !tag.startsWith(TAG) && !DIGEST.equals(tag)) continue;
+                int owner=shown.getNotification().extras.getInt(SLOT,-1);
+                if (owner==slot || owner<0 && legacy(slot,tag,shown.getId())) manager.cancel(tag,shown.getId());
+            }
+        } catch (RuntimeException unavailable) { }
+    }
+
+    // Notifications posted before the update have no slot in their extras.
+    private static boolean legacy(int slot,String tag,int id) {
+        long owner=UserConfig.getInstance(slot).getClientUserId();
+        String saved=AiSettings.account.get("chat_"+owner);
+        boolean chat=tag.startsWith(TAG);
+        if (!chat) for (Digest d:DigestManager.list(slot)) if (d.id.hashCode()==id) return true;
+        for (Conversation c:Conversation.load(saved)) {
+            if (chat?tag.equals(TAG+c.id()):c.digest!=null && c.digest.hashCode()==id) return true;
+        }
+        return false;
+    }
+
     private static void clear(String id) {
         try { ApplicationLoader.applicationContext.getSystemService(NotificationManager.class).cancel(TAG+id,0); }
         catch (RuntimeException unavailable) { }
@@ -119,6 +188,8 @@ public final class AssistantNotice {
     /** From a tap on the notification. The account is already switched and the passcode is entered. */
     public static boolean open(String action) {
         if (action==null || !action.startsWith(ACTION)) return false;
+        pendingSlot=UserConfig.selectedAccount;
+        if (SimBindController.isFrozen(pendingSlot)) { pending=null; return true; }
         pending=action.substring(ACTION.length());
         AndroidUtilities.runOnUIThread(AssistantNotice::deliver,350);
         return true;
@@ -127,9 +198,11 @@ public final class AssistantNotice {
     /** Also called when the app comes to the front: the window may be not ready for the first time. */
     public static void deliver() {
         BaseFragment host=pending==null?null:LaunchActivity.getLastFragment();
+        if (pending!=null && SimBindController.isFrozen(pendingSlot)) { pending=null; return; }
         if (host==null || SharedConfig.appLocked || SharedConfig.isWaitingForPasscodeEnter || !Assistant.enabled()) return;
         String id=pending;
         pending=null;
+        if (host.getCurrentAccount()!=pendingSlot) return;
         ChatSession s=ChatSession.get(host.getCurrentAccount());
         Conversation asked=null;
         for (Conversation c:s.history) if (id.equals(c.id())) asked=c;

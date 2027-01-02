@@ -92,6 +92,20 @@ int main() {
 	}
 	Check(Saved.size() == 3);
 	Check(DigestState(&session).size() == 3);
+	const auto config = QJsonObject{{"folderId", 7}, {"folder", "Clients"}, {"peers", QJsonArray{"1"}}};
+	auto &folder = session.storage.filters.values[0];
+	folder.title = "Renamed";
+	auto renamed = QString();
+	Check(CheckDigestFolder(&session, config, &renamed) == DigestFolderStatus::Ready);
+	Check(renamed == folder.title);
+	folder.chats = {&second};
+	Check(CheckDigestFolder(&session, config) == DigestFolderStatus::Missing);
+	auto updated = config;
+	updated["folder"] = renamed;
+	Check(CheckDigestFolder(&session, updated) == DigestFolderStatus::Ready);
+	folder.title = "Clients";
+	Check(CheckDigestFolder(&session, config) == DigestFolderStatus::Ready);
+	folder.chats = {&first, &second};
 	for (const auto source : {"folder", "chats", "news"}) {
 		for (const auto change : {"edit", "pause", "resume", "run_now"}) {
 			auto card = ActionCard();

@@ -5,15 +5,19 @@
 #include "ayu/ai/hq_ai_chat.h"
 #include "ayu/ai/hq_ai_dialog.h"
 #include "ayu/ai/hq_ai_digest_logic.h"
+#include "ayu/ai/hq_ai_digest_run_logic.h"
 #include "ayu/ai/hq_ai_provider.h"
 #include "ayu/ai/hq_ai_text.h"
+#include "data/data_chat_filters.h"
 #include "data/data_peer.h"
+#include "data/data_session.h"
 #include "history/history.h"
 #include "main/main_session.h"
 #include "window/window_session_controller.h"
 #include "rpl/event_stream.h"
 
 #include <QtCore/QPointer>
+#include <QtCore/QSet>
 #include <QtCore/QTimer>
 #include <map>
 
@@ -24,6 +28,7 @@ struct Schedule {
 	QTimer timer;
 	QMap<QString, QJsonObject> running;
 	QMap<QString, QString> progress;
+	QSet<QString> detached;
 };
 
 std::map<Main::Session*, Schedule> Schedules;
@@ -34,15 +39,61 @@ bool SameRun(QJsonObject current, const QJsonObject &expected) {
 	return current == expected;
 }
 
+QString FolderGone() {
+	return Text("Folder deleted or replaced. Digest paused.",
+		"Папка удалена или заменена. Сводка приостановлена.");
+}
+
+void CheckFolders(Main::Session *session) {
+	if (!session->data().chatsFilters().loaded()) return;
+	auto &state = Schedules.at(session);
+	const auto missing = [&](const QJsonObject &config, QString *renamed = nullptr) {
+		return config["folderId"].toInt() > 0
+			&& CheckDigestFolder(session, config, renamed) == DigestFolderStatus::Missing;
+	};
+	auto notify = false;
+	for (const auto &id : state.running.keys()) {
+		if (!missing(state.running.value(id))) continue;
+		state.running.remove(id);
+		state.progress[id] = FolderGone();
+		notify = true;
+	}
+	auto data = DigestData(session->uniqueId());
+	auto changed = false;
+	for (auto i = 0; i != data.size(); ++i) {
+		auto config = data.at(i).toObject();
+		const auto id = config["id"].toString();
+		auto renamed = QString();
+		if (!state.detached.contains(id) && !missing(config, &renamed)) {
+			if (renamed.isEmpty() || state.running.contains(id)) continue;
+			config["folder"] = renamed;
+			data[i] = config;
+			changed = true;
+			continue;
+		}
+		notify |= config["enabled"].toBool() && !state.detached.contains(id);
+		state.detached.insert(id);
+		config["enabled"] = false;
+		config.remove("folderId");
+		data[i] = config;
+		changed = true;
+	}
+	if (changed && SaveDigestData(session->uniqueId(), data)) state.detached.clear();
+	if (notify) {
+		Updates.fire({});
+		if (Enabled() && !SigningIn()) NotifyDigest(session, FolderGone(), {});
+	}
+}
+
 void WaitForFolder(Main::Session *session, QJsonObject config,
 		std::function<void(DigestIssue)> finish, int attempts = 0) {
 	if (!DigestActive(session, config)) {
 		finish({});
 		return;
 	}
-	const auto status = CheckDigestFolder(session, config.value("folderId").toInt());
+	const auto status = CheckDigestFolder(session, config);
 	if (status == DigestFolderStatus::Missing) {
-		finish({ {}, Text("Folder deleted. Digest paused.", "Папка удалена. Сводка приостановлена.") });
+		finish({ {}, FolderGone() });
 	} else if (status == DigestFolderStatus::Ready) {
 		RunDigest(session, config, std::move(finish));
 	} else if (attempts >= 60) {
@@ -130,10 +181,11 @@ void Launch(Main::Session *session, QJsonObject config, bool once, bool manual) 
 			const auto failures = failed ? updated["failures"].toInt() + 1 : 0;
 			updated["failures"] = failures;
 			if (!failed && issue.read) {
-				updated["last"] = now.toSecsSinceEpoch();
-			} else if (failed && source == "folder" && CheckDigestFolder(session, config.value("folderId").toInt())
+				updated["last"] = DigestLastSecond(config, now.toSecsSinceEpoch());
+			} else if (failed && source == "folder" && CheckDigestFolder(session, config)
 					== DigestFolderStatus::Missing) {
 				updated["enabled"] = false;
+				updated.remove("folderId");
 			} else if (failures >= 3) {
 				updated["enabled"] = false;
 				title += Text(" Paused after three failures.",
@@ -174,7 +226,8 @@ void Launch(Main::Session *session, QJsonObject config, bool once, bool manual) 
 }
 
 void Start(Main::Session *session, const QString &id, bool automatic) {
-	if (!Enabled() || SigningIn() || Schedules.at(session).running.contains(id)) {
+	if (!Enabled() || SigningIn() || Schedules.at(session).running.contains(id)
+		|| Schedules.at(session).detached.contains(id)) {
 		return;
 	}
 	auto data = DigestData(session->uniqueId());
@@ -263,6 +316,9 @@ void DigestProgressUpdate(Main::Session *session, const QJsonObject &config, QSt
 void StartDigests(Main::Session *session) {
 	auto &state = Schedules[session];
 	session->lifetime().add([=] { Schedules.erase(session); });
+	session->data().chatsFilters().changed() | rpl::on_next([=] {
+		CheckFolders(session);
+	}, session->lifetime());
 	ProviderChanges() | rpl::on_next([=] {
 		Schedules.at(session).running.clear();
 		Schedules.at(session).progress.clear();
@@ -270,6 +326,7 @@ void StartDigests(Main::Session *session) {
 	}, session->lifetime());
 	const auto check = [=] {
 		if (Enabled() && !SigningIn()) {
+			if (!Schedules.at(session).detached.empty()) CheckFolders(session);
 			for (const auto &item : DigestData(session->uniqueId())) {
 				Start(session, item.toObject()["id"].toString(), true);
 			}
@@ -277,7 +334,10 @@ void StartDigests(Main::Session *session) {
 	};
 	QObject::connect(&state.timer, &QTimer::timeout, check);
 	state.timer.start(60000);
-	QTimer::singleShot(0, &state.timer, check);
+	QTimer::singleShot(0, &state.timer, [=] {
+		CheckFolders(session);
+		check();
+	});
 }
 
 void StartDigest(Main::Session *session, QString id) {

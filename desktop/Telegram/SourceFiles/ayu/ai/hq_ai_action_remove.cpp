@@ -56,8 +56,7 @@ QString RemovePolicyError(const QJsonObject &p, const QString &change) {
 	if ((change == "block" || change == "unblock") && !p["user"].toBool()) {
 		return u"not a person"_q;
 	}
-	if (change == "clear_history" && (!p["clear"].toBool()
-		|| (p["user"].toBool() && !p["known"].toBool()))) {
+	if (change == "clear_history" && (!p["clear"].toBool() || !p["known"].toBool())) {
 		return u"history unavailable"_q;
 	}
 	return {};
@@ -66,7 +65,7 @@ QString RemovePolicyError(const QJsonObject &p, const QString &change) {
 QJsonObject RemoveSnapshot(QJsonObject policy, const QString &change) {
 	const auto destructive = change == "clear_history" || change == "delete_chat";
 	policy.remove("text");
-	if (!destructive || !policy["user"].toBool()) {
+	if (!destructive || (change == "delete_chat" && !policy["user"].toBool())) {
 		policy.remove("last");
 		policy.remove("edited");
 		policy.remove("known");
@@ -77,6 +76,15 @@ QJsonObject RemoveSnapshot(QJsonObject policy, const QString &change) {
 		policy.remove("broadcast");
 	}
 	return policy;
+}
+
+bool RemoveLeaves(const QJsonObject &policy, const QString &change) {
+	return change == "leave" || (change == "delete_chat"
+		&& policy["group"].toBool() && policy["member"].toBool());
+}
+
+bool RemoveSelected(const QJsonObject &undo, const QString &key) {
+	return undo.empty() || undo.contains(key);
 }
 
 bool RemoveUndoMatches(const QJsonObject &expected, const QJsonObject &current) {
@@ -244,17 +252,21 @@ private:
 			|| (_card.args["for_everyone"].toBool() && original["revoke"].toBool());
 		if (justClear && _clearTillId < 0) {
 			if (!history->lastServerMessageKnown()) { failed(u"history unavailable"_q); return; }
-			const auto last = history->lastServerMessage();
-			_clearTillId = original["user"].toBool()
-				? original["last"].toString().toInt() : last ? int(last->id.bare) : 0;
+			_clearTillId = original["last"].toString().toInt();
 		}
 		const auto maxId = justClear ? _clearTillId : 0;
-		const auto finished = [self, history, justClear] {
-			if (justClear) history->clear(History::ClearType::ClearHistory);
-			else self->_session->data().deleteConversationLocally(history->peer);
+		const auto finished = [self, history, justClear, maxId] {
+			const auto last = history->lastServerMessage();
+			if (!justClear) {
+				self->_session->data().deleteConversationLocally(history->peer);
+			} else if (!history->lastServerMessageKnown() || (last && last->id.bare > maxId)) {
+				history->clearUpTill(MsgId(maxId));
+			} else {
+				history->clear(History::ClearType::ClearHistory);
+			}
 			self->advance();
 		};
-		if (justClear && !maxId) { finished(); return; }
+		if (justClear && !maxId) { advance(); return; }
 		const auto fail = [self](const MTP::Error &error) { self->failed(error); };
 		if (const auto channel = peer->asChannel()) {
 			using Flag = MTPchannels_DeleteHistory::Flag;
@@ -316,12 +328,16 @@ QString PrepareRemove(Main::Session *session, const ToolLabels &labels, ActionCa
 		const auto all = (change == "clear_history" && policy["broadcast"].toBool())
 			|| (destructive && card.args["for_everyone"].toBool() && policy["revoke"].toBool());
 		card.lines.push_back(Visible(ChatTitle(history, Ayu::UseRussian()))
-			+ (destructive ? all
+			+ (RemoveLeaves(policy, change)
+				? Text(" — you will leave the chat and may lose access",
+					" — вы выйдете из чата и можете потерять доступ")
+				: change == "clear_history" && policy["broadcast"].toBool()
+				? Text(" — posts will be deleted for everyone", " — публикации исчезнут у всех")
+				: destructive ? all
 				? policy["user"].toBool()
 					? Text(" — history will disappear for both sides", " — история пропадёт у обоих")
 					: Text(" — history will disappear for everyone", " — история пропадёт у всех")
 				: Text(" — history will disappear only for you", " — история пропадёт только у вас")
-				: change == "leave" ? Text(" — you will leave the chat", " — вы выйдете из чата")
 				: change == "block" ? Text(" — will be blocked", " — будет заблокирован")
 				: Text(" — will be unblocked", " — будет разблокирован")));
 	}
@@ -329,8 +345,8 @@ QString PrepareRemove(Main::Session *session, const ToolLabels &labels, ActionCa
 		: change == "clear_history" ? Text("Clear history", "Очистить историю")
 		: change == "delete_chat" ? Text("Delete chats", "Удалить чаты")
 		: change == "block" ? Text("Block", "Заблокировать") : Text("Unblock", "Разблокировать");
-	card.detail = destructive ? Text("This cannot be undone. The scope is shown for each chat.",
-		"Это нельзя отменить. Для каждого чата указано, у кого пропадёт история.")
+	card.detail = destructive ? Text("This cannot be undone. The effect is shown for each chat.",
+		"Это нельзя отменить. У каждого чата указано, что произойдёт.")
 		: change == "leave" ? Text("You will lose access to these groups or channels. This cannot be undone here.",
 			"Вы выйдете из этих групп или каналов. Вернуть доступ здесь не получится.")
 		: Text("The block setting will change only for your account.",
@@ -339,6 +355,9 @@ QString PrepareRemove(Main::Session *session, const ToolLabels &labels, ActionCa
 }
 
 void SubmitRemove(Main::Session *session, ActionCard card, ActionDone done) {
+	std::erase_if(card.chats, [&](History *history) {
+		return history && !RemoveSelected(card.undo, QString::number(history->peer->id.value));
+	});
 	if (card.chats.empty()) { done({false, {}, u"no chats selected"_q}); return; }
 	std::make_shared<RemoveJob>(session, std::move(card), std::move(done))->next();
 }

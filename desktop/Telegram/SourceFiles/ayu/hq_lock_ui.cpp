@@ -184,6 +184,7 @@ void FillSettings(
 
 void ShowSettings(not_null<Window::SessionController*> controller) {
 	Verify(controller, crl::guard(controller, [=] {
+		ForgetDeletedSecretChats(&controller->session());
 		controller->show(Box<Ui::GenericBox>(FillSettings, controller));
 	}));
 }

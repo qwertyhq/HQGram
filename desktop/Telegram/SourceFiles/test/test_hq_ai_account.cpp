@@ -1,4 +1,5 @@
 #include "ayu/ai/hq_ai_account.h"
+#include "ayu/ai/hq_ai_client.h"
 #include "ayu/ai/hq_ai_local.h"
 #include "ayu/ai/hq_ai_provider.h"
 #include "rpl/rpl.h"
@@ -76,7 +77,10 @@ void Serve(QTcpSocket *socket) {
 	socket->readAll();
 	auto status = QByteArray("200 OK");
 	auto obj = QJsonObject();
-	if (raw.startsWith("GET /.well-known/jwks.json ")) {
+	if (raw.startsWith("GET /.well-known/jwks.json ") && fault == "blocked") {
+		status = "403 Forbidden";
+		obj["error"] = QJsonObject{ { "code", "unsupported_country_region_territory" } };
+	} else if (raw.startsWith("GET /.well-known/jwks.json ")) {
 		obj["keys"] = QJsonArray{ QJsonObject{
 			{ "kid", "one" }, { "kty", "RSA" },
 			{ "n", Big(RSA_get0_n(key)) }, { "e", Big(RSA_get0_e(key)) },
@@ -155,6 +159,8 @@ void Callback(bool bad = false, QByteArray method = "GET", QByteArray host = {})
 } // namespace
 
 namespace HqAi {
+QString ErrorText(const Failure &failure) { return QString("refused %1").arg(failure.status); }
+QString ErrorCode(const Failure &failure) { return failure.code; }
 void CancelRequests() { ++cancelled; }
 namespace Local {
 QJsonObject Read() { return disk; }
@@ -202,6 +208,7 @@ int main(int argc, char **argv) {
 	auto busy = QTcpServer();
 	busy.listen(QHostAddress::LocalHost, 1455);
 	SignIn([](QString, bool) {});
+	Wait([] { return !browser.isEmpty(); });
 	const auto initial = QUrlQuery(browser);
 	assert(QUrl(initial.queryItemValue("redirect_uri", QUrl::FullyDecoded)).port() != 1455);
 	assert(initial.queryItemValue("client_id") == "dynamic_agent_client");
@@ -217,13 +224,20 @@ int main(int argc, char **argv) {
 	auto login = [&](QString mode, bool success) {
 		fault = mode;
 		auto finished = false;
+		browser.clear();
 		SignIn([&](QString error, bool) {
 			assert(error.isEmpty() == success);
 			finished = true;
 		});
+		Wait([&] { return finished || !browser.isEmpty(); });
+		if (fault == "blocked") {
+			assert(finished && browser.isEmpty() && !SigningIn());
+			return;
+		}
 		Callback();
 		Wait([&] { return finished; });
 	};
+	login("blocked", false);
 	login("denied", false);
 	assert(!exchanges);
 	for (auto mode : { "nonce", "aud", "issuer", "signature", "expired" }) {
@@ -307,7 +321,8 @@ int main(int argc, char **argv) {
 	AcceptChat(9);
 	const auto ownChat = QJsonObject{{"current", "openai-current"}, {"all_chats", true},
 		{"conversations", QJsonArray{QJsonObject{{"id", "openai-current"}, {"title", "Provider conversation"}}}},
-		{"automatic", QJsonArray{"archive"}}, {"public_channels", true}, {"news", true}};
+		{"automatic", QJsonArray{"archive"}}, {"public_channels", true}, {"news", true},
+		{"news_closed", "yes"}};
 	assert(SaveChatData(1, ownChat));
 	assert(SaveDigestData(1, QJsonArray{QJsonObject{{"enabled", true}, {"provider", "openai"}}}));
 	assert(DigestData(2).isEmpty());
@@ -377,6 +392,7 @@ int main(int argc, char **argv) {
 	assert(ChatData(1)["conversations"].toArray().size() == 1);
 	assert(!ChatData(1)["public_channels"].toBool());
 	assert(!ChatData(1)["news"].toBool());
+	assert(!ChatData(1).contains("news_closed"));
 	assert(ChatData(1)["automatic"].toArray().empty());
 	assert(RemoveProvider("openai", true));
 	assert(ActiveProvider().subscription() && !disk["providers"].toObject().contains("openai"));
@@ -395,17 +411,21 @@ int main(int argc, char **argv) {
 	failWrite = false;
 	assert(Revoke(1, 3));
 	assert(Permissions(1) == std::vector<quint64>{ 2 });
-	assert(SaveChatData(1, {{"all_chats", true}}));
+	assert(SaveChatData(1, ownChat));
 	assert(RevokeAll(1));
 	assert(!ChatData(1).value("all_chats").toBool());
+	assert(!ChatData(1).contains("public_channels") && !ChatData(1).contains("news"));
+	assert(!ChatData(1).contains("news_closed") && ChatData(1).contains("conversations"));
 	assert(Permissions(1).empty() && Permitted(11, 2));
 	AcceptChat(1);
 	assert(ChatIntroduced(1) && !ChatIntroduced(11));
 	SaveChatData(1, { { "title", "test" } });
 	assert(ChatData(1)["title"] == "test" && ChatData(11).isEmpty());
-	assert(SaveChatData(11, {{"all_chats", true}}));
+	assert(SaveChatData(11, ownChat));
 	ResetPermissions();
 	assert(!ChatData(11).value("all_chats").toBool());
+	assert(!ChatData(11).contains("public_channels") && !ChatData(11).contains("news"));
+	assert(!ChatData(11).contains("news_closed"));
 	assert(!Permitted(1, 2));
 	auto count = 0;
 	const auto failed = [&](QByteArray token, QString error) {
@@ -456,5 +476,17 @@ int main(int argc, char **argv) {
 	});
 	assert(RemoveProvider("openai", true));
 	assert(!Enabled() && disk.isEmpty());
+	assert(ConnectProvider(openai, openaiKey));
+	failWrite = true;
+	ClearAccount();
+	assert(!Enabled() && Providers().empty() && !disk.isEmpty());
+	WithToken(&app, failed);
+	assert(count == 7);
+	failWrite = false;
+	ClearAccount();
+	assert(disk.isEmpty());
+	assert(ConnectProvider(openai, openaiKey));
+	ClearAccount();
+	assert(disk.isEmpty() && !Enabled() && Providers().empty());
 	RSA_free(key);
 }

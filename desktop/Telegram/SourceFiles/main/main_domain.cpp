@@ -186,8 +186,7 @@ void Domain::resetWithForgottenPasscode() {
 	if (_resetting || _passcodeDeriving) {
 		return;
 	}
-	// Whoever does not know the passcode must not get the ChatGPT plan.
-	HqAi::SignOut([](QString) {});
+	HqAi::ClearAccount();
 	if (_walletKeyring) {
 		_walletKeyring->clear();
 	}
@@ -658,6 +657,11 @@ void Domain::finishLogoutFlush() {
 	Expects(_logoutFlushes > 0);
 	if (--_logoutFlushes) {
 		return;
+	}
+	if (ranges::none_of(_accounts, [](const AccountWithIndex &entry) {
+		return entry.account->sessionExists();
+	})) {
+		HqAi::ClearAccount();
 	}
 	removeRedundantAccounts();
 	if (!Core::Quitting() && !_resetting) {

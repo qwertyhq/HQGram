@@ -15,7 +15,7 @@ void Finish();
 #ifdef Q_OS_MACOS
 void WatchDisplay(QObject *owner, Fn<void(bool)> changed);
 #endif // Q_OS_MACOS
-void Clear();
+[[nodiscard]] bool Clear();
 [[nodiscard]] QString Report(not_null<Window::SessionController*> controller);
 [[nodiscard]] QString Title();
 void Show(not_null<Window::SessionController*> controller);

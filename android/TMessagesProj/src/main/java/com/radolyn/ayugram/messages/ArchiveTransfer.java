@@ -17,6 +17,9 @@ public final class ArchiveTransfer {
     private final int account;
     private final java.util.Set<Long> skipped = new java.util.HashSet<>();
     public int skippedChats() { return skipped.size(); }
+    private int omitted;
+    /** Unreadable rows and files that no row of the backup refers to. */
+    public int omitted() { return omitted; }
     private final long user;
     private final File stage, rows;
     private final byte[] buffer = new byte[65536];
@@ -45,7 +48,7 @@ public final class ArchiveTransfer {
             check();
             int n = in.read(buffer, 0, (int)Math.min(buffer.length, bytes));
             if (n <= 0) throw new EOFException();
-            out.write(buffer, 0, n);
+            if (out != null) out.write(buffer, 0, n);
             total += n;
             bytes -= n;
         }
@@ -128,30 +131,42 @@ public final class ArchiveTransfer {
     private void write(AyuDatabase db, DataOutputStream out, boolean media) throws Exception {
         out.writeLong(user);
         int count = 0;
+        long after = Long.MIN_VALUE;
+        // The archive changes meanwhile. Only files of rows that are in the backup may follow them.
+        Set<String> owned = new HashSet<>();
         while (true) {
-            List<MessageSnapshot> page = db.messages().accountRows(user, count, 32);
+            List<MessageSnapshotDao.ExportRow> page = db.messages().exportRows(user, after, 32);
             if (page.isEmpty()) break;
-            for (MessageSnapshot row : page) {
+            for (MessageSnapshotDao.ExportRow item : page) {
                 check();
-                if (++count > MAX_ROWS || row.data.length > MAX_BLOB || (total += row.data.length) > MAX_BYTES) throw new IOException();
+                after = item.position;
+                MessageSnapshot row = item.snapshot;
+                if (++count > MAX_ROWS || (total += row.data.length) > MAX_BYTES) throw new IOException();
                 if (com.radolyn.ayugram.lock.ChatLocks.closed(account, row.dialogId)) {
                     skipped.add(row.dialogId);
                     continue;
                 }
+                row.attachmentPath = null; // is not written, so the import names the same files
+                Set<String> names = row.data.length > MAX_BLOB ? null : names(row);
+                if (names == null) {
+                    omitted++;
+                    continue;
+                }
+                if (media) owned.addAll(names);
                 out.writeBoolean(true);
                 writeRow(out, row);
             }
         }
         out.writeBoolean(false);
         int n = 0;
-        java.util.Set<String> excluded = new java.util.HashSet<>();
-        if (media) for (long id : skipped) excluded.addAll(db.mediaOwnership().dialogNames(user, id));
-        if (media && !excluded.contains("*")) for (String name : db.mediaOwnership().accountNames(user)) {
-            if (excluded.contains(name)) continue;
+        for (String name : owned) {
             check();
-            if (!BackupStreams.safeName(name)) continue;
             File f = new File(AyuMessagesController.attachments(user), name);
             if (!f.isFile() || f.length() == 0 || !AyuArchiveBudget.safe(f.getParentFile(), f)) continue;
+            if (!BackupStreams.safeName(name)) {
+                omitted++;
+                continue;
+            }
             if (++n > MAX_FILES) throw new IOException();
             out.writeUTF(name);
             long size = f.length();
@@ -160,6 +175,12 @@ public final class ArchiveTransfer {
         }
         out.writeUTF("");
         out.writeInt(0x454e4421);
+    }
+    /** The files a row refers to, or null when the row cannot be read and so cannot be shown either. */
+    private Set<String> names(MessageSnapshot row) {
+        if (row.dialogId == 0 || row.messageId == 0 || !row.indexContent()) return null;
+        Set<String> names = AyuMediaOwnership.names(row, stage);
+        return names.contains(AyuMediaOwnership.UNKNOWN) ? null : names;
     }
     private void writeRow(DataOutputStream out, MessageSnapshot row) throws IOException {
         out.writeLong(row.dialogId);
@@ -202,11 +223,13 @@ public final class ArchiveTransfer {
             if (++count > MAX_ROWS) throw new IOException();
             MessageSnapshot row = readRow(in, true);
             total += row.data.length;
-            if (!row.indexContent()) throw new IOException();
-            Set<String> names = AyuMediaOwnership.names(row, stage);
-            if (names.contains(AyuMediaOwnership.UNKNOWN)) throw new IOException();
-            allowed.addAll(names);
-            if (allowed.size() > MAX_FILES * 4) throw new IOException();
+            Set<String> names = names(row);
+            if (names == null) {
+                omitted++;
+                continue;
+            }
+            // The cap bounds memory. Files of the rows above it are left out, the rows are not.
+            if (allowed.size() < MAX_FILES * 4) allowed.addAll(names);
             spool.writeBoolean(true);
             writeRow(spool, row);
             spool.writeLong(row.senderId);
@@ -219,8 +242,14 @@ public final class ArchiveTransfer {
         spool.writeBoolean(false);
         int n = 0;
         for (String name; !(name = in.readUTF()).isEmpty();) {
-            if (++n > MAX_FILES || name.equals(rows.getName()) || !BackupStreams.safeName(name) || !allowed.remove(name)) throw new IOException();
+            if (++n > MAX_FILES || name.equals(rows.getName()) || !BackupStreams.safeName(name)) throw new IOException();
             long size = in.readLong();
+            if (!allowed.remove(name)) {
+                // Older backups may carry a file of a message that was archived while they were written.
+                omitted++;
+                copy(in, null, size);
+                continue;
+            }
             reserve(size);
             File file = new File(stage, name);
             if (!file.createNewFile()) throw new IOException();

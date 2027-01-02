@@ -12,14 +12,21 @@ public final class StoryPrivacy {
         return ApplicationLoader.applicationContext.getSharedPreferences("hq_private_stories_" + owner, 0);
     }
     private static final Map<TLObject, Long> owners = Collections.synchronizedMap(new WeakHashMap<>());
-    private static final Map<Long, Boolean> override = new HashMap<>();
-
-    public static synchronized void set(long user, Boolean hidden) {
-        if (hidden == null) override.remove(user); else override.put(user, hidden);
+    /** Choice made in the viewer. "Hidden" covers everything in it, "visible" only the author it was made for. */
+    static final class Choice {
+        final boolean hidden;
+        final long peer;
+        Choice(boolean hidden, long peer) { this.hidden = hidden; this.peer = peer; }
+        boolean applies(long author) { return hidden || author == peer; }
     }
+    private static final Map<Long, Choice> override = new HashMap<>();
+
+    public static synchronized void hide(long user) { override.put(user, new Choice(true, 0)); }
+    public static synchronized void show(long user, long peer) { override.put(user, new Choice(false, peer)); }
+    public static synchronized void clear(long user) { override.remove(user); }
     public static synchronized boolean hidden(int a, long peer) {
-        Boolean choice = override.get(UserConfig.getInstance(a).getClientUserId());
-        return choice != null ? choice : AyuExclusions.hideStories(a, peer);
+        Choice choice = override.get(UserConfig.getInstance(a).getClientUserId());
+        return choice != null && choice.applies(peer) ? choice.hidden : AyuExclusions.hideStories(a, peer);
     }
     public static boolean notice(int a) {
         SharedPreferences p = prefs(UserConfig.getInstance(a).getClientUserId());

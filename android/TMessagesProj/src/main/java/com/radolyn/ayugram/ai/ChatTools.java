@@ -165,7 +165,13 @@ class ChatTools {
         /** The links of these messages are already known to the answer. */
         boolean linked;
         /** The mark in the question, it must survive a turn of the screen. */
-        boolean remember;
+        boolean remember,expanded;
+        private Set<Long> checked;
+        Set<Long> selection(Collection<Long> offered) {
+            if (checked==null) checked=new LinkedHashSet<>(offered);
+            else checked.retainAll(offered);
+            return checked;
+        }
         final List<Conversation.Step> steps=new ArrayList<>();
         final Set<Long> peers=new HashSet<>();
         final Map<Long,List<TLRPC.Message>> loaded=new HashMap<>();
@@ -186,7 +192,7 @@ class ChatTools {
                 if (scheduled) {
                     dialog=Objects.requireNonNull(chat.chats.get(str(args,"chat")));
                     limit=100;
-                    allowed=chat.allows(dialog,false);
+                    allowed=chat.scheduledGranted.contains(dialog);
                     return;
                 }
                 if (preview) {
@@ -259,13 +265,15 @@ class ChatTools {
             }
             return (unread?getString(R.string.HqAiUnread)+" · ":"")+text;
         }
-        String range() { return LocaleController.formatString(R.string.HqAiReadDetails,period(),limit); }
+        String range() { return LocaleController.formatPluralString("HqAiReadDetails",limit,period()); }
     }
 
     boolean safe(Job job) {
         for (long d:job.peers) if (!available(d)) return false;
-        for (Map.Entry<Long,List<TLRPC.Message>> e:job.loaded.entrySet())
+        for (Map.Entry<Long,List<TLRPC.Message>> e:job.loaded.entrySet()) {
+            if (!ChatHistory.known(host,e.getKey())) return false;
             for (TLRPC.Message m:e.getValue()) if (!ChatHistory.valid(account,e.getKey(),m,false)) return false;
+        }
         return true;
     }
 
@@ -316,7 +324,7 @@ class ChatTools {
         }
         row.add("folders",folders);
         if (time>0) row.addProperty("time",Instant.ofEpochSecond(time).atZone(ZoneId.systemDefault()).toLocalDateTime().toString());
-        List<MessageObject> last=mc.dialogMessage.get(id);
+        List<MessageObject> last=ChatHistory.known(host,id)?mc.dialogMessage.get(id):null;
         if (last!=null && !last.isEmpty() && ChatHistory.valid(account,id,last.get(0).messageOwner,false))
             row.addProperty("author",last.get(0).isOutOwner()?"me":"other");
         return row;
@@ -359,7 +367,14 @@ class ChatTools {
             FolderBatch.state(this,live,folders->{
                 JsonObject state=new JsonObject();
                 state.add("folders",folders);
-                state.add("digests",DigestManager.state(this,c));
+                JsonArray digests=DigestManager.state(this,c);
+                // A saved digest can name chats in old app_state results too.
+                for (JsonElement digest:digests) {
+                    JsonArray chats=digest.getAsJsonObject().getAsJsonArray("chats");
+                    if (chats!=null) for (JsonElement item:chats)
+                        j.peers.add(c.chats.get(str(item.getAsJsonObject(),"chat")));
+                }
+                state.add("digests",digests);
                 state.add("news",NewsReader.state(this));
                 state.add("settings",new SettingActions(this).state());
                 write(state,generation,done);
@@ -382,6 +397,13 @@ class ChatTools {
         }
         if (j.preview) { preview(j,c,budget,done); return; }
         if (j.dialog!=0 && !available(j.dialog)) { done.accept("Unavailable."); return; }
+        if (!ChatHistory.known(host,j.dialog)) {
+            ChatHistory.prepareUsers(host,Collections.singleton(j.dialog),live,()->{
+                if (ChatHistory.known(host,j.dialog)) run(j,c,budget,done);
+                else done.accept("Unavailable.");
+            });
+            return;
+        }
         if (j.scheduled) {
             var query=new TLMethod_messages_getScheduledHistory();
             query.peer=mc.getInputPeer(j.dialog);
@@ -421,20 +443,23 @@ class ChatTools {
 
     /** Separate request slots let previews fetch up to four histories at a time. */
     void previewRequest(TLMethod<?> query,Consumer<TLObject> done) {
-        awake();
-        int generation=previewGeneration;
-        int[] id={0};
-        id[0]=host.getConnectionsManager().sendRequest(query,(data,error)->AndroidUtilities.runOnUIThread(()->{
-            if (generation!=previewGeneration || !previewRequests.remove(id[0])) return;
-            done.accept(error==null?data:null);
-        }),ConnectionsManager.RequestFlagFailOnServerErrors);
-        previewRequests.add(id[0]);
+        sortRequest(query,(data,wait)->done.accept(data));
     }
 
     /** Sort histories share the same cancellation generation as ordinary previews. */
     void sortRequest(TLMethod<?> query,java.util.function.BiConsumer<TLObject,Integer> done) {
         awake();
         int generation=previewGeneration;
+        long dialog=query instanceof TLMethod_messages_getHistory history?DialogObject.getPeerDialogId(history.peer):
+            query instanceof TLMethod_messages_getReplies replies?DialogObject.getPeerDialogId(replies.peer):0;
+        if (dialog>0 && !ChatHistory.known(host,dialog)) {
+            ChatHistory.prepareUsers(host,Collections.singleton(dialog),()->generation==previewGeneration,()->{
+                if (ChatHistory.known(host,dialog)) sortRequest(query,done);
+                else done.accept(null,0);
+            });
+            return;
+        }
+        if (dialog>0 && !available(dialog)) { done.accept(null,0); return; }
         int[] id={0};
         id[0]=host.getConnectionsManager().sendRequest(query,(data,error)->AndroidUtilities.runOnUIThread(()->{
             if (generation!=previewGeneration || !previewRequests.remove(id[0])) return;
@@ -443,12 +468,13 @@ class ChatTools {
                 try { wait=Math.min(86400,Integer.parseInt(error.text.substring(error.text.lastIndexOf('_')+1))); }
                 catch (NumberFormatException ignored) { wait=86400; }
             }
-            done.accept(error==null?data:null,wait);
+            done.accept(error==null && (dialog<=0 || ChatHistory.known(host,dialog) && available(dialog))?data:null,wait);
         }),ConnectionsManager.RequestFlagFailOnServerErrors);
         previewRequests.add(id[0]);
     }
 
     List<TLRPC.Message> cached(long dialog,int topic,int count) {
+        if (!ChatHistory.known(host,dialog) || !available(dialog)) return new ArrayList<>();
         TLGen_Dialog peer=mc.getDialog(dialog);
         int top=peer==null?0:peer.top_message;
         if (topic!=0) {
@@ -614,6 +640,15 @@ class ChatTools {
         for (TLGen_Chat group:part.chats) if (group.noforwards) restricted.add(-group.id);
         mc.putUsers(part.users,false);
         mc.putChats(part.chats,false);
+        Set<Long> dialogs=new HashSet<>();
+        if (j.dialog==0) for (TLRPC.Message m:part.messages) dialogs.add(MessageObject.getPeerId(m.peer_id));
+        int generation=previewGeneration;
+        ChatHistory.prepareUsers(host,dialogs,()->generation==previewGeneration,
+            ()->collectRows(j,c,budget,rows,part,restricted,done,ready));
+    }
+
+    private void collectRows(Job j,Conversation c,int budget,JsonArray rows,TLGen_messages_Messages part,
+                             Set<Long> restricted,Consumer<String> done,Runnable ready) {
         int asked=j.search || j.limit<100?j.limit:j.paged?j.limit-100:100;
         TLRPC.Message last=part.messages.isEmpty()?null:part.messages.get(part.messages.size()-1);
         j.cut=last!=null && part.messages.size()>=asked && last.date>=j.from && last.id>j.minimum;
@@ -622,7 +657,7 @@ class ChatTools {
         Map<Long,Boolean> forums=new HashMap<>();
         for (TLRPC.Message m:part.messages) {
             long id=MessageObject.getPeerId(m.peer_id);
-            if (m.id<=j.minimum || j.dialog!=0 && id!=j.dialog || restricted.contains(id) || !available(id) || m.date<j.from ||
+            if (!ChatHistory.known(host,id) || m.id<=j.minimum || j.dialog!=0 && id!=j.dialog || restricted.contains(id) || !available(id) || m.date<j.from ||
                 j.to>0 && m.date>=j.to || j.before>0 && m.id>=j.before || j.mine && !m.out || j.unread && m.out) continue;
             histories.computeIfAbsent(id,dialog->new ChatHistory(host,dialog,null));
             forums.computeIfAbsent(id,mc::isForum);

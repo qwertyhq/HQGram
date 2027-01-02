@@ -2031,10 +2031,11 @@ private:
 				.showCreated = [self](
 						std::shared_ptr<ChatHelpers::Show> show) {
 					const auto window = show->toastParent()->window();
-					Core::App().screenshotProtection().addAmbientReason(
+					Core::App().screenshotProtection().addContentReason(
 						window,
 						rpl::single(true),
-						self->_lifetime);
+						self->_lifetime,
+						true);
 					self->setEditorShow(std::move(show));
 				},
 				.editorCreated = [self](not_null<Widget*> editor) {

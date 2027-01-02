@@ -135,24 +135,28 @@ public final class AyuMessagesController {
 
     public static boolean shouldSaveEdit(TLRPC.Message oldMessage, TLRPC.Message newMessage) {
         try {
-            return oldMessage != null && newMessage != null
-                    && !Arrays.equals(content(oldMessage), content(newMessage));
+            if (oldMessage == null || newMessage == null) return false;
+            // The same row is also rewritten when only its link preview has loaded or changed, for example its view counter.
+            boolean preview = oldMessage.edit_date != newMessage.edit_date;
+            return !Arrays.equals(content(oldMessage, preview), content(newMessage, preview));
         } catch (Exception e) {
             FileLog.e(e);
             return false;
         }
     }
 
-    private static byte[] content(TLRPC.Message message) {
+    private static byte[] content(TLRPC.Message message, boolean preview) {
         SerializedData data = new SerializedData();
         try {
             data.writeString(message.message == null ? "" : message.message);
-            data.writeInt64(MessageObject.getPhoto(message) == null ? 0 : MessageObject.getPhoto(message).id);
-            data.writeInt64(MessageObject.getDocument(message) == null ? 0 : MessageObject.getDocument(message).id);
+            boolean link = !preview && message.media instanceof TLRPC.TL_messageMediaWebPage;
+            data.writeInt64(link || MessageObject.getPhoto(message) == null ? 0 : MessageObject.getPhoto(message).id);
+            data.writeInt64(link || MessageObject.getDocument(message) == null ? 0 : MessageObject.getDocument(message).id);
             if (message.entities != null) {
                 for (TLRPC.MessageEntity entity : message.entities) entity.serializeToStream(data);
             }
-            if (MessageObject.getPhoto(message) == null && MessageObject.getDocument(message) == null && message.media != null) message.media.serializeToStream(data);
+            if (link) data.writeInt32(TLRPC.TL_messageMediaWebPage.constructor);
+            else if (MessageObject.getPhoto(message) == null && MessageObject.getDocument(message) == null && message.media != null) message.media.serializeToStream(data);
             if (message.reply_markup != null) message.reply_markup.serializeToStream(data);
             if (message.rich_message != null) message.rich_message.serializeToStream(data);
             return data.toByteArray();
@@ -178,7 +182,7 @@ public final class AyuMessagesController {
             message.serializeToStream(data);
             result.data = data.toByteArray();
             result.attachmentPath = message.attachPath;
-            result.version = kind == 0 ? "" : message.edit_date + "-" + hex(MessageDigest.getInstance("SHA-256").digest(content(message)));
+            result.version = kind == 0 ? "" : message.edit_date + "-" + hex(MessageDigest.getInstance("SHA-256").digest(content(message, true)));
             return result;
         } catch (Exception e) {
             FileLog.e(e);
@@ -208,7 +212,11 @@ public final class AyuMessagesController {
                 synchronized (AyuMessagesController.class) {
                     // A purge registered during the write will delete the row after this writer.
                     if (!pendingSnapshots.contains(snapshot)) return;
-                    if (inserted) AyuArchiveBudget.inserted(snapshot);
+                    if (inserted) {
+                        AyuArchiveBudget.inserted(snapshot);
+                        // An evicted file is worth saving again for a new message. The limit is checked after it.
+                        for (String name : names) AyuArchiveBudget.allow(snapshot.userId, name);
+                    }
                     (snapshot.kind == 0 ? deletedIds : revisionIds).add(key(snapshot.userId, snapshot.dialogId, snapshot.messageId));
                     captureMedia(account, snapshot);
                 }
@@ -324,9 +332,7 @@ public final class AyuMessagesController {
                 ? new ArrayList<>(attachmentsByName(userId).keySet()) : candidates;
         for (String name : names) {
             if (name.equals(AyuMediaOwnership.UNKNOWN) || ownsMedia(userId, name)) continue;
-            if (unlink(userId, name) && AyuArchiveBudget.skipped(userId, name)) {
-                AyuArchiveBudget.prefs(userId).edit().remove("skip:" + name).apply();
-            }
+            if (unlink(userId, name)) AyuArchiveBudget.allow(userId, name);
         }
     }
 
@@ -485,20 +491,26 @@ public final class AyuMessagesController {
     }
 
     public static void search(int account, long dialog, long sender, long from, long until, String text,
-            int offset, int limit, Consumer<ArrayList<MessageObject>> callback) {
+            int offset, int limit, java.util.function.BiConsumer<ArrayList<MessageObject>, Integer> callback) {
         long userId = UserConfig.getInstance(account).getClientUserId();
         long generation = accountGeneration.getOrDefault(userId, 0L);
         queue.execute(() -> {
             ArrayList<TLRPC.Message> result = new ArrayList<>();
+            int count = 0;
             try {
-                for (MessageSnapshot row : AyuDatabase.getInstance().messages().search(userId, dialog, sender, from, until,
-                        text.toLowerCase(java.util.Locale.ROOT), limit, offset)) {
+                var rows = AyuDatabase.getInstance().messages().search(userId, dialog, sender, from, until,
+                        text.toLowerCase(java.util.Locale.ROOT), limit, offset);
+                count = rows.size();
+                for (MessageSnapshot row : rows) {
                     if (isPurging(userId, row.dialogId, row.messageId)) continue;
                     TLRPC.Message message = restore(row);
                     if (message != null) result.add(message);
                 }
             } catch (Exception e) { FileLog.e(e); }
-            deliver(account, userId, generation, result, callback);
+            int scanned = count;
+            deliver(account, userId, generation, result, visible -> callback.accept(visible,
+                    UserConfig.getInstance(account).getClientUserId() == userId
+                            && accountGeneration.getOrDefault(userId, 0L) == generation ? scanned : 0));
         });
     }
 
@@ -685,6 +697,9 @@ public final class AyuMessagesController {
     private static int forumFlags(int account, long dialogId) {
         TLGen_Chat chat = MessagesController.getInstance(account).getChat(-dialogId);
         TLGen_User user = MessagesController.getInstance(account).getUser(dialogId);
+        // A group may not be loaded since the start when its messages expire. Its General topic is known only from the group.
+        MessagesStorage storage = MessagesStorage.getInstance(account);
+        if (chat == null && dialogId < 0 && Thread.currentThread() == storage.getStorageQueue()) chat = storage.getChat(-dialogId);
         int flags = 0;
         if (chat != null && chat.forum) flags |= MessagesStorage.FORUM_TYPE_CHAT;
         if (chat != null && chat.monoforum) flags |= MessagesStorage.FORUM_TYPE_DIRECT;
@@ -726,15 +741,7 @@ public final class AyuMessagesController {
 
     private static void preserveMedia(int account, long userId, TLRPC.Message message) {
         FileLoader loader = FileLoader.getInstance(account);
-        TLRPC.Photo photo = MessageObject.getPhoto(message);
-        if (photo != null && photo.sizes != null) {
-            for (TLRPC.PhotoSize size : photo.sizes) preserve(account, userId, loader, size);
-        }
-        TLRPC.Document document = MessageObject.getDocument(message);
-        if (document != null) {
-            preserve(account, userId, loader, document);
-            if (document.thumbs != null) for (TLRPC.PhotoSize size : document.thumbs) preserve(account, userId, loader, size);
-        }
+        for (TLObject file : AyuMediaOwnership.files(message)) preserve(account, userId, loader, file);
         if (message.attachPath != null && !message.attachPath.isEmpty()) {
             String name = MessageObject.getFileName(message);
             if (validName(name)) copy(new File(message.attachPath), new File(attachments(userId), name));

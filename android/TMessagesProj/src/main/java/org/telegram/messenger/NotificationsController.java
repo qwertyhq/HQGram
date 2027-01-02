@@ -13,6 +13,7 @@ import com.radolyn.ayugram.filters.HiddenPeers;
 
 import com.radolyn.ayugram.notifications.AyuNotificationIds;
 import com.radolyn.ayugram.notifications.UnreadSnapshot;
+import org.telegram.messenger.simbinding.SimBindController;
 
 // AyuGram
 import com.radolyn.ayugram.notifications.AyuNotificationIcons;
@@ -262,6 +263,8 @@ public class NotificationsController extends BaseController implements Notificat
         };
 
         dialogsNotificationsFacade = new NotificationsSettingsFacade(currentAccount);
+        // Existing channels survive upgrades, even with no unread messages.
+        refreshLockedChannelNames();
 
         AndroidUtilities.runOnUIThread(() -> {
             getNotificationCenter().addObserver(this, NotificationCenter.fileLoaded);
@@ -583,6 +586,7 @@ public class NotificationsController extends BaseController implements Notificat
             }
             if (!popupArray.isEmpty() && !AndroidUtilities.needShowPasscode() && !SharedConfig.isWaitingForPasscodeEnter) {
                 AndroidUtilities.runOnUIThread(() -> {
+                    if (SimBindController.isFrozen(currentAccount)) return;
                     popupReplyMessages = popupArray;
                     Intent popupIntent = new Intent(ApplicationLoader.applicationContext, PopupNotificationActivity.class);
                     popupIntent.putExtra("force", true);
@@ -665,7 +669,10 @@ public class NotificationsController extends BaseController implements Notificat
                     NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.pushMessagesUpdated);
                 });
             }
-            if (old_unread_count != total_unread_count) {
+            // A forum still counts as one while another topic remains unread.
+            if (old_unread_count == total_unread_count && !popupArrayRemove.isEmpty()) {
+                showOrUpdateNotification(false);
+            } else if (old_unread_count != total_unread_count) {
                 if (!notifyCheck) {
                     delayedPushMessages.clear();
                     showOrUpdateNotification(notifyCheck);
@@ -743,7 +750,7 @@ public class NotificationsController extends BaseController implements Notificat
                     pushDialogsOverrideMention.remove(dialogId);
                 }
             }
-            if (popupArrayRemove.isEmpty()) {
+            if (!popupArrayRemove.isEmpty()) {
                 AndroidUtilities.runOnUIThread(() -> {
                     for (int a = 0, size = popupArrayRemove.size(); a < size; a++) {
                         popupMessages.remove(popupArrayRemove.get(a));
@@ -751,7 +758,9 @@ public class NotificationsController extends BaseController implements Notificat
                     NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.pushMessagesUpdated);
                 });
             }
-            if (old_unread_count != total_unread_count) {
+            if (old_unread_count == total_unread_count && !popupArrayRemove.isEmpty()) {
+                showOrUpdateNotification(false);
+            } else if (old_unread_count != total_unread_count) {
                 if (!notifyCheck) {
                     delayedPushMessages.clear();
                     showOrUpdateNotification(notifyCheck);
@@ -1351,6 +1360,7 @@ public class NotificationsController extends BaseController implements Notificat
             if (!popupArrayAdd.isEmpty() && !AndroidUtilities.needShowPasscode() && !SharedConfig.isWaitingForPasscodeEnter) {
                 int popupFinal = popup;
                 AndroidUtilities.runOnUIThread(() -> {
+                    if (SimBindController.isFrozen(currentAccount)) return;
                     popupMessages.addAll(0, popupArrayAdd);
                     if (ApplicationLoader.mainInterfacePaused || !ApplicationLoader.isScreenOn) {
                         if (popupFinal == 3 || popupFinal == 1 && ApplicationLoader.isScreenOn || popupFinal == 2 && !ApplicationLoader.isScreenOn) {
@@ -1602,6 +1612,9 @@ public class NotificationsController extends BaseController implements Notificat
     }
 
     public void processLoadedUnreadMessages(LongSparseArray<Integer> dialogs, ArrayList<TLRPC.Message> messages, ArrayList<MessageObject> push, ArrayList<TLGen_User> users, ArrayList<TLGen_Chat> chats, ArrayList<TLRPC.EncryptedChat> encryptedChats, Collection<StoryNotification> storyPushes, int unreadSnapshot) {
+        if (SimBindController.isFrozen(currentAccount)) {
+            com.radolyn.ayugram.notifications.AccountNotifications.refreshSimState(currentAccount);
+        }
         getMessagesController().putUsers(users, true);
         getMessagesController().putChats(chats, true);
         getMessagesController().putEncryptedChats(encryptedChats, true);
@@ -3385,6 +3398,21 @@ public class NotificationsController extends BaseController implements Notificat
     public void hideNotifications() {
         notificationsQueue.postRunnable(() -> {
             notificationManager.cancel(notificationId);
+            if (SimBindController.isFrozen(currentAccount)) {
+                notificationManager.cancel("wallet_tonconnect", currentAccount);
+                // After a process restart the shade may still have children absent from our map.
+                if (Build.VERSION.SDK_INT >= 23) {
+                    try {
+                        for (android.service.notification.StatusBarNotification shown : systemNotificationManager.getActiveNotifications()) {
+                            if (shown.getTag() == null && AyuNotificationIds.belongsTo(currentAccount, shown.getId())) {
+                                notificationManager.cancel(shown.getId());
+                            }
+                        }
+                    } catch (RuntimeException e) {
+                        FileLog.e(e);
+                    }
+                }
+            }
             lastWearNotifiedMessageId.clear();
             for (int a = 0; a < wearNotificationsIds.size(); a++) {
                 notificationManager.cancel(wearNotificationsIds.valueAt(a));
@@ -3415,6 +3443,7 @@ public class NotificationsController extends BaseController implements Notificat
     }
 
     public ArrayList<MessageObject> getPushMessagesSnapshot() {
+        if (SimBindController.isFrozen(currentAccount)) return new ArrayList<>();
         ArrayList<MessageObject> copy;
         synchronized (this) {
             copy = new ArrayList<>(pushMessages);
@@ -3525,6 +3554,41 @@ public class NotificationsController extends BaseController implements Notificat
             }
         }
         return true;
+    }
+
+    static final class ChannelId {
+        static long dialog(int account, String id) {
+            String prefix = account + "channel_";
+            if (!id.startsWith(prefix)) return 0;
+            int end = id.indexOf('_', prefix.length());
+            if (end <= prefix.length() || Character.isLetter(id.charAt(prefix.length()))) return 0;
+            try {
+                return Long.parseLong(id.substring(prefix.length(), end));
+            } catch (NumberFormatException ignored) {
+                return 0;
+            }
+        }
+    }
+
+    public void refreshLockedChannelNames() {
+        if (Build.VERSION.SDK_INT < 26 || SharedConfig.passcodeHash.isEmpty()) return;
+        notificationsQueue.postRunnable(() -> {
+            if (!UserConfig.isValidAccount(currentAccount)) return;
+            try {
+                if (!com.radolyn.ayugram.lock.ChatLocks.hasLockedChannels(currentAccount)) return;
+                String name = LocaleController.getString(R.string.AppName);
+                for (NotificationChannel channel : systemNotificationManager.getNotificationChannels()) {
+                    long did = ChannelId.dialog(currentAccount, channel.getId());
+                    if (did == 0 || !com.radolyn.ayugram.lock.ChatLocks.configured(currentAccount, did)
+                            || TextUtils.equals(channel.getName(), name)) continue;
+                    // Update in place to keep Android's per-channel sound and user settings.
+                    channel.setName(name);
+                    systemNotificationManager.createNotificationChannel(channel);
+                }
+            } catch (RuntimeException e) {
+                FileLog.e(e);
+            }
+        });
     }
 
     public void deleteNotificationChannel(long dialogId, long topicId) {
@@ -3962,7 +4026,9 @@ public class NotificationsController extends BaseController implements Notificat
                 key = isInApp ? "private_ia" : "private";
             }
         } else {
-            if (isInApp) {
+            if (com.radolyn.ayugram.lock.ChatLocks.configured(currentAccount, dialogId)) {
+                name = LocaleController.getString(R.string.AppName);
+            } else if (isInApp) {
                 name = LocaleController.formatString(R.string.NotificationsChatInApp, name);
             }
             //TODO notifications
@@ -4214,7 +4280,8 @@ public class NotificationsController extends BaseController implements Notificat
 
     private void showOrUpdateNotification(boolean notifyAboutLast) {
         if (!getUserConfig().isClientActivated() || pushMessages.isEmpty() && storyPushMessages.isEmpty() || !com.radolyn.ayugram.notifications.AccountNotifications.shouldShow(currentAccount)) {
-            dismissNotification();
+            // Keep the unread snapshot for the silent refresh after SIM confirmation.
+            if (!SimBindController.isFrozen(currentAccount)) dismissNotification();
             return;
         }
         try {
@@ -4937,6 +5004,24 @@ public class NotificationsController extends BaseController implements Notificat
         }
     }
 
+    private void setDialogDismissIntent(NotificationCompat.Builder builder, int internalId, long dialogId, int maxDate, boolean story, MessageObject lastMessageObject) {
+        try {
+            Intent dismissIntent = new Intent(ApplicationLoader.applicationContext, NotificationDismissReceiver.class);
+            dismissIntent.putExtra("messageDate", maxDate);
+            dismissIntent.putExtra("dialogId", dialogId);
+            dismissIntent.putExtra("currentAccount", currentAccount);
+            if (story) {
+                dismissIntent.putExtra("story", true);
+            }
+            if (lastMessageObject != null && lastMessageObject.isStoryReactionPush) {
+                dismissIntent.putExtra("storyReaction", true);
+            }
+            builder.setDeleteIntent(PendingIntent.getBroadcast(ApplicationLoader.applicationContext, internalId, dismissIntent, PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+    }
+
     @SuppressLint("InlinedApi")
     private NotificationCompat.Builder lockedNotification(long did, boolean summary) {
         Intent intent = new Intent(ApplicationLoader.applicationContext, LaunchActivity.class)
@@ -4962,9 +5047,17 @@ public class NotificationsController extends BaseController implements Notificat
         notificationBuilder.setOnlyAlertOnce(isSilent);
         for (MessageObject item : pushMessages) {
             if (com.radolyn.ayugram.lock.ChatLocks.quiet(item)) {
-                String channel = Build.VERSION.SDK_INT >= 26 ? notificationBuilder.build().getChannelId() : null;
-                notificationBuilder = lockedNotification(pushDialogs.size() == 1 ? item.getDialogId() : 0, true).setOnlyAlertOnce(isSilent);
-                if (Build.VERSION.SDK_INT >= 26) notificationBuilder.setChannelId(channel);
+                Notification original = notificationBuilder.build();
+                notificationBuilder = lockedNotification(pushDialogs.size() == 1 ? item.getDialogId() : 0, true)
+                        .setOnlyAlertOnce(isSilent).setDeleteIntent(original.deleteIntent);
+                if (Build.VERSION.SDK_INT >= 26) {
+                    notificationBuilder.setChannelId(original.getChannelId());
+                } else {
+                    // Before channels, the summary itself carries the alert settings.
+                    notificationBuilder.setPriority(original.priority).setDefaults(original.defaults)
+                            .setVibrate(original.vibrate).setLights(original.ledARGB, original.ledOnMS, original.ledOffMS);
+                    if (original.sound != null) notificationBuilder.setSound(original.sound, original.audioStreamType);
+                }
                 break;
             }
         }
@@ -5098,8 +5191,15 @@ public class NotificationsController extends BaseController implements Notificat
                 oldIdsWear.remove(dialogKey.dialogId);
             }
 
+            int maxDate = 0;
+            for (int i = 0; i < messageObjects.size(); i++) {
+                if (maxDate < messageObjects.get(i).messageOwner.date) {
+                    maxDate = messageObjects.get(i).messageOwner.date;
+                }
+            }
             if (!dialogKey.story && com.radolyn.ayugram.lock.ChatLocks.configured(currentAccount, dialogId)) {
                 NotificationCompat.Builder safe = lockedNotification(dialogId, false).setOnlyAlertOnce(isSilent || dialogId != lastDialogId);
+                setDialogDismissIntent(safe, internalId, dialogId, maxDate, false, lastMessageObject);
                 if (!useSummaryNotification) safe.setGroup(null);
                 if (Build.VERSION.SDK_INT >= 26) setNotificationChannel(mainNotification, safe, useSummaryNotification);
                 holders.add(new NotificationHolder(internalId, dialogId, false, topicId, "", null, null, safe));
@@ -5107,12 +5207,6 @@ public class NotificationsController extends BaseController implements Notificat
                 continue;
             }
 
-            int maxDate = 0;
-            for (int i = 0; i < messageObjects.size(); i++) {
-                if (maxDate < messageObjects.get(i).messageOwner.date) {
-                    maxDate = messageObjects.get(i).messageOwner.date;
-                }
-            }
             TLGen_Chat chat = null;
             TLGen_User user = null;
             boolean isChannel = false;
@@ -5750,21 +5844,7 @@ public class NotificationsController extends BaseController implements Notificat
                     .setOnlyAlertOnce(isSilent || dialogId != lastDialogId || topicId != lastTopicId)
                     .setCategory(NotificationCompat.CATEGORY_MESSAGE);
 
-            try {
-                Intent dismissIntent = new Intent(ApplicationLoader.applicationContext, NotificationDismissReceiver.class);
-                dismissIntent.putExtra("messageDate", maxDate);
-                dismissIntent.putExtra("dialogId", dialogId);
-                dismissIntent.putExtra("currentAccount", currentAccount);
-                if (dialogKey.story) {
-                    dismissIntent.putExtra("story", true);
-                }
-                if (lastMessageObject != null && lastMessageObject.isStoryReactionPush) {
-                    dismissIntent.putExtra("storyReaction", true);
-                }
-                builder.setDeleteIntent(PendingIntent.getBroadcast(ApplicationLoader.applicationContext, internalId, dismissIntent, PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
-            } catch (Exception e) {
-                FileLog.e(e);
-            }
+            setDialogDismissIntent(builder, internalId, dialogId, maxDate, dialogKey.story, lastMessageObject);
 
             if (useSummaryNotification) {
                 builder.setGroup(notificationGroup);

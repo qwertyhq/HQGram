@@ -54,7 +54,8 @@ QObject *Generate(
 	QString instructions,
 	std::function<void(QString)> snapshot,
 	std::function<void(Failure)> error,
-	std::function<void()> done);
+	std::function<void()> done,
+	std::function<bool()> allowed = {});
 QObject *GenerateDigest(
 	QObject *context,
 	QJsonArray input,

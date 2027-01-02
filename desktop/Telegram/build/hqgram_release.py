@@ -109,7 +109,11 @@ def check_linux_binary(stream, size):
         raise ValueError('Linux package must contain an x86-64 ELF executable.')
 
 
-def check_linux_archive(path):
+def linux_marker(build):
+    return f'\0HQGram build {build}\0'.encode('ascii')
+
+
+def check_linux_archive(path, build=None):
     if not 0 < path.stat().st_size <= 512 * 1024 * 1024:
         raise ValueError('Linux archive size is invalid.')
     try:
@@ -137,11 +141,16 @@ def check_linux_archive(path):
                     raise ValueError('Linux archive may contain only HQGram/HQGram.')
                 check_linux_binary(stream, entry.size)
                 remaining = entry.size - 20
+                marker = linux_marker(build)
+                tail = b''
                 while remaining:
                     block = stream.read(min(1024 * 1024, remaining))
                     if not block:
                         raise ValueError('Truncated Linux executable.')
                     remaining -= len(block)
+                    tail = (tail + block[-len(marker):])[-len(marker):]
+                if build is not None and tail != marker:
+                    raise ValueError('Linux executable build mismatch.')
                 padding = (-entry.size) % 512
                 if stream.read(padding) != bytes(padding):
                     raise ValueError('Invalid Linux archive padding.')
@@ -153,7 +162,7 @@ def check_linux_archive(path):
 
 def check_assets(stage, payload, version, build):
     if 'linux' in payload:
-        check_linux_archive(stage / payload['linux']['name'])
+        check_linux_archive(stage / payload['linux']['name'], build)
     with tempfile.TemporaryDirectory() as mount:
         dmg = stage / payload['macos']['name']
         subprocess.run(['hdiutil', 'attach', '-readonly', '-nobrowse', '-noautoopen',
@@ -176,25 +185,18 @@ def check_assets(stage, payload, version, build):
 
 
 def package_release(*, macos, windows, output, key, public_key, version, build, tag,
-                    macos_app=None, linux=None):
+                    macos_app=None, linux=None, linux_deb_sha256=None, sign_macos=False):
     if not re.fullmatch(r'[A-Za-z0-9._-]+', tag) or tag in ('.', '..'):
         raise ValueError('Invalid GitHub release tag.')
     if output.exists():
         raise FileExistsError('The release output directory already exists.')
-    check_key(key, public_key)
+    if linux_deb_sha256 is not None and not linux:
+        raise ValueError('Linux deb comparison needs a Linux archive.')
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.hqgram-release-', dir=output.parent) as temporary:
         stage = Path(temporary) / 'release'
         stage.mkdir()
-        if macos_app:
-            macos = Path(temporary) / 'HQGram.dmg'
-            make_dmg(macos_app, macos)
         payload = {'build': build, 'tag': tag}
-        payload['macos'] = copy_asset(
-            macos, stage / f'HQGram-{version}-{build}-macos-arm64.dmg')
-        if windows:
-            payload['windows'] = copy_asset(
-                windows, stage / f'HQGram-{version}-{build}-windows-x64-setup.exe')
         if linux:
             from hqgram_deb import make_deb
             payload['linux'] = copy_asset(
@@ -203,6 +205,20 @@ def package_release(*, macos, windows, output, key, public_key, version, build, 
             if deb.stat().st_size > 512 * 1024 * 1024:
                 raise ValueError('Linux package exceeds the installer size limit.')
             payload['linux_deb'] = describe_asset(deb)
+            if linux_deb_sha256 is not None and payload['linux_deb']['sha256'] != linux_deb_sha256:
+                raise ValueError('Linux .deb differs from the tested package.')
+        check_key(key, public_key)
+        if macos_app:
+            if sign_macos:
+                subprocess.run([sys.executable, Path(__file__).with_name('sign_mac.py'),
+                                macos_app, '--identity', '-'], check=True)
+            macos = Path(temporary) / 'HQGram.dmg'
+            make_dmg(macos_app, macos)
+        payload['macos'] = copy_asset(
+            macos, stage / f'HQGram-{version}-{build}-macos-arm64.dmg')
+        if windows:
+            payload['windows'] = copy_asset(
+                windows, stage / f'HQGram-{version}-{build}-windows-x64-setup.exe')
         check_assets(stage, payload, version, build)
         encoded = json.dumps(payload, sort_keys=True, separators=(',', ':')).encode('ascii')
         signature = sign_payload(encoded, key)
@@ -221,8 +237,10 @@ def main():
     macos = parser.add_mutually_exclusive_group(required=True)
     macos.add_argument('--macos-dmg', type=Path, help='finished macOS arm64 disk image')
     macos.add_argument('--macos-app', type=Path, help='create a DMG from this signed app bundle')
+    macos.add_argument('--macos-unsigned-app', type=Path, help='sign the bundle after checking the Linux package')
     parser.add_argument('--windows-installer', type=Path, help='finished Windows x64 setup.exe')
     parser.add_argument('--linux-archive', type=Path, help='finished Linux x86-64 tar.xz archive')
+    parser.add_argument('--linux-deb-sha256', help='digest of the tested Debian package')
     parser.add_argument('--macos-only', action='store_true', help='omit the Windows asset')
     parser.add_argument('--tag', required=True, help='GitHub release tag included in the signature')
     parser.add_argument('--output', type=Path, required=True, help='new release output directory')
@@ -234,9 +252,11 @@ def main():
         parser.error('Supply --windows-installer or use --macos-only.')
     try:
         version, build = release_version()
+        app = args.macos_app or args.macos_unsigned_app
         payload = package_release(
             macos=args.macos_dmg.resolve() if args.macos_dmg else None,
-            macos_app=args.macos_app.resolve() if args.macos_app else None,
+            macos_app=app.resolve() if app else None, sign_macos=bool(args.macos_unsigned_app),
+            linux_deb_sha256=args.linux_deb_sha256,
             windows=args.windows_installer.resolve() if args.windows_installer else None,
             linux=args.linux_archive.resolve() if args.linux_archive else None,
             output=args.output.resolve(), key=args.key.resolve(),

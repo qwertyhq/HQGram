@@ -3,6 +3,7 @@ package com.radolyn.ayugram.lock;
 import android.os.SystemClock;
 import android.util.AtomicFile;
 import org.telegram.messenger.*;
+import org.telegram.tlgen.TLGen_Chat;
 import java.io.*;
 import java.util.*;
 
@@ -85,6 +86,12 @@ public final class ChatLocks {
         return p.unreadable || p.protectedIds.contains(id);
     }
 
+    public static synchronized boolean hasLockedChannels(int a) {
+        if (!enabled()) return false;
+        LockPolicy p = state(user(a));
+        return p.unreadable || !p.protectedIds.isEmpty();
+    }
+
     /** Notifications, widgets and News stay silent about a protected chat even while it is open. */
     public static boolean quiet(MessageObject msg) {
         return msg != null && msg.messageOwner != null && configured(msg.currentAccount,msg.getDialogId());
@@ -125,11 +132,28 @@ public final class ChatLocks {
         if (p.migrate(from,to)) { save(owner,p); refresh(a,true); }
     }
 
-    static synchronized boolean change(int a, long id, boolean lock) {
+    /** Locked ids of the basic groups that became this supergroup. Waits for the database, so never under this class's lock. */
+    static List<Long> former(int a, long id) {
+        List<Long> result = new ArrayList<>();
+        if (!DialogObject.isChatDialog(id)) return result;
+        for (long old : ids(a)) {
+            if (old == id || !DialogObject.isChatDialog(old)) continue;
+            TLGen_Chat chat = MessagesController.getInstance(a).getChat(-old);
+            if (chat == null) chat = MessagesStorage.getInstance(a).getChatSync(-old);
+            if (chat != null && chat.migrated_to != null && -chat.migrated_to.channel_id == id) result.add(old);
+        }
+        return result;
+    }
+
+    static boolean change(int a, long id, boolean lock) {
+        return change(a,id,lock,lock ? Collections.emptyList() : former(a,id));
+    }
+
+    private static synchronized boolean change(int a, long id, boolean lock, List<Long> former) {
         long owner = user(a);
         LockPolicy p = state(owner);
         p.recover();
-        if (lock) p.lock(id); else p.remove(id);
+        if (lock) p.lock(id); else p.remove(id,former);
         boolean saved = save(owner,p);
         refresh(a,true);
         return saved;
@@ -211,6 +235,7 @@ public final class ChatLocks {
                 if (ids.length != 0) widgets.notifyAppWidgetViewDataChanged(ids,org.telegram.messenger.R.id.list_view);
             }
             NotificationsController controller = NotificationsController.getInstance(a);
+            controller.refreshLockedChannelNames();
             controller.hideNotifications();
             controller.showNotifications();
         });

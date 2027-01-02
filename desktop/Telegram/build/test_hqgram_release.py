@@ -56,7 +56,7 @@ class ReleaseTest(unittest.TestCase):
     def linux_archive(self, name='HQGram/HQGram', kind=None, content=None):
         path = self.root / 'input.tar.xz'
         binary = content or (b'\x7fELF\x02\x01\x01' + bytes(9)
-                             + b'\x03\x00\x3e\x00' + bytes(100))
+                             + b'\x03\x00\x3e\x00' + bytes(100) + b'\0HQGram build 7540200\0')
         with tarfile.open(path, 'w:xz', format=tarfile.USTAR_FORMAT) as archive:
             entry = tarfile.TarInfo(name)
             entry.mode = 0o755
@@ -129,6 +129,24 @@ class ReleaseTest(unittest.TestCase):
         digest = hashlib.sha256(data).hexdigest()
         self.assertEqual(asset, dict(name=name, size=len(data), sha256=digest))
         self.assertEqual((self.output / (name + '.sha256')).read_text(), f'{digest}  {name}\n')
+
+    def test_old_or_unmarked_linux_binary_is_not_signed(self):
+        elf = b'\x7fELF\x02\x01\x01' + bytes(9) + b'\x03\x00\x3e\x00' + bytes(100)
+        for marker in (b'', b'\0HQGram build 7540199\0'):
+            archive = self.linux_archive(content=elf + marker)
+            with mock.patch.object(release, 'sign_payload', return_value=b'unexpected') as sign, self.assertRaisesRegex(ValueError, 'build'):
+                self.package(linux=archive)
+            sign.assert_not_called()
+            self.assertFalse(self.output.exists())
+
+    def test_deb_mismatch_precedes_all_signatures(self):
+        with mock.patch.object(release, 'sign_payload') as sign, \
+                mock.patch.object(release, 'check_key'), mock.patch.object(subprocess, 'run') as command, \
+                self.assertRaisesRegex(ValueError, 'deb'):
+            self.package(linux=self.linux_archive(), linux_deb_sha256='0' * 64,
+                         macos_app=self.root, sign_macos=True)
+        command.assert_not_called()
+        sign.assert_not_called()
 
     def test_refuses_previous_bundle(self):
         (self.root / 'Contents').mkdir()
@@ -226,6 +244,20 @@ class ReleaseTest(unittest.TestCase):
         version_file = self.root / 'version'
         version_file.write_text('AppVersionStr      7.5.4\n')
         self.assertEqual(release.release_version(header, version_file), ('7.5.4', 7540200))
+
+    def test_windows_setup_uses_release_version(self):
+        import hqgram_windows
+        version, build = release.release_version()
+        installer = self.root / f'HQGram-{version}-{build}-windows-x64-setup.exe'
+        installer.write_bytes(b'installer')
+        with mock.patch.object(shutil, 'which', return_value=str(self.windows)), \
+                mock.patch.object(subprocess, 'run') as command:
+            hqgram_windows.package(self.root)
+        args = command.call_args.args[0]
+        self.assertIn(f'/DHQBuild={build}', args)
+        self.assertIn(f'/DVersionString={version}', args)
+        self.assertNotIn('#define VersionString', args[-1].read_text())
+        self.assertTrue(installer.with_suffix('.exe.sha256').is_file())
 
     def test_dmg_uses_project_settings_and_validates_app_signature(self):
         app = self.root / 'HQGram.app'

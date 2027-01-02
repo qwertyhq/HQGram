@@ -118,6 +118,7 @@ public class FilteredSearchView extends FrameLayout implements Theme.Colorable, 
 
     private int columnsCount = 3;
     private int nextSearchRate;
+    private final com.radolyn.ayugram.lock.HiddenPages hiddenPages = new com.radolyn.ayugram.lock.HiddenPages();
     String lastMessagesSearchString;
     String lastSearchFilterQueryString;
 
@@ -387,6 +388,9 @@ public class FilteredSearchView extends FrameLayout implements Theme.Colorable, 
             public void onScrollStateChanged(RecyclerView recyclerView, int newState) {
                 if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
                     AndroidUtilities.hideKeyboard(parentActivity.getCurrentFocus());
+                    if (hiddenPages.stopped() && !isLoading && !recyclerView.canScrollVertically(1)) { // too short for onScrolled
+                        search(currentSearchDialogId, currentSearchCommunityId, currentSearchMinDate, currentSearchMaxDate, currentSearchFilter, currentIncludeFolder, lastMessagesSearchString, false);
+                    }
                 }
             }
 
@@ -594,6 +598,7 @@ public class FilteredSearchView extends FrameLayout implements Theme.Colorable, 
             messages.clear();
             sections.clear();
             sectionArrays.clear();
+            hiddenPages.reset();
             isLoading = true;
             emptyView.setVisibility(View.VISIBLE);
             if (adapter != null) {
@@ -618,6 +623,7 @@ public class FilteredSearchView extends FrameLayout implements Theme.Colorable, 
         }
 
         if (!filterAndQueryIsSame) {
+            hiddenPages.reset();
             clearCurrentResultsRunnable.run();
             emptyView.showProgress(true, !clearOldResults);
         }
@@ -635,6 +641,7 @@ public class FilteredSearchView extends FrameLayout implements Theme.Colorable, 
 
         AndroidUtilities.runOnUIThread(searchRunnable = () -> {
             TLMethod<TLGen_messages_Messages> request;
+            final TLRPC.Message lastMessage = filterAndQueryIsSame && finalQuery.equals(lastMessagesSearchString) ? hiddenPages.last() : null;
 
             ArrayList<Object> resultArray = null;
             if (dialogId != 0 && communityId == 0) {
@@ -649,9 +656,8 @@ public class FilteredSearchView extends FrameLayout implements Theme.Colorable, 
                 if (maxDate > 0) {
                     req.max_date = (int) (maxDate / 1000);
                 }
-                if (filterAndQueryIsSame && finalQuery.equals(lastMessagesSearchString) && !messages.isEmpty()) {
-                    MessageObject lastMessage = messages.get(messages.size() - 1);
-                    req.offset_id = lastMessage.getId();
+                if (lastMessage != null) {
+                    req.offset_id = lastMessage.id;
                 } else {
                     req.offset_id = 0;
                 }
@@ -675,11 +681,10 @@ public class FilteredSearchView extends FrameLayout implements Theme.Colorable, 
                 if (maxDate > 0) {
                     req.max_date = (int) (maxDate / 1000);
                 }
-                if (filterAndQueryIsSame && finalQuery.equals(lastMessagesSearchString) && !messages.isEmpty()) {
-                    MessageObject lastMessage = messages.get(messages.size() - 1);
-                    req.offset_id = lastMessage.getId();
+                if (lastMessage != null) {
+                    req.offset_id = lastMessage.id;
                     req.offset_rate = nextSearchRate;
-                    long id = MessageObject.getPeerId(lastMessage.messageOwner.peer_id);
+                    long id = MessageObject.getPeerId(lastMessage.peer_id);
                     req.offset_peer = MessagesController.getInstance(currentAccount).getInputPeer(id);
                 } else {
                     req.offset_rate = 0;
@@ -738,9 +743,13 @@ public class FilteredSearchView extends FrameLayout implements Theme.Colorable, 
                     totalCount = res.count;
                     currentDataQuery = finalQuery;
                     int n = messageObjects.size();
+                    int hiddenCount = 0;
                     for (int i = 0; i < n; i++) {
                         MessageObject messageObject = messageObjects.get(i);
-                        if (com.radolyn.ayugram.lock.ChatLocks.hidden(messageObject)) continue;
+                        if (com.radolyn.ayugram.lock.ChatLocks.hidden(messageObject)) {
+                            hiddenCount++;
+                            continue;
+                        }
                         ArrayList<MessageObject> messageObjectsByDate = sectionArrays.get(messageObject.monthKey);
                         if (messageObjectsByDate == null) {
                             messageObjectsByDate = new ArrayList<>();
@@ -758,7 +767,13 @@ public class FilteredSearchView extends FrameLayout implements Theme.Colorable, 
                     if (messages.size() > totalCount) {
                         totalCount = messages.size();
                     }
-                    endReached = messages.size() >= totalCount;
+                    endReached = n == 0 || messages.size() >= totalCount;
+                    // without any filter search() has no second page
+                    final boolean paged = currentSearchFilter != null || communityId != 0 || dialogId != 0 || minDate != 0 || maxDate != 0;
+                    final boolean nextPage = hiddenPages.next(res.messages, n - hiddenCount, hiddenCount, paged && !endReached);
+                    if (nextPage && messages.isEmpty()) {
+                        emptyView.showProgress(true, false);
+                    }
 
                     if (messages.isEmpty()) {
                         if (currentSearchFilter != null) {
@@ -916,6 +931,9 @@ public class FilteredSearchView extends FrameLayout implements Theme.Colorable, 
                         });
                     }
                     adapter.notifyDataSetChanged();
+                    if (nextPage) {
+                        search(dialogId, communityId, minDate, maxDate, currentSearchFilter, includeFolder, finalQuery, false);
+                    }
                 });
             });
         }, (filterAndQueryIsSame && !messages.isEmpty()) ? 0 : 350);

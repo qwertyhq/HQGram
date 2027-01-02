@@ -6,9 +6,13 @@ import java.util.regex.Pattern;
 
 /** Only the server's current revision enters this selection. Local IDs never enter the prompt. */
 final class Selection {
+    private static boolean codes(long dialog) {
+        return dialog==777000 || dialog==org.telegram.messenger.UserObject.VERIFY;
+    }
+
     static boolean chat(long dialog, boolean secret, boolean locked, boolean unavailable,
                         boolean restricted, boolean managingDirect) {
-        return dialog != 0 && dialog != 777000 && !secret && !locked && !unavailable && !restricted && !managingDirect;
+        return dialog != 0 && !codes(dialog) && !secret && !locked && !unavailable && !restricted && !managingDirect;
     }
 
     /** Forum replies without a forum header belong to General; comments use their reply root. */
@@ -20,7 +24,7 @@ final class Selection {
 
     static boolean allowed(long dialog, long peer, boolean restricted, boolean deleted,
                            boolean old, boolean temporary, boolean paid, boolean service) {
-        return dialog == peer && dialog != 777000 && !restricted && !deleted && !old && !temporary && !paid && !service;
+        return dialog == peer && !codes(dialog) && !restricted && !deleted && !old && !temporary && !paid && !service;
     }
 
     private static final Pattern USERNAME = Pattern.compile("(?<![\\p{L}\\p{N}_.+%-])@[A-Za-z0-9_]+");

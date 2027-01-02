@@ -144,9 +144,10 @@ void HistoryChecks(const QString &dir) {
 		"UTF-8 limit");
 	Save(dir, records, now);
 	Check(Load(dir, now).front().details.toUtf8().size() <= 10240, "disk record cap");
-	records.clear();
-	Save(dir, records, now);
-	Check(Load(dir, now).isEmpty(), "delete history");
+	Check(RemoveHistory(dir) && Load(dir, now).isEmpty(), "delete history");
+	Check(RemoveHistory(dir), "history already absent");
+	Check(QDir(dir).mkpath(u"events.json/blocked"_s) && !RemoveHistory(dir),
+		"failed removal is reported");
 }
 
 } // namespace

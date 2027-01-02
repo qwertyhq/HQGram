@@ -2,6 +2,7 @@ package com.radolyn.ayugram.ui;
 
 import android.view.View;
 import android.widget.LinearLayout;
+import com.radolyn.ayugram.lock.ChatLocks;
 import com.radolyn.ayugram.messages.AyuMessagesController;
 import org.telegram.messenger.*;
 import org.telegram.ui.ActionBar.AlertDialog;
@@ -14,9 +15,12 @@ import java.text.DateFormat;
 import java.util.function.Consumer;
 import static org.telegram.messenger.LocaleController.getString;
 
-public final class ArchiveSearch extends AyuMessageArchive {
+public final class ArchiveSearch extends AyuMessageArchive implements NotificationCenter.NotificationCenterDelegate {
     private final long dialog, sender, from, until;
     private final String query, senderName;
+    private Set<Long> closedDialogs = Collections.emptySet();
+    private boolean locksUnavailable;
+    private int scanned;
 
     private ArchiveSearch(int slot, long dialog, long sender, long from, long until, String query, String senderName) {
         super(slot, R.string.HqFind, R.string.NoResult);
@@ -86,6 +90,34 @@ public final class ArchiveSearch extends AyuMessageArchive {
         return field;
     }
     @Override protected long archiveDialogId() { return dialog; }
+    @Override public boolean onFragmentCreate() {
+        if (!super.onFragmentCreate()) return false;
+        if (dialog == 0) {
+            refreshLocks();
+            getNotificationCenter().addObserver(this, NotificationCenter.dialogsNeedReload);
+        }
+        return true;
+    }
+    @Override public void onFragmentDestroy() {
+        if (dialog == 0) getNotificationCenter().removeObserver(this, NotificationCenter.dialogsNeedReload);
+        super.onFragmentDestroy();
+    }
+    @Override public void onResume() {
+        if (dialog == 0) refreshLocks();
+        super.onResume();
+    }
+    @Override public void didReceivedNotification(int id, int account, Object... args) {
+        if (id == NotificationCenter.dialogsNeedReload) refreshLocks();
+    }
+    private void refreshLocks() {
+        Set<Long> closed = ChatLocks.ids(currentAccount);
+        closed.removeIf(id -> !ChatLocks.closed(currentAccount, id));
+        boolean unavailable = ChatLocks.unavailable(currentAccount);
+        if (closed.equals(closedDialogs) && unavailable == locksUnavailable) return;
+        closedDialogs = closed;
+        locksUnavailable = unavailable;
+        reloadArchive();
+    }
     @Override public View createView(android.content.Context context) {
         View view = super.createView(context);
         actionBar.setSubtitle(senderName + " · " + (until == Long.MAX_VALUE ? getString(R.string.HqAnyDate)
@@ -94,11 +126,17 @@ public final class ArchiveSearch extends AyuMessageArchive {
         return view;
     }
     @Override protected int pageSize() { return 40; }
+    @Override protected int scannedRows(int visible) { return scanned; }
     @Override protected void loadMessages(int offset, int limit, Consumer<ArrayList<MessageObject>> callback) {
-        AyuMessagesController.search(currentAccount, dialog, sender, from, until, query, offset, limit, callback);
+        AyuMessagesController.search(currentAccount, dialog, sender, from, until, query, offset, limit, (rows, count) -> {
+            scanned = count;
+            callback.accept(rows);
+        });
     }
     void open(MessageObject value) {
+        if (ChatLocks.hidden(value)) return;
         presentFragment(new AyuMessageArchive(currentAccount, R.string.HqFind, R.string.NoResult) {
+            @Override protected long archiveDialogId() { return value.getDialogId(); }
             @Override protected void loadMessages(int offset, int limit, Consumer<ArrayList<MessageObject>> callback) {
                 callback.accept(new ArrayList<>(Collections.singletonList(value)));
             }

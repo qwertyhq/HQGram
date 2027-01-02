@@ -625,7 +625,8 @@ void NewsReadMark::read(
 	if (!till.fullId.peer
 		|| !IsServerMsgId(till.fullId.msg)
 		|| till.date <= 0
-		|| !NewsFeedBefore(issuedTill(), till)) {
+		|| !NewsFeedBefore(issuedTill(), till)
+		|| !AyuSettings::ghost(_session).sendReadMessages()) {
 		dropPending();
 		return;
 	}
@@ -668,7 +669,8 @@ void NewsReadMark::send() {
 		return;
 	} else if (_requestId) {
 		return;
-	} else if (!NewsFeedBefore(_mark, _pending.till)) {
+	} else if (!NewsFeedBefore(_mark, _pending.till)
+		|| !AyuSettings::ghost(_session).sendReadMessages()) {
 		dropPending();
 		return;
 	} else if (_retryTimer.isActive() || _refreshesLeft > 0) {

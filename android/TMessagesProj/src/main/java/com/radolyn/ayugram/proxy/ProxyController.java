@@ -20,8 +20,7 @@ public final class ProxyController {
     private static ProxyPolicy.Metadata metadata;
     private static ConnectivityManager connectivity;
     private static ConnectivityManager.NetworkCallback callback;
-    private static boolean lastEffective;
-    private static boolean known;
+    private static volatile Boolean lastEffective;
     private static final Runnable refresh=()->refresh(false);
     private ProxyController() {}
 
@@ -84,19 +83,25 @@ public final class ProxyController {
             connectivity=(ConnectivityManager)ApplicationLoader.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE);
         return connectivity;
     }
+    /** Only the network this app really uses counts: a VPN may be limited to other apps. */
     private static boolean vpn() {
         ConnectivityManager manager=manager();
         if (manager==null) return false;
         try {
-            for (Network network:manager.getAllNetworks()) {
-                NetworkCapabilities c=manager.getNetworkCapabilities(network);
-                if (c!=null && c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return true;
-            }
-        } catch (RuntimeException denied) { }
-        return false;
+            Network network=manager.getActiveNetwork();
+            NetworkCapabilities c=network==null?null:manager.getNetworkCapabilities(network);
+            return c!=null && c.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
+        } catch (RuntimeException denied) { return false; }
     }
     public static boolean effective(boolean chosen) { return chosen && (!option() || ProxyPolicy.effective(true,true,vpn())); }
     public static boolean paused() { return prefs().getBoolean("proxy_enabled",false) && !effective(true); }
+
+    // Manual changes and VPN callbacks must compare against the same applied route.
+    public static void onApplied(boolean enabled) { lastEffective=enabled; }
+    static boolean needsRefresh(boolean enabled) { return !Boolean.valueOf(enabled).equals(lastEffective); }
+    public static void onNetworkChanged() {
+        if (option()) refresh(false);
+    }
 
     /** Called once on application startup and whenever the global switch changes. */
     public static void onOptionChanged() {
@@ -118,8 +123,13 @@ public final class ProxyController {
             if (callback==null && manager()!=null) {
                 callback=new ConnectivityManager.NetworkCallback() {
                     @Override public void onAvailable(Network network) { changed(); }
-                    @Override public void onLost(Network network) { changed(); }
+                    @Override public void onLost(Network network) {
+                        AndroidUtilities.runOnUIThread(ProxyController::onNetworkChanged);
+                        changed();
+                    }
                     @Override public void onCapabilitiesChanged(Network network,NetworkCapabilities caps) { changed(); }
+                    // The system may have hidden the active network while the app was in the background.
+                    @Override public void onBlockedStatusChanged(Network network,boolean blocked) { if (!blocked) changed(); }
                 };
                 try {
                     NetworkRequest request=new NetworkRequest.Builder().removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
@@ -137,8 +147,7 @@ public final class ProxyController {
     private static void refresh(boolean force) {
         boolean chosen=prefs().getBoolean("proxy_enabled",false);
         boolean enabled=effective(chosen);
-        if (force || !known || enabled!=lastEffective) {
-            known=true;lastEffective=enabled;
+        if (force || needsRefresh(enabled)) {
             ConnectionsManager.setProxySettings(chosen,org.telegram.utils.proxy.ProxySettings.fromSharedPreferences(prefs()));
             NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.proxySettingsChanged);
         }

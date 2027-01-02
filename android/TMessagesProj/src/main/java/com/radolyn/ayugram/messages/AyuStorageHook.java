@@ -8,6 +8,7 @@ import java.util.List;
 
 import org.telegram.SQLite.SQLiteCursor;
 import org.telegram.SQLite.SQLiteDatabase;
+import org.telegram.messenger.DialogObject;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.UserConfig;
@@ -29,7 +30,9 @@ public final class AyuStorageHook {
         ArrayList<Integer> local = new ArrayList<>();
         ArrayList<Integer> remote = new ArrayList<>();
         for (int id : event) {
-            (AyuDeletion.isPermitted(account, did, id, event) ? local : remote).add(id);
+            if (AyuDeletion.isPermitted(account, did, id, event)) local.add(id);
+            // Outside secret chats a negative ID is our own unsent copy, for example of a video the server moved to scheduled.
+            else if (id > 0 || DialogObject.isEncryptedDialog(did)) remote.add(id);
         }
         if (!local.isEmpty() && did != 0) AyuMessagesController.purge(account, did, local, null);
         if (!local.isEmpty() && did == 0) {

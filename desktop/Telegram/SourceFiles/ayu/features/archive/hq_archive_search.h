@@ -39,6 +39,7 @@ struct SearchRow {
 	bool edited = false;
 	QString text;
 	QString mediaPath;
+	int documentType = 0;
 };
 
 struct SearchResult {

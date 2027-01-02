@@ -233,7 +233,9 @@ void Run(Mode mode) {
 		<< " concurrency=" << Peak << " elapsed_ms=" << clock.elapsed() << " ticks=" << ticks
 		<< " max_event_gap_us=" << longestGap / 1000 << " peak_rss=" << usage.ru_maxrss << std::endl;
 	// The fake model reads its large requests in the same thread.
-	assert(longestGap <= (Roomy() ? 80000000 : 10000000));
+	// A shared computer of a build service stops for a while on its own.
+	const auto slack = qEnvironmentVariableIsSet("CI") ? 20 : 1;
+	assert(longestGap <= (Roomy() ? 80000000LL : 10000000LL) * slack);
 	QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 }
 } // namespace
@@ -324,8 +326,22 @@ void MessageLoader::read(History *history, MessageReadOptions options, bool,
 	blocked.time = QDateTime::currentDateTime().addSecs(-60).toString(Qt::ISODate);
 	result.messages.push_back(std::move(blocked)); Hidden.push_back(std::move(forbidden));
 	TotalRead += count;
-	QTimer::singleShot(0, &_impl->life, [done = std::move(done), result = std::move(result)]() mutable {
+	const auto vanish = Behavior == Mode::Chosen;
+	if (vanish) {
+		auto deleted = Message();
+		deleted.id = root * 10000 + 9998;
+		deleted.text = u"DELETED BEFORE ENCODING"_q;
+		deleted.time = timestamp;
+		result.messages.push_back(std::move(deleted));
+	}
+	QTimer::singleShot(0, &_impl->life, [history, vanish, done = std::move(done), result = std::move(result)]() mutable {
+		auto item = HistoryItem();
+		if (vanish) {
+			item.source = history;
+			item.id = MsgId(result.messages.back().id);
+		}
 		done(std::move(result));
+		if (vanish) Current->changes().messages.fire({ &item });
 	});
 }
 std::function<void()> ReadNews(Main::Session *session, const ToolArguments &args,
@@ -427,6 +443,7 @@ QObject *GenerateDigest(QObject *context, QJsonArray input, QString instructions
 		}
 		const auto raw = input[0].toObject()["content"].toString();
 		assert(!raw.contains("FORBIDDEN"));
+		assert(!raw.contains("DELETED BEFORE ENCODING"));
 		const auto object = QJsonDocument::fromJson(raw.toUtf8()).object();
 		const auto data = object["data"].toArray();
 		const auto posts = Behavior == Mode::Channels || Behavior == Mode::OnlyChannels || Behavior == Mode::FewChats;

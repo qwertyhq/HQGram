@@ -10,7 +10,7 @@ import tempfile
 
 sys.dont_write_bytecode = True
 
-from hqgram_release import check_linux_archive, release_version
+from hqgram_release import check_linux_archive, linux_marker, release_version
 
 
 DESKTOP = Path(__file__).resolve().parents[2]
@@ -121,7 +121,7 @@ def write_deb(output, parts):
 
 
 def make_deb(archive, output, version, build):
-    check_linux_archive(archive)
+    check_linux_archive(archive, build)
     output.mkdir(parents=True, exist_ok=True)
     destination = output / f'HQGram-{version}-{build}-linux-amd64.deb'
     if destination.exists():
@@ -135,6 +135,11 @@ def make_deb(archive, output, version, build):
             while block := stream.read(1024 * 1024):
                 digest.update(block)
                 target.write(block)
+        with program.open('rb') as stream:
+            marker = linux_marker(build)
+            stream.seek(-len(marker), 2)
+            if stream.read() != marker:
+                raise ValueError('Linux deb executable build mismatch.')
         shared = shared_files()
         sums = {name: hashlib.md5(data, usedforsecurity=False).hexdigest()
                 for name, data in shared.items()}

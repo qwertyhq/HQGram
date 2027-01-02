@@ -29,7 +29,7 @@ public final class LocalDocument {
         params.monoForumPeer = chat.getSendMonoForumPeerId();
         params.suggestionParams = chat.getSendMessageSuggestionParams();
         params.payStars = stars;
-        SendMessagesHelper.getInstance(chat.getCurrentAccount()).sendMessage(params);
+        SendMessagesHelper.getInstance(chat.getCurrentAccount()).sendMessage(params.confirmed()); // asked before the file was made
         sent(chat);
     }
 

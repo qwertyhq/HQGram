@@ -42,6 +42,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/business/settings_chat_intro.h"
 #include "settings/sections/settings_credits.h" // BuyStarsHandler
 #include "settings/sections/settings_premium.h"
+#include "ui/boxes/confirm_box.h"
 #include "ui/chat/chat_style.h"
 #include "ui/effects/premium_stars.h"
 #include "ui/image/image_location_factory.h"
@@ -889,11 +890,33 @@ void AboutView::make(Data::ChatIntro data, bool preview) {
 			}
 		}
 	};
-	_introStickerLink = std::make_shared<LambdaClickHandler>([=] {
-		if (_sticker) {
-			_sendIntroSticker.fire_copy(_sticker);
+	const auto element = owned.get();
+	const auto sendIntro = [=](ClickContext context) {
+		const auto sticker = _sticker;
+		if (!sticker || !_sendIntroSticker.has_consumers()) {
+			return;
 		}
-	});
+		const auto send = crl::guard(element, [=] {
+			_sendIntroSticker.fire_copy(sticker);
+		});
+		if (!AyuSettings::getInstance().stickerConfirmation()) {
+			send();
+			return;
+		}
+		const auto my = context.other.value<ClickHandlerContext>();
+		if (const auto controller = my.sessionWindow.get()) {
+			controller->show(Ui::MakeConfirmBox({
+				.text = tr::ayu_ConfirmationSticker(),
+				.confirmed = [=](Fn<void()> close) {
+					close();
+					send();
+				},
+				.confirmText = tr::lng_send_button(),
+			}));
+		}
+	};
+	_introStickerLink = std::make_shared<LambdaClickHandler>(
+		crl::guard(element, sendIntro));
 	owned->data()->setCustomServiceLink(
 		std::make_shared<LambdaClickHandler>(handler));
 	owned->overrideMedia(std::make_unique<HistoryView::MediaGeneric>(
@@ -913,7 +936,6 @@ void AboutView::make(Data::ChatIntro data, bool preview) {
 		data.sticker = _helloChosen;
 	} else if (!data.sticker
 		&& !AyuSettings::getInstance().disableGreetingSticker()) {
-		const auto element = owned.get();
 		_history->session().api().premium().helloStickersUpdated(
 		) | rpl::take(1) | rpl::on_next(
 			crl::guard(element, [=] { element->repaint(); }),

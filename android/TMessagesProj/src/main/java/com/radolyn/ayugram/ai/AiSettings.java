@@ -19,7 +19,7 @@ public final class AiSettings extends AyuSettingsPage {
     private static AiSettings visible;
     private static int pending;
     private static String pendingCode="";
-    private static final int PROVIDER=11, MASCOT=12, ELSE=13;
+    private static final int PROVIDER=11, MASCOT=12, ELSE=13, RETRY_STORAGE=14;
     private static String probeResult="";
 
     static String destination(String value) {
@@ -203,6 +203,11 @@ public final class AiSettings extends AyuSettingsPage {
     }
 
     @Override protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
+        if (account.unreadable()) {
+            items.add(UItem.asShadow(getString(R.string.HqAiStorageRead)));
+            items.add(UItem.asButton(RETRY_STORAGE,getString(R.string.HqAiRetry)));
+            return;
+        }
         Provider provider=account.provider();
         items.add(UItem.asButton(PROVIDER,getString(R.string.HqAiProviderTitle),provider==null?"ChatGPT":provider.name));
         items.add(UItem.asShadow(provider==null?getString(R.string.HqAiInfo):destination(getString(R.string.HqAiIntroChat))+" "+cost()));
@@ -387,6 +392,13 @@ public final class AiSettings extends AyuSettingsPage {
     @Override protected void onClick(UItem item, View view, int position, float x, float y) {
         if (item.id>=COMMAND) { commandMenu(item.id-COMMAND); return; }
         switch (item.id) {
+            case RETRY_STORAGE:
+                Aside.make(account::retryLoad,loaded->{
+                    if (!Boolean.TRUE.equals(loaded)) { changed(R.string.HqAiStorageRead); return; }
+                    DigestManager.restore();
+                    changed(0);
+                });
+                break;
             case PROVIDER:
             case ELSE: providers(this,this::refresh); break;
             case STYLE: editor(true,-1); break;
@@ -403,7 +415,7 @@ public final class AiSettings extends AyuSettingsPage {
             case MODEL: chooseModel(this,this::refresh); break;
             case TEST: run(true); break;
             case RESET:
-                try { account.resetPermissions(0); changed(R.string.HqAiResetDone); }
+                try { ChatSession.resetPermissions(0); changed(R.string.HqAiResetDone); }
                 catch (Http.Failure e) { changed(R.string.HqAiSave); }
                 break;
             case OUT:

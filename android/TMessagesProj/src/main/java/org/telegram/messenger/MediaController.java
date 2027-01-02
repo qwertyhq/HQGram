@@ -2680,14 +2680,17 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             if (!playlistGlobalSearchParams.endReached && !playlist.isEmpty()) {
                 int currentAccount = playlist.get(0).currentAccount;
                 TLMethod<?> request;
+                TLRPC.Message lastMessage = playlistGlobalSearchParams.pages.last();
+                if (lastMessage == null) {
+                    lastMessage = playlist.get(playlist.size() - 1).messageOwner;
+                }
                 if (playlistGlobalSearchParams.dialogId != 0) {
                     final TLMethod_messages_search req = new TLMethod_messages_search();
                     req.q = playlistGlobalSearchParams.query;
                     req.limit = 20;
                     req.filter = playlistGlobalSearchParams.filter == null ? new TLGen_MessagesFilter_inputMessagesFilterEmpty() : playlistGlobalSearchParams.filter.filter;
                     req.peer = AccountInstance.getInstance(currentAccount).getMessagesController().getInputPeer(playlistGlobalSearchParams.dialogId);
-                    MessageObject lastMessage = playlist.get(playlist.size() - 1);
-                    req.offset_id = lastMessage.getId();
+                    req.offset_id = lastMessage.id;
                     if (playlistGlobalSearchParams.minDate > 0) {
                         req.min_date = (int) (playlistGlobalSearchParams.minDate / 1000);
                     }
@@ -2700,18 +2703,17 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                     req.limit = 20;
                     req.q = playlistGlobalSearchParams.query;
                     req.filter = playlistGlobalSearchParams.filter.filter;
-                    MessageObject lastMessage = playlist.get(playlist.size() - 1);
-                    req.offset_id = lastMessage.getId();
+                    req.offset_id = lastMessage.id;
                     req.offset_rate = playlistGlobalSearchParams.nextSearchRate;
                     req.flags |= 1;
                     req.folder_id = playlistGlobalSearchParams.folderId;
                     long id;
-                    if (lastMessage.messageOwner.peer_id.channel_id != 0) {
-                        id = -lastMessage.messageOwner.peer_id.channel_id;
-                    } else if (lastMessage.messageOwner.peer_id.chat_id != 0) {
-                        id = -lastMessage.messageOwner.peer_id.chat_id;
+                    if (lastMessage.peer_id.channel_id != 0) {
+                        id = -lastMessage.peer_id.channel_id;
+                    } else if (lastMessage.peer_id.chat_id != 0) {
+                        id = -lastMessage.peer_id.chat_id;
                     } else {
-                        id = lastMessage.messageOwner.peer_id.user_id;
+                        id = lastMessage.peer_id.user_id;
                     }
                     req.offset_peer = MessagesController.getInstance(currentAccount).getInputPeer(id);
                     if (playlistGlobalSearchParams.minDate > 0) {
@@ -2739,8 +2741,13 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                     MessagesController.getInstance(currentAccount).putChats(res.chats, false);
                     int n = res.messages.size();
                     int addedCount = 0;
+                    int hiddenCount = 0;
                     for (int i = 0; i < n; i++) {
                         MessageObject messageObject = new MessageObject(currentAccount, res.messages.get(i), false, true);
+                        if (com.radolyn.ayugram.lock.ChatLocks.hidden(messageObject)) {
+                            hiddenCount++;
+                            continue;
+                        }
                         if (messageObject.isVoiceOnce()) continue;
                         if (playlistMap.containsKey(messageObject.getId())) {
                             continue;
@@ -2751,12 +2758,16 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                     }
                     sortPlaylist();
                     loadingPlaylist = false;
-                    playlistGlobalSearchParams.endReached = playlist.size() == playlistGlobalSearchParams.totalCount;
+                    playlistGlobalSearchParams.endReached = n == 0 || playlist.size() == playlistGlobalSearchParams.totalCount;
+                    boolean nextPage = playlistGlobalSearchParams.pages.next(res.messages, addedCount, hiddenCount, !playlistGlobalSearchParams.endReached);
                     if (SharedConfig.shuffleMusic) {
                         buildShuffledPlayList();
                     }
                     if (addedCount != 0) {
                         NotificationCenter.getInstance(playingMessageObject.currentAccount).postNotificationName(NotificationCenter.moreMusicDidLoad, addedCount);
+                    }
+                    if (nextPage) {
+                        loadMoreMusic();
                     }
                 }));
             }
@@ -6830,6 +6841,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         public boolean endReached;
         public int nextSearchRate;
         public int folderId;
+        final com.radolyn.ayugram.lock.HiddenPages pages = new com.radolyn.ayugram.lock.HiddenPages();
 
         public ReactionsLayoutInBubble.VisibleReaction reaction;
 

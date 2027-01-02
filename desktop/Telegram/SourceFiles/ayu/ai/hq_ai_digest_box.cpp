@@ -716,7 +716,8 @@ void FillList(
 			})->setObjectName(u"assistant-digest-enabled"_q);
 		if (source == u"folder"_q) {
 			AddDetail(row, currentName.isEmpty()
-				? Text("The folder was deleted.", "Папка удалена.")
+				? Text("The folder was deleted or replaced. Digest paused.",
+					"Папка удалена или заменена. Сводка приостановлена.")
 				: Text("Folder “%1”", "Папка «%1»").arg(ToolMessageText(currentName)));
 		} else if (source == u"chats"_q) {
 			AddDetail(row, Text("Chosen chats: %1", "Выбранные чаты: %1")

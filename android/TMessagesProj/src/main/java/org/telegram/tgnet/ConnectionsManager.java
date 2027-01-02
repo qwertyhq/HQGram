@@ -637,6 +637,11 @@ public class ConnectionsManager extends BaseController {
         native_setUserId(currentAccount, id);
     }
 
+    public static void checkConnectionIfCreated(int account) {
+        ConnectionsManager manager = Instance[account];
+        if (manager != null) manager.checkConnection();
+    }
+
     public void checkConnection() {
         byte selectedStrategy = getIpStrategy();
         if (BuildVars.LOGS_ENABLED) {
@@ -653,8 +658,11 @@ public class ConnectionsManager extends BaseController {
     public void init(int version, int layer, int apiId, String deviceModel, String systemVersion, String appVersion, String langCode, String systemLangCode, String configPath, String logPath, String regId, String cFingerprint, int timezoneOffset, long userId, boolean userPremium, boolean enablePushConnection) {
         final SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("mainconfig", Activity.MODE_PRIVATE);
         final ProxySettings proxySettings = ProxySettings.fromSharedPreferences(preferences);
-        if (com.radolyn.ayugram.proxy.ProxyController.effective(preferences.getBoolean("proxy_enabled", false)) && proxySettings.isValid()) {
-            if (proxySettings.getType() == ProxySettings.Type.WEB) {
+        if (com.radolyn.ayugram.proxy.ProxyController.effective(preferences.getBoolean("proxy_enabled", false))) {
+            if (!proxySettings.isValid()) {
+                // Use the same local fallback as a failed web proxy, never a direct route.
+                native_setProxySettings(currentAccount, "127.0.0.1", 9, "", "", "");
+            } else if (proxySettings.getType() == ProxySettings.Type.WEB) {
                 int localPort = WebProxyTransport.start(proxySettings.getAddress(), proxySettings.getSecret());
                 native_setProxySettings(currentAccount, "127.0.0.1", localPort != 0 ? localPort : 9, "", "",
                         proxySettings.getSecret());
@@ -942,8 +950,9 @@ public class ConnectionsManager extends BaseController {
 
     public static void setProxySettings(boolean enabled, ProxySettings settings) {
         enabled = com.radolyn.ayugram.proxy.ProxyController.effective(enabled);
-        String address = "";
-        int port = 0;
+        // Keep an enabled but invalid proxy off the direct route.
+        String address = "127.0.0.1";
+        int port = 9;
         String username = "";
         String password = "";
         String secret = "";
@@ -970,7 +979,7 @@ public class ConnectionsManager extends BaseController {
 
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
             if (Instance[a] == null) continue;
-            if (enabled && settings != null && settings.isValid()) {
+            if (enabled) {
                 native_setProxySettings(a, address, port, username, password, secret);
             } else {
                 native_setProxySettings(a, "", 1080, "", "", "");
@@ -980,6 +989,7 @@ public class ConnectionsManager extends BaseController {
                 accountInstance.getMessagesController().checkPromoInfo(true);
             }
         }
+        com.radolyn.ayugram.proxy.ProxyController.onApplied(enabled);
     }
 
     public static native void native_switchBackend(int currentAccount, boolean restart);

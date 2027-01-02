@@ -23,7 +23,9 @@
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_components.h"
+#include "history/history_item_edition.h"
 #include "main/main_session.h"
+#include "storage/cache/storage_cache_database.h"
 
 namespace AyuMessages {
 namespace {
@@ -43,11 +45,34 @@ template <typename DerivedMessage>
 	return ID(session->userId().bare & PeerId::kChatTypeMask);
 }
 
-struct Attachment {
-	QString source;
-	QString name;
-	QByteArray bytes;
-};
+using Ayu::Archive::Attachment;
+
+Fn<QByteArray()> LocalBytes(
+		not_null<HistoryItem*> item,
+		const Storage::Cache::Key &key,
+		QByteArray bytes,
+		int64 size) {
+	if (!bytes.isEmpty()) {
+		return [bytes = std::move(bytes)] { return bytes; };
+	} else if (!key) {
+		return {};
+	}
+	const auto ready = std::make_shared<TimedCountDownLatch>(1);
+	const auto result = std::make_shared<QByteArray>();
+	const auto deadline = crl::now() + 5000;
+	item->history()->owner().cache().get(key, [=](QByteArray &&value) {
+		if (!value.startsWith("partial:") && (size <= 0 || value.size() == size)) {
+			*result = std::move(value);
+		}
+		ready->countDown();
+	});
+	// Only the archive queue waits, keeping saves ordered with account clears.
+	return [=] {
+		return ready->await(std::chrono::milliseconds(deadline - crl::now()))
+			? *result
+			: QByteArray();
+	};
+}
 
 Attachment Map(not_null<HistoryItem*> item, AyuMessageBase &message) {
 	auto attachment = Attachment();
@@ -58,7 +83,7 @@ Attachment Map(not_null<HistoryItem*> item, AyuMessageBase &message) {
 	message.groupedId = item->groupId().raw();
 	message.peerId = item->history()->peer->id.value & PeerId::kChatTypeMask;
 	message.fromId = item->from()->id.value & PeerId::kChatTypeMask;
-	if (item->topic()) {
+	if (item->history()->isForum()) {
 		message.topicId = item->topicRootId().bare;
 	} else {
 		message.topicId = 0;
@@ -97,26 +122,38 @@ Attachment Map(not_null<HistoryItem*> item, AyuMessageBase &message) {
 
 	message.mediaPath.clear();
 	if (const auto media = item->media()) {
-		if (const auto document = media->document()) {
+		if (const auto document = media->document()
+			; document && !document->isSecretFile()) {
+			message.documentType = int(document->isVideoFile() || document->isVideoMessage()
+				? ArchiveMedia::Video
+				: ArchiveMedia::File);
 			attachment.source = document->filepath();
 			attachment.name = Ayu::Archive::Budget::FileName(
 				document->id,
 				document->filename(),
 				false);
-			if (attachment.source.isEmpty()) {
-				if (const auto view = document->activeMediaView()) {
-					attachment.bytes = view->bytes();
-				}
+			if (attachment.source.isEmpty() || document->saveToCache()) {
+				const auto view = document->activeMediaView();
+				attachment.read = LocalBytes(
+					item,
+					document->cacheKey(),
+					view ? view->bytes() : QByteArray(),
+					document->size);
 			}
-		} else if (const auto photo = media->photo()) {
+		} else if (const auto photo = media->photo()
+			; photo && !photo->isSecret()) {
 			attachment.name = Ayu::Archive::Budget::FileName(photo->id, {}, true);
-			if (const auto view = photo->activeMediaView()) {
-				attachment.bytes = view->imageBytes(Data::PhotoSize::Large);
-			}
+			message.documentType = int(ArchiveMedia::Photo);
+			const auto large = Data::PhotoSize::Large;
+			const auto view = photo->activeMediaView();
+			attachment.read = LocalBytes(
+				item,
+				photo->location(large).file().cacheKey(),
+				view ? view->imageBytes(large) : QByteArray(),
+				photo->imageByteSize(large));
 		}
 	}
 	// message.hqThumbPath
-	message.documentType = 0; // document type none
 	// message.documentSerialized
 	// message.thumbsSerialized
 	// message.documentAttributesSerialized
@@ -132,17 +169,14 @@ void addEditedMessage(not_null<HistoryItem*> item) {
 	}
 	auto message = EditedMessage();
 	const auto attachment = Map(item, message);
-	Ayu::Archive::PreserveAttachment(
+	Ayu::Archive::PreserveAttachments(
 		message.userId,
 		Ayu::Archive::LimitMiB(&item->history()->session()),
-		attachment.source,
-		attachment.name,
-		attachment.bytes,
-		[message](QString path) mutable {
-			message.mediaPath = path.toStdString();
-			if (!message.text.empty() || !message.mediaPath.empty()) {
-				AyuDatabase::addEditedMessage(message);
-			}
+		{ attachment },
+		[message](std::vector<std::string> paths) mutable {
+			message.mediaPath = std::move(paths.front());
+			return (!message.text.empty() || message.documentType)
+				&& AyuDatabase::addEditedMessage(message);
 		});
 }
 
@@ -167,19 +201,93 @@ std::vector<AyuMessageBase> getEditedMessages(
 		totalLimit));
 }
 
-bool hasRevisions(not_null<HistoryItem*> item) {
-	if (item->history()->peer->isSecretChat() || AyuLock::Closed(item->history()->peer)) {
-		return false;
+bool attachmentChanged(
+		not_null<HistoryItem*> item,
+		const HistoryMessageEdition &edit) {
+	const auto media = item->media();
+	const auto next = edit.mtpMedia;
+	if (!media || media->webpage()) {
+		return next && (next->type() == mtpc_messageMediaPhoto
+			|| next->type() == mtpc_messageMediaDocument);
 	}
-	const auto userId = SessionUserId(&item->history()->session());
-	const auto dialogId = getDialogIdFromPeer(item->history()->peer);
-	const auto msgId = item->id.bare;
+	if (const auto photo = media->photo()) {
+		if (!next || next->type() != mtpc_messageMediaPhoto) {
+			return true;
+		}
+		const auto data = next->c_messageMediaPhoto().vphoto();
+		return !data || data->type() != mtpc_photo
+			|| PhotoId(data->c_photo().vid().v) != photo->id;
+	} else if (const auto document = media->document()) {
+		if (!next || next->type() != mtpc_messageMediaDocument) {
+			return true;
+		}
+		const auto data = next->c_messageMediaDocument().vdocument();
+		return !data || data->type() != mtpc_document
+			|| DocumentId(data->c_document().vid().v) != document->id;
+	}
+	return false;
+}
 
-	return AyuDatabase::hasRevisions(userId, dialogId, msgId);
+void requestRevisions(not_null<HistoryItem*> item, Fn<void(bool)> done) {
+	const auto peer = item->history()->peer;
+	if (peer->isSecretChat() || AyuLock::Closed(peer)) {
+		return;
+	}
+	const auto userId = SessionUserId(&peer->session());
+	const auto dialogId = getDialogIdFromPeer(peer);
+	const auto msgId = item->id.bare;
+	Ayu::Archive::QueueTask([=] {
+		const auto has = AyuDatabase::hasRevisions(userId, dialogId, msgId);
+		crl::on_main([=] { done(has); });
+	});
 }
 
 void removeEditedMessage(ID fakeId) {
 	Ayu::Archive::QueueTask([=] { AyuDatabase::removeEditedMessage(fakeId); });
+}
+
+void addDeletedMessages(const std::vector<not_null<HistoryItem*>> &items) {
+	if (items.empty() || !isMessageSavable(items.front())) {
+		return;
+	}
+	const auto history = items.front()->history();
+	const auto userId = SessionUserId(&history->session());
+	const auto limit = Ayu::Archive::LimitMiB(&history->session());
+	auto batch = std::vector<DeletedMessage>();
+	auto files = std::vector<Attachment>();
+	const auto flush = [&] {
+		if (batch.empty()) {
+			return;
+		}
+		Ayu::Archive::PreserveAttachments(
+			userId,
+			limit,
+			std::move(files),
+			[messages = std::move(batch)](std::vector<std::string> paths) mutable {
+				for (auto i = size_t(0); i != messages.size(); ++i) {
+					messages[i].mediaPath = std::move(paths[i]);
+				}
+				return AyuDatabase::addDeletedMessages(messages);
+			});
+		batch.clear();
+		files.clear();
+	};
+	for (const auto item : items) {
+		if (item->history() != history || !item->isRegular()
+			|| item->isDeleted() || item->isService()) {
+			continue;
+		}
+		auto message = DeletedMessage();
+		auto attachment = Map(item, message);
+		if (!message.text.empty() || message.documentType) {
+			batch.push_back(std::move(message));
+			files.push_back(std::move(attachment));
+			if (batch.size() == 128) {
+				flush();
+			}
+		}
+	}
+	flush();
 }
 
 void addDeletedMessage(not_null<HistoryItem*> item) {
@@ -188,17 +296,14 @@ void addDeletedMessage(not_null<HistoryItem*> item) {
 	}
 	auto message = DeletedMessage();
 	const auto attachment = Map(item, message);
-	Ayu::Archive::PreserveAttachment(
+	Ayu::Archive::PreserveAttachments(
 		message.userId,
 		Ayu::Archive::LimitMiB(&item->history()->session()),
-		attachment.source,
-		attachment.name,
-		attachment.bytes,
-		[message](QString path) mutable {
-			message.mediaPath = path.toStdString();
-			if (!message.text.empty() || !message.mediaPath.empty()) {
-				AyuDatabase::addDeletedMessage(message);
-			}
+		{ attachment },
+		[message](std::vector<std::string> paths) mutable {
+			message.mediaPath = std::move(paths.front());
+			return (!message.text.empty() || message.documentType)
+				&& AyuDatabase::addDeletedMessage(message);
 		});
 }
 

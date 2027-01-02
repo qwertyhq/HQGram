@@ -161,8 +161,8 @@ QString Disclosure(Provider provider) {
 	const auto host = provider.base.host();
 	if (provider.local || provider.base.scheme() == u"http"_q) {
 		return (QHostAddress(host).isLoopback() || host == u"localhost"_q)
-			? Text("Nothing leaves this computer.", "Ничего не уходит с этого компьютера.")
-			: Text("Sent to %1 on your network.", "Уходит на %1 в вашей сети.").arg(host);
+			? Text("Requests go to a server on this computer.", "Запросы получает сервер на этом компьютере.")
+			: Text("Requests go to %1. Check the address before connecting.", "Запросы получит сервер %1. Проверьте адрес перед подключением.").arg(host);
 	}
 	return Text("Sent to %1.", "Уходит в %1.").arg(Recipient(provider));
 }

@@ -8,10 +8,13 @@ import com.google.re2j.Pattern;
 
 public final class AyuFilterSet {
     public static final int MAX_RULES = 50;
+    /** A busy phone makes any rule slow once. Only a rule that is slow every time is too heavy. */
+    static final int SLOW_IN_A_ROW = 20;
     private static final class Compiled {
         final AyuFilterRule rule;
         final Pattern expression;
         volatile boolean stopped;
+        volatile int slow;
         Compiled(AyuFilterRule rule) {
             this.rule = rule;
             try { expression = AyuRegex.compile(rule.expression, rule.caseSensitive); }
@@ -41,16 +44,27 @@ public final class AyuFilterSet {
     }
 
     public boolean hides(long dialogId, CharSequence text) {
+        return Boolean.TRUE.equals(match(dialogId, text));
+    }
+
+    /** Null means that the time ran out before every rule had its say, so the message may be asked about again. */
+    Boolean match(long dialogId, CharSequence text) {
         if (text == null || text.length() == 0) return false;
+        boolean unsure = false;
         long deadline = System.nanoTime() + 8_000_000L;
         for (Compiled value : compiled) {
             AyuFilterRule rule = value.rule;
             if (value.stopped || rule.dialogId != 0 && rule.dialogId != dialogId || rule.excludedDialogs.contains(dialogId)) continue;
             try {
-                if (AyuRegex.matches(value.expression, text)) return true;
-            } catch (AyuRegex.Limit | IllegalArgumentException | StackOverflowError e) { value.stopped = true; }
-            if (System.nanoTime() > deadline) return false;
+                boolean found = AyuRegex.matches(value.expression, text);
+                value.slow = 0;
+                if (found) return true;
+            } catch (AyuRegex.Limit e) {
+                unsure = true;
+                if (++value.slow >= SLOW_IN_A_ROW) value.stopped = true;
+            } catch (IllegalArgumentException | StackOverflowError e) { value.stopped = true; }
+            if (System.nanoTime() > deadline) return null;
         }
-        return false;
+        return unsure ? null : false;
     }
 }

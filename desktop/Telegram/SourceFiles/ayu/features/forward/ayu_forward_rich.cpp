@@ -115,50 +115,31 @@ void collectMedia(
 }
 
 [[nodiscard]] RichMedia reuploadMedia(
-		not_null<Main::Session*> session,
-		not_null<PeerData*> peer,
+		const base::weak_ptr<Main::Session> &session,
+		not_null<History*> history,
 		Data::FileOrigin origin,
 		const RichMedia &source,
 		const Fn<bool()> &cancelled) {
 	auto result = RichMedia();
-
-	const auto ensureUploaded = [&](
-			const QString &path,
-			int64 expected,
-			const Fn<void()> &load,
-			SendMediaType type,
-			bool forceFile) {
-		const auto ready = [&]
-		{
-			const auto size = AyuSync::fileSize(path);
-			return size > 0 && size >= expected;
-		};
-		if (!ready()) {
-			load();
-			if (!ready()) {
-				return AyuSync::UploadedFile();
-			}
-		}
-		return AyuSync::uploadFileSync(session, peer, path, type, forceFile);
-	};
 
 	for (const auto &[id, photo] : source.photos) {
 		if (cancelled()) {
 			return result;
 		}
 
-		const auto uploaded = ensureUploaded(
-			AyuSync::filePath(session, photo),
-			photo->imageByteSize(Data::PhotoSize::Large),
-			[&] {
-				AyuSync::loadPhotoSync(
-					session,
-					photo,
-					origin,
-					cancelled);
-			},
+		const auto path = AyuSync::loadPhotoSync(
+			session,
+			photo,
+			origin,
+			cancelled);
+		const auto uploaded = AyuSync::uploadFileSync(
+			session,
+			history,
+			path,
 			SendMediaType::Photo,
-			false);
+			false,
+			QString(),
+			cancelled);
 		if (uploaded.photo) {
 			result.photos.emplace(id, uploaded.photo);
 		} else {
@@ -172,29 +153,33 @@ void collectMedia(
 			return result;
 		}
 
-		const auto playable = document->isVideoFile()
-			|| document->isGifv()
-			|| document->isSong()
-			|| document->isAudioFile()
-			|| document->isVoiceMessage();
+		auto playable = false;
+		auto filename = QString();
+		const auto alive = AyuSync::withSession(session, [&](
+				not_null<Main::Session*>) {
+			playable = document->isVideoFile()
+				|| document->isGifv()
+				|| document->isSong()
+				|| document->isAudioFile()
+				|| document->isVoiceMessage();
+			filename = AyuSync::documentFileName(document);
+		});
+		if (!alive) {
+			return result;
+		}
 		const auto path = AyuSync::loadDocumentSync(
 			session,
 			document,
 			origin,
 			cancelled);
-		const auto pathInfo = QFileInfo(path);
-		auto uploaded = AyuSync::UploadedFile();
-		if (!path.isEmpty()
-			&& pathInfo.isFile()
-			&& pathInfo.size() == document->size) {
-			uploaded = AyuSync::uploadFileSync(
-				session,
-				peer,
-				path,
-				SendMediaType::File,
-				!playable,
-				AyuSync::documentFileName(document));
-		}
+		const auto uploaded = AyuSync::uploadFileSync(
+			session,
+			history,
+			path,
+			SendMediaType::File,
+			!playable,
+			filename,
+			cancelled);
 		if (uploaded.document) {
 			result.documents.emplace(id, uploaded.document);
 		} else {
@@ -204,16 +189,6 @@ void collectMedia(
 	}
 
 	return result;
-}
-
-[[nodiscard]] bool runOnMainSync(Fn<void()> callback) {
-	auto latch = std::make_shared<TimedCountDownLatch>(1);
-	crl::on_main([latch, callback = std::move(callback)]
-	{
-		callback();
-		latch->countDown();
-	});
-	return latch->await(std::chrono::minutes(1));
 }
 
 void sanitizeRichText(Iv::RichPage::RichText &text) {
@@ -402,11 +377,16 @@ void pruneBlocks(
 } // namespace
 
 bool forwardRichMessage(
-		not_null<Main::Session*> session,
+		const base::weak_ptr<Main::Session> &session,
 		FullMsgId itemId,
 		const Api::SendAction &action,
 		Fn<bool()> cancelled) {
-	if (peerIsSecretChat(itemId.peer) || action.history->peer->isSecretChat()) {
+	auto allowed = false;
+	AyuSync::withSession(session, [&](not_null<Main::Session*>) {
+		allowed = !peerIsSecretChat(itemId.peer)
+			&& !action.history->peer->isSecretChat();
+	});
+	if (!allowed) {
 		return false;
 	}
 	if (!cancelled) {
@@ -415,7 +395,10 @@ bool forwardRichMessage(
 		};
 	}
 
-	const auto source = AyuSync::loadFullRichPageSync(session, itemId);
+	const auto source = AyuSync::loadFullRichPageSync(
+		session,
+		itemId,
+		cancelled);
 	if (!source || cancelled()) {
 		return false;
 	}
@@ -428,15 +411,15 @@ bool forwardRichMessage(
 	};
 	const auto prepared = std::make_shared<PrepareState>();
 
-	const auto preparedOk = runOnMainSync([=]
-	{
+	const auto preparedOk = AyuSync::withSession(session, [=](
+			not_null<Main::Session*> strong) {
 		prepared->page = *source;
 		prepared->page.part = false;
 		prepared->page.views = 0;
-		prepared->premiumBlocked = !session->premium()
+		prepared->premiumBlocked = !strong->premium()
 			&& Iv::RichPageUsesPremiumFormatting(prepared->page);
 		if (!prepared->premiumBlocked) {
-			collectMedia(session, prepared->page.blocks, prepared->media);
+			collectMedia(strong, prepared->page.blocks, prepared->media);
 		}
 	});
 	if (!preparedOk || prepared->premiumBlocked || cancelled()) {
@@ -445,7 +428,7 @@ bool forwardRichMessage(
 
 	const auto uploaded = reuploadMedia(
 		session,
-		action.history->peer,
+		action.history,
 		itemId,
 		prepared->media,
 		cancelled);
@@ -454,14 +437,14 @@ bool forwardRichMessage(
 	}
 
 	const auto serialized = std::make_shared<std::optional<MTPInputRichMessage>>();
-	const auto serializedOk = runOnMainSync([=]
-	{
-		pruneBlocks(session, prepared->page.blocks, uploaded);
+	const auto serializedOk = AyuSync::withSession(session, [=](
+			not_null<Main::Session*> strong) {
+		pruneBlocks(strong, prepared->page.blocks, uploaded);
 		if (prepared->page.blocks.empty()) {
 			return;
 		}
 		const auto result = Iv::SerializeInputRichMessage(
-			session,
+			strong,
 			prepared->page,
 			Iv::SerializeInputRichMessageMode::FinalSubmit);
 		if (result.status == Iv::SerializeInputRichMessageStatus::Success) {
@@ -472,7 +455,11 @@ bool forwardRichMessage(
 		return false;
 	}
 
-	return AyuSync::sendRichMessageSync(session, **serialized, action);
+	return AyuSync::sendRichMessageSync(
+		session,
+		**serialized,
+		action,
+		cancelled);
 }
 
 } // namespace AyuForward

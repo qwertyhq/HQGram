@@ -22,6 +22,9 @@ namespace AyuLock {
 	auto result = Ayu::Archive::Visibility();
 	result.failed = Failed(session);
 	for (const auto peerId : ClosedIds(session)) {
+		if (peerIsSecretChat(peerId)) {
+			continue;
+		}
 		const auto bare = ID(peerId.value & PeerId::kChatTypeMask);
 		result.dialogs.insert(peerId.is<UserId>() ? bare : -bare);
 	}

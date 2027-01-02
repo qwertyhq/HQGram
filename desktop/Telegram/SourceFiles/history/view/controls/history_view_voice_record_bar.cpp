@@ -3410,7 +3410,8 @@ void VoiceRecordBar::lockRecognizer() {
 		_settingsBox = _show->show(Box(Settings::DictationBox, _show));
 	};
 	const auto peer = _recordingPeer ? _recordingPeer : currentPeer();
-	const auto allowAi = peer && !peer->isSecretChat();
+	// A text only bar belongs to the assistant and has no chat behind it.
+	const auto allowAi = _textOnly || (peer && !peer->isSecretChat());
 	_liveText = std::make_unique<VoiceLiveText>(
 		_outerContainer,
 		_show,

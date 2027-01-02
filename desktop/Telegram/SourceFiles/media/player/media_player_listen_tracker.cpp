@@ -8,8 +8,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/player/media_player_listen_tracker.h"
 
 #include "apiwrap.h"
+#include "ayu/ayu_settings.h"
+#include "ayu/hq_ghost.h"
 #include "data/data_document.h"
 #include "data/data_file_origin.h"
+#include "data/data_session.h"
 #include "main/main_session.h"
 #include "media/audio/media_audio.h"
 
@@ -72,6 +75,14 @@ void MusicListenTracker::report() {
 	const auto contextId = base::take(_contextId);
 	const auto duration = static_cast<int>(base::take(_listenedMs) / 1000);
 	if (!document || duration < kReportDurationSecondsMin) {
+		return;
+	}
+
+	const auto session = &document->session();
+	const auto peer = session->data().peerLoaded(contextId.peer);
+	if (peer
+		? AyuGhost::hideRead(peer)
+		: !AyuSettings::ghost(session).sendReadMessages()) {
 		return;
 	}
 

@@ -702,6 +702,7 @@ public class SimBindController extends BaseController {
         frozen = value;
         ConnectionsManager.native_setSimBindFrozen(currentAccount, value);
         saveState();
+        AndroidUtilities.runOnUIThread(() -> com.radolyn.ayugram.notifications.AccountNotifications.refreshSimState(currentAccount));
         postChanged();
         if (!value) {
             log("unfrozen");

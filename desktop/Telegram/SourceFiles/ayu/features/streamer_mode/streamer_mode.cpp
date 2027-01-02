@@ -11,6 +11,8 @@
 #include "core/application.h"
 #include "window/window_controller.h"
 
+#include <QtCore/QEvent>
+#include <QtCore/QPointer>
 #include <QtCore/QVariant>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QWidget>
@@ -34,6 +36,39 @@ void SetWindowCaptureExcluded(QWidget *widget, bool excluded) {
 	window->setProperty(kHiddenProperty, excluded);
 }
 
+// Exists only while the mode is on. Hides the windows that are shown later:
+// panels, tooltips and separate windows do not ask for it themselves. The
+// event comes when the native window is already created, but not visible yet.
+class ShownWindowsFilter final : public QObject {
+public:
+	using QObject::QObject;
+
+protected:
+	bool eventFilter(QObject *object, QEvent *event) override {
+		const auto type = event->type();
+		if ((type == QEvent::Show || type == QEvent::WinIdChange)
+			&& object->isWidgetType()) {
+			const auto widget = static_cast<QWidget*>(object);
+			if (widget->isWindow() && widget->internalWinId()) {
+				SetWindowCaptureExcluded(widget, true);
+			}
+		}
+		return QObject::eventFilter(object, event);
+	}
+
+};
+
+QPointer<ShownWindowsFilter> WindowsFilter;
+
+void SetWindowsFilterEnabled(bool enabled) {
+	if (!enabled) {
+		delete WindowsFilter.data();
+	} else if (!WindowsFilter) {
+		WindowsFilter = new ShownWindowsFilter(qApp);
+		qApp->installEventFilter(WindowsFilter.data());
+	}
+}
+
 } // namespace
 
 bool updateProtection(QWidget *window, bool enabled) {
@@ -42,6 +77,7 @@ bool updateProtection(QWidget *window, bool enabled) {
 }
 
 void apply(bool enabled) {
+	SetWindowsFilterEnabled(enabled);
 	Core::App().enumerateWindows([=](not_null<Window::Controller*> window) {
 		SetWindowCaptureExcluded(window->widget(), enabled);
 	});
@@ -61,6 +97,8 @@ void apply(bool enabled) {
 }
 
 void hideWidgetWindow(QWidget *widget) {
+	// At the start apply() is not called if the mode is already on.
+	SetWindowsFilterEnabled(true);
 	SetWindowCaptureExcluded(widget, true);
 }
 

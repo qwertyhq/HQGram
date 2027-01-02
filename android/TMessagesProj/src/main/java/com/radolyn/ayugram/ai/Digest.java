@@ -20,7 +20,7 @@ final class Digest {
     /** Given by the owner. An empty one is shown as the folder, the chosen chats or the News tab. */
     String name="";
     String conversationId=id;
-    long owner,lastSuccess;
+    long owner,lastSuccess,folderGeneration;
     int slot=-1,folderId,failures,revision;
     Conversation links=new Conversation();
     String manual="";
@@ -171,6 +171,22 @@ final class Digest {
         activated=now;
         enabled=true;
         failures=0;
+    }
+
+    boolean sameFolder(long generation) {
+        return folderId>1 && folderGeneration==generation;
+    }
+
+    // A one-off approval never grants permission for the next scheduled run.
+    void confirmSchedule(Digest old) {
+        if ("run_now".equals(change)) {
+            scheduled=old!=null && old.scheduled;
+            enabled=scheduled && old.enabled && provider.equals(old.provider);
+            manual=UUID.randomUUID().toString();
+            retried=false;retryUntil=0;disclosed=false;
+        } else {
+            enabled=scheduled && (!"edit".equals(change) || old==null || old.enabled);
+        }
     }
 
     boolean pauseForProvider(String identity) {

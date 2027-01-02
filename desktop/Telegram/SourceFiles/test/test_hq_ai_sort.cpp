@@ -131,8 +131,10 @@ QSet<History*> Matched(const QJsonObject &result, const HqAi::ToolLabels &labels
 	auto seen = QSet<History*>();
 	for (const auto &value : result[field].toArray()) {
 		const auto record = value.toObject();
-		assert(record["chat"].isString() && record["title"].isString() && record["kind"].isString());
-		const auto chat = labels.history(record["chat"].toString());
+		// Only the labels are left when the model has refused long requests.
+		const auto label = value.isString() ? value.toString() : record["chat"].toString();
+		assert(value.isString() ? (LearnedLimit > 0) : record["title"].isString());
+		const auto chat = labels.history(label);
 		assert(chat && !seen.contains(chat));
 		seen.insert(chat);
 	}
@@ -156,6 +158,9 @@ void Bench(int count) {
 	assert(result["complete"].toBool() && result["not_looked"] == 0);
 	const auto matches = Matched(result, fixture.labels);
 	assert(matches.size() == 37);
+	for (const auto &match : result["matches"].toArray()) {
+		assert(match.toObject()["kind"].isString());
+	}
 	for (auto i = 0; i != 37; ++i) assert(matches.contains(fixture.chats[i]));
 	assert(Calls >= (count + 99) / 100 && PreviewCalls == (count + 99) / 100);
 	assert(PeakInFlight <= 3 && PreviewPeak <= 4 && ticks > 1);
@@ -204,6 +209,7 @@ History *ToolLabels::history(const QString &label) const {
 	const auto n = label.startsWith('c') ? label.mid(1).toInt() : 0;
 	return n > 0 && n <= int(chats.size()) ? chats[n - 1] : nullptr;
 }
+QString ChatTitle(History *history, bool) { return history->peer->title; }
 QJsonObject SortMetadata(Main::Session *, History *history) {
 	return {{"title", history->peer->title}, {"kind", "channel"},
 		{"description", QString(200, 'd')}, {"folders", QJsonArray{}},
@@ -476,7 +482,13 @@ int main(int argc, char **argv) {
 		assert(PreviewCalls == 0 && Matched(result, fixture.labels).size() == 20);
 		for (const auto &request : Requests) {
 			const auto data = QJsonDocument::fromJson(request.toObject()["content"].toString().toUtf8()).object();
-			for (const auto &chat : data["chats"].toArray()) assert(!chat.toObject().contains("messages"));
+			for (const auto &chat : data["chats"].toArray()) {
+				const auto row = chat.toObject();
+				assert(row.size() == 2 && row["number"].isDouble() && row["title"].isString());
+			}
+		}
+		for (const auto &match : result["matches"].toArray()) {
+			assert(match.toObject().size() == 2);
 		}
 	}
 	Pump();

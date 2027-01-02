@@ -2302,7 +2302,18 @@ ShareBox::SubmitCallback ShareBox::DefaultForwardCallback(
 				auto actions = std::vector<Api::SendAction>();
 				actions.reserve(result.size());
 				for (const auto thread : result) {
-					actions.emplace_back(thread, options);
+					if (!comment.text.isEmpty()) {
+						auto message = Api::MessageToSend(
+							Api::SendAction::FromOutsideChat(
+								thread,
+								options));
+						message.textWithTags = comment;
+						api.sendMessage(std::move(message));
+					}
+					// The unsent text in the chat stays.
+					actions.push_back(Api::SendAction::FromOutsideChat(
+						thread,
+						options));
 				}
 				const auto forward = full
 					? AyuForward::forwardMessages

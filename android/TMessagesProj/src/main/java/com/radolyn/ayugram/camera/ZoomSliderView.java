@@ -31,9 +31,11 @@ import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
 import android.graphics.RectF;
 import android.graphics.Shader;
+import android.os.Build;
 import android.os.Bundle;
 import android.util.AttributeSet;
 import android.util.SparseArray;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.View;
@@ -224,8 +226,10 @@ public class ZoomSliderView extends View {
     private float dragTick;
     private int dragPrimarySegment = PRIMARY_SEGMENT_UNSET;
     private VelocityTracker velocityTracker;
+    private int ownerPointerId = -1;
 
     private ValueAnimator zoomAnimator;
+    private float animatorTarget = Float.NaN;
     private ValueAnimator lensInactiveAnimator;
     private boolean selectedLensInactive;
     private float lensInactiveProgress;
@@ -382,6 +386,11 @@ public class ZoomSliderView extends View {
 
     public float getZoom() {
         return zoom;
+    }
+
+    /** Where a tap is taking the zoom: the numbers on the way there are nobody's choice. */
+    public float getTargetZoom() {
+        return zoomAnimator != null && !Float.isNaN(animatorTarget) ? animatorTarget : zoom;
     }
 
     public float getMinimumZoom() {
@@ -805,7 +814,7 @@ public class ZoomSliderView extends View {
         float height = getBubbleHeight();
         float outerPadding = dp(getBubbleGapDp());
         float centerX = controlBounds.centerX();
-        float centerY = controlBounds.top - outerPadding - height / 2.0f;
+        float centerY = Math.max(height / 2.0f, controlBounds.top - outerPadding - height / 2.0f);
 
         bubbleBounds.set(
                 centerX - width / 2.0f,
@@ -851,6 +860,7 @@ public class ZoomSliderView extends View {
             if (!target.contains(event.getX(), event.getY())) {
                 return false;
             }
+            ownerPointerId = event.getPointerId(0);
             downX = event.getX();
             downY = event.getY();
             lastTouchX = downX;
@@ -871,6 +881,26 @@ public class ZoomSliderView extends View {
             return true;
         }
 
+        // Only the finger that came first moves the slider, a second one neither takes it over nor makes it jump.
+        int owner = event.findPointerIndex(ownerPointerId);
+        if (ownerPointerId == -1 || owner < 0 && action != MotionEvent.ACTION_CANCEL) {
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                dropGesture();
+            }
+            return true;
+        }
+        if (action == MotionEvent.ACTION_POINTER_DOWN) {
+            return true;
+        }
+        if (action == MotionEvent.ACTION_POINTER_UP) {
+            if (event.getActionIndex() == owner) {
+                dropGesture();
+            }
+            return true;
+        }
+        float eventX = owner < 0 ? downX : event.getX(owner);
+        float eventY = owner < 0 ? downY : event.getY(owner);
+
         if (velocityTracker != null) {
             velocityTracker.addMovement(event);
         }
@@ -878,20 +908,20 @@ public class ZoomSliderView extends View {
         if (action == MotionEvent.ACTION_MOVE) {
             if (dragging) {
                 float distance = (float) Math.hypot(
-                        event.getX() - downX,
-                        event.getY() - downY
+                        eventX - downX,
+                        eventY - downY
                 );
                 if (!movedPastSlop && distance > touchSlop) {
                     movedPastSlop = true;
                 }
-                moveDrag(event.getX());
+                moveDrag(eventX);
                 return true;
             }
             if (!compactGestureDown) {
                 return true;
             }
-            float dx = event.getX() - downX;
-            float dy = event.getY() - downY;
+            float dx = eventX - downX;
+            float dy = eventY - downY;
             if (!movedPastSlop && Math.hypot(dx, dy) > touchSlop) {
                 movedPastSlop = true;
                 removeCallbacks(longPressRunnable);
@@ -899,7 +929,7 @@ public class ZoomSliderView extends View {
                     dragStartedFromCompact = true;
                     beginDrag(downX);
                     setExpanded(true, true);
-                    moveDrag(event.getX());
+                    moveDrag(eventX);
                 }
             }
             return true;
@@ -910,12 +940,12 @@ public class ZoomSliderView extends View {
             if (dragging) {
                 boolean tapGesture = !movedPastSlop && !dragStartedFromCompact;
                 if (tapGesture) {
-                    setZoomFromRulerTap(event.getX());
+                    setZoomFromRulerTap(eventX);
                 }
                 finishDrag(true);
             } else if (!movedPastSlop && pressedToggleIndex >= 0) {
-                int releasedIndex = findToggleIndexAt(event.getX());
-                if (compactBounds.contains(event.getX(), event.getY())
+                int releasedIndex = findToggleIndexAt(eventX);
+                if (compactBounds.contains(eventX, eventY)
                         && releasedIndex == pressedToggleIndex) {
                     selectToggle(releasedIndex);
                 }
@@ -942,8 +972,9 @@ public class ZoomSliderView extends View {
         return super.onTouchEvent(event);
     }
 
-    /** The slider was switched off under the finger: its end never comes here. */
+    /** The finger has left, or the slider was switched off under it and its end never comes here. */
     private void dropGesture() {
+        ownerPointerId = -1;
         removeCallbacks(longPressRunnable);
         if (dragging) {
             finishDrag(false);
@@ -1087,6 +1118,19 @@ public class ZoomSliderView extends View {
         requestParentIntercept(true);
     }
 
+    /** The numbers stand from left to right in every language, so do the arrows. */
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if ((keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) && isEnabled() && toggleStops.length > 0) {
+            int next = selectedToggleIndex + (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1);
+            if (next >= 0 && next < toggleStops.length) {
+                selectToggle(next);
+                return true;
+            }
+        }
+        return super.onKeyDown(keyCode, event);
+    }
+
     @Override
     public boolean performClick() {
         super.performClick();
@@ -1114,7 +1158,9 @@ public class ZoomSliderView extends View {
             ));
             info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD);
             info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD);
-            info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS);
+            }
         } else {
             info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK);
         }
@@ -1138,7 +1184,7 @@ public class ZoomSliderView extends View {
             resetAutoCollapseTimeout();
             return true;
         }
-        if (action == AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.getId() && arguments != null && arguments.containsKey(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE)) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && action == AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.getId() && arguments != null && arguments.containsKey(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE)) {
             cancelZoomAnimator();
             setZoomInternal(
                     arguments.getFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE),
@@ -1432,6 +1478,7 @@ public class ZoomSliderView extends View {
         final float finalTarget = target;
         ValueAnimator animator = ValueAnimator.ofFloat(start, target);
         zoomAnimator = animator;
+        animatorTarget = finalTarget;
         animator.setDuration(duration);
         animator.setInterpolator(ZOOM_INTERPOLATOR);
         animator.addUpdateListener(animation -> setZoomInternal(
@@ -1532,7 +1579,7 @@ public class ZoomSliderView extends View {
             return 0.0f;
         }
         velocityTracker.computeCurrentVelocity(1000);
-        return velocityTracker.getXVelocity();
+        return ownerPointerId == -1 ? velocityTracker.getXVelocity() : velocityTracker.getXVelocity(ownerPointerId);
     }
 
     private void recycleVelocityTracker() {

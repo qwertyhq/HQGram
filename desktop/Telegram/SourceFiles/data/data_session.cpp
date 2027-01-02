@@ -3343,10 +3343,10 @@ void Session::updateEditedMessage(const MTPMessage &data) {
 			&& !edit.isEditHide;
 		const auto &msg = existing->originalText();
 		const auto skip = save
-			&& (msg.empty()
-				|| (edit.richPage
-					? (Iv::FlattenRichPageSummary(edit.richPage) == msg)
-					: (edit.textWithEntities == msg)));
+			&& !AyuMessages::attachmentChanged(existing, edit)
+			&& (edit.richPage
+				? (Iv::FlattenRichPageSummary(edit.richPage) == msg)
+				: (edit.textWithEntities == msg));
 		if (!skip) {
 			if (save) {
 				AyuMessages::addEditedMessage(existing);

@@ -11,6 +11,7 @@
 
 #include "api/api_text_entities.h"
 #include "ayu/data/entities.h"
+#include "ayu/ui/boxes/hq_archive_search_box.h"
 #include "ayu/ui/message_history/history_inner.h"
 #include "ayu/utils/ayu_mapper.h"
 #include "base/unixtime.h"
@@ -36,14 +37,17 @@ OwnedItem::OwnedItem(std::nullptr_t) {
 
 OwnedItem::OwnedItem(
 	not_null<HistoryView::ElementDelegate*> delegate,
-	not_null<HistoryItem*> data)
+	not_null<HistoryItem*> data,
+	QString mediaPath)
 : _data(data)
-, _view(_data->createView(delegate)) {
+, _view(_data->createView(delegate))
+, _mediaPath(std::move(mediaPath)) {
 }
 
 OwnedItem::OwnedItem(OwnedItem &&other)
 : _data(base::take(other._data))
-, _view(base::take(other._view)) {
+, _view(base::take(other._view))
+, _mediaPath(std::move(other._mediaPath)) {
 }
 
 OwnedItem &OwnedItem::operator=(OwnedItem &&other) {
@@ -52,6 +56,7 @@ OwnedItem &OwnedItem::operator=(OwnedItem &&other) {
 		const auto old = base::take(_data);
 		_data = base::take(other._data);
 		_view = base::take(other._view);
+		_mediaPath = std::move(other._mediaPath);
 		if (old) {
 			old->destroy();
 		}
@@ -93,11 +98,12 @@ void GenerateItems(
 		return owner->chatLoaded(message.fromId);
 	}();
 	const auto date = message.entityCreateDate;
+	const auto path = QString::fromStdString(message.mediaPath);
 	const auto addPart = [&](
 			not_null<HistoryItem*> item,
 			TimeId sentDate = 0,
 			MsgId realId = MsgId()) {
-		return callback(OwnedItem(delegate, item), sentDate, realId);
+		return callback(OwnedItem(delegate, item, path), sentDate, realId);
 	};
 
 	const auto makeSimpleTextMessage = [&](TextWithEntities &&text) {
@@ -135,6 +141,13 @@ void GenerateItems(
 	textAndEntities.entities = Api::EntitiesFromMTP(
 		&history->session(),
 		entities.v);
+	const auto label = Ayu::Archive::AttachmentLabel(message.documentType, path);
+	if (!label.isEmpty()) {
+		if (!textAndEntities.text.isEmpty()) {
+			textAndEntities.text += '\n';
+		}
+		textAndEntities.text += '[' + label + ']';
+	}
 	addSimpleTextMessage(std::move(textAndEntities));
 }
 

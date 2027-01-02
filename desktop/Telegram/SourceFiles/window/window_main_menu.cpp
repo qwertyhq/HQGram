@@ -812,14 +812,8 @@ void MainMenu::setupMenu() {
 				tr::ayu_LReadMessages(),
 				{ &st::ayuLReadMenuIcon }
 			)->setClickedCallback([=] {
-				auto &ghost = AyuSettings::ghost(&controller->session());
-				const auto prev = ghost.sendReadMessages();
-				ghost.setSendReadMessages(false);
-
-				const auto chats = controller->session().data().chatsList();
-				MarkAsReadChatList(chats);
-
-				ghost.setSendReadMessages(prev);
+				MarkAsReadChatListLocally(
+					controller->session().data().chatsList());
 			});
 		}
 

@@ -9,6 +9,7 @@
 #include "apiwrap.h"
 #include "base/flat_map.h"
 #include "base/random.h"
+#include "base/weak_ptr.h"
 #include "data/data_document.h"
 #include "data/data_media_types.h"
 #include "data/data_photo.h"
@@ -24,7 +25,7 @@ struct RichPage;
 
 namespace AyuSync {
 
-using DocumentPaths = base::flat_map<not_null<DocumentData*>, QString>;
+using LoadedPaths = base::flat_map<FullMsgId, QString>;
 
 struct UploadedFile
 {
@@ -39,71 +40,82 @@ struct MediaToLoad
 	PhotoData *photo = nullptr;
 };
 
+// The functions with a weak session run on a worker thread. The session may
+// end meanwhile, so it and its data are touched only on the main thread.
+// This one calls back there, and returns false if the session has ended.
+bool withSession(
+	const base::weak_ptr<Main::Session> &session,
+	Fn<void(not_null<Main::Session*>)> callback);
+
 QString pathForSave(not_null<Main::Session*> session);
 QString documentFileName(not_null<DocumentData*> document);
 QString filePath(
 	not_null<Main::Session*> session,
 	not_null<PhotoData*> photo);
 qint64 fileSize(const QString &path);
-[[nodiscard]] DocumentPaths loadDocuments(
-	not_null<Main::Session*> session,
+[[nodiscard]] LoadedPaths loadMedia(
+	const base::weak_ptr<Main::Session> &session,
 	const std::vector<MediaToLoad> &media,
 	const Fn<bool()> &cancelled);
 void sendMessageSync(
-	not_null<Main::Session*> session,
-	Api::MessageToSend &&message);
+	const base::weak_ptr<Main::Session> &session,
+	Api::MessageToSend &&message,
+	const Fn<bool()> &cancelled);
 
 void sendDocumentSync(
-	not_null<Main::Session*> session,
+	const base::weak_ptr<Main::Session> &session,
 	Ui::PreparedGroup &group,
 	SendMediaType type,
-	TextWithTags &&caption,
-	const Api::SendAction &action);
+	const Api::SendAction &action,
+	const Fn<bool()> &cancelled);
 
 void sendStickerSync(
-	not_null<Main::Session*> session,
+	const base::weak_ptr<Main::Session> &session,
 	Api::MessageToSend &&message,
-	not_null<DocumentData*> document);
-void waitForMsgSync(
-	not_null<Main::Session*> session,
-	const Api::SendAction &action);
-void loadPhotoSync(
-	not_null<Main::Session*> session,
+	not_null<DocumentData*> document,
+	const Fn<bool()> &cancelled);
+[[nodiscard]] QString loadPhotoSync(
+	const base::weak_ptr<Main::Session> &session,
 	not_null<PhotoData*> photo,
 	Data::FileOrigin origin,
 	const Fn<bool()> &cancelled);
 [[nodiscard]] QString loadDocumentSync(
-	not_null<Main::Session*> session,
+	const base::weak_ptr<Main::Session> &session,
 	not_null<DocumentData*> document,
 	Data::FileOrigin origin,
 	const Fn<bool()> &cancelled);
 void forwardMessagesSync(
-	not_null<Main::Session*> session,
+	const base::weak_ptr<Main::Session> &session,
 	const std::vector<FullMsgId> &ids,
 	const ApiWrap::SendAction &action,
-	Data::ForwardOptions options);
+	Data::ForwardOptions options,
+	const Fn<bool()> &cancelled);
 void sendVoiceSync(
-	not_null<Main::Session*> session,
+	const base::weak_ptr<Main::Session> &session,
 	const QByteArray &data,
 	int64_t duration,
 	bool video,
-	Api::MessageToSend &&message);
+	Api::MessageToSend &&message,
+	const Fn<bool()> &cancelled);
 
 UploadedFile uploadFileSync(
-	not_null<Main::Session*> session,
-	not_null<PeerData*> peer,
+	const base::weak_ptr<Main::Session> &session,
+	not_null<History*> history,
 	const QString &path,
 	SendMediaType type,
 	bool forceFile,
-	const QString &displayName = {});
+	const QString &displayName,
+	const Fn<bool()> &cancelled);
 
 std::shared_ptr<const Iv::RichPage> loadFullRichPageSync(
-	not_null<Main::Session*> session,
-	FullMsgId itemId);
+	const base::weak_ptr<Main::Session> &session,
+	FullMsgId itemId,
+	const Fn<bool()> &cancelled);
 
 bool sendRichMessageSync(
-	not_null<Main::Session*> session,
+	const base::weak_ptr<Main::Session> &session,
 	const MTPInputRichMessage &richMessage,
-	const Api::SendAction &action);
+	const Api::SendAction &action,
+	const Fn<bool()> &cancelled);
 
 } // namespace AyuSync

@@ -3,6 +3,7 @@
     <external-path name="media" path="."/>
     <files-path name="logs" path="/logs/"/>
     <files-path name="cache" path="/cache/"/>
+    <files-path name="hq_attachments" path="ayu-attachments/" />
     <root-path name="external_files" path="/storage/" />
     <cache-path name="hq_updates" path="updates/" />
     <cache-path name="hq_reports" path="report-share/" />

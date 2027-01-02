@@ -403,7 +403,7 @@ Chat::Chat(QWidget *parent, not_null<Window::SessionController*> controller)
 			if (!Enabled() || SigningIn()) {
 				controller->showBackFromStack();
 			} else {
-				refresh(true);
+				refresh();
 			}
 		});
 	}, lifetime());
@@ -664,6 +664,7 @@ void Chat::addReads() {
 	// One question per chat, however many reads of it are waiting.
 	struct Group {
 		History *history = nullptr;
+		std::shared_ptr<rpl::variable<bool>> selected;
 		QStringList queries;
 		QStringList details;
 		bool read = false;
@@ -678,7 +679,7 @@ void Chat::addReads() {
 	for (const auto &read : reads) {
 		auto i = ranges::find(groups, read.history, &Group::history);
 		if (i == end(groups)) {
-			i = groups.insert(end(groups), Group{ read.history });
+			i = groups.insert(end(groups), Group{ read.history, read.selected });
 		}
 		if (preview || sortCount >= 0 || read.news) {
 			continue;
@@ -842,7 +843,6 @@ void Chat::addReads() {
 	} else if (many) {
 		label(inner, tr::bold(Text("What can I read?", "Что можно прочитать?")), false);
 	}
-	auto checks = std::vector<std::pair<History*, Ui::Checkbox*>>();
 	for (const auto &group : groups) {
 		const auto queries = group.queries.join(u", "_q);
 		const auto title = preview ? Name(group.history)
@@ -857,12 +857,18 @@ void Chat::addReads() {
 		const auto inset = photo ? photo->width() + st::boxLittleSkip : 0;
 		auto row = static_cast<Ui::RpWidget*>(nullptr);
 		if (choosing) {
+			const auto selected = group.selected;
 			const auto check = list->add(object_ptr<Ui::Checkbox>(list,
-				rpl::single(title), true), QMargins(inset, st::boxLittleSkip, 0, 0),
+				rpl::single(title), selected->current()), QMargins(inset, st::boxLittleSkip, 0, 0),
 				style::al_justify);
+			check->checkedChanges() | rpl::on_next([=](bool value) {
+				*selected = value;
+			}, check->lifetime());
+			selected->changes() | rpl::on_next([=](bool value) {
+				check->setChecked(value, Ui::Checkbox::NotifyAboutChange::DontNotify);
+			}, check->lifetime());
 			check->setAllowTextLines(0);
 			check->setObjectName(preview ? u"assistant-preview-chat"_q : u"assistant-read-chat"_q);
-			checks.emplace_back(group.history, check);
 			row = check;
 		} else {
 			row = label(list, tr::bold(title), false, inset);
@@ -889,16 +895,12 @@ void Chat::addReads() {
 			"Уйдут только найденные сообщения. Разрешение действует до конца этого разговора.")
 		: Text("Access lasts until the end of this conversation.",
 			"Разрешение действует до конца этого разговора.") }, true);
-	const auto single = choosing ? nullptr : groups.front().history;
 	const auto allow = [=](bool remember, bool alwaysPublic = false) {
 		auto chosen = std::vector<History*>();
-		for (const auto &[history, check] : checks) {
-			if (check->checked()) {
-				chosen.push_back(history);
+		for (const auto &group : groups) {
+			if (group.selected->current()) {
+				chosen.push_back(group.history);
 			}
-		}
-		if (!choosing) {
-			chosen.push_back(single);
 		}
 		if (reads != _dialog->pendingReads()) {
 			return;
@@ -1197,6 +1199,7 @@ void Chat::refresh(bool force) {
 		} else if (_dialog->canContinue()) {
 			notice(progress);
 			action(Text("Continue", "Продолжить"), [=] { _dialog->continueRun(); });
+			action(Text("Stop", "Остановить"), [=] { _dialog->stop(); });
 		} else if (_dialog->unanswered()) {
 			notice(progress.isEmpty() ? Text("Stopped", "Остановлено") : progress);
 			action(Text("Retry", "Повторить"), [=] { _dialog->continueRun(); });

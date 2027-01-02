@@ -150,6 +150,7 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
     private int lastMessagesSearchFilterFlags;
     private String currentMessagesQuery;
     private int nextSearchRate;
+    private final com.radolyn.ayugram.lock.HiddenPages hiddenPages = new com.radolyn.ayugram.lock.HiddenPages();
     private int lastSearchId;
     private int lastGlobalSearchId;
     private int lastLocalSearchId;
@@ -375,6 +376,11 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
         return (delegate.getSearchForumDialogId() == 0 || localMessagesSearchEndReached) && messagesSearchEndReached;
     }
 
+    /** Nothing but messages of closed chats came several pages in a row, so a pull asks for more. */
+    public boolean isStoppedOnHidden() {
+        return hiddenPages.stopped();
+    }
+
     public void loadMoreSearchMessages() {
         if (reqForumId != 0 && reqId != 0) {
             return;
@@ -562,13 +568,14 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
         if (!query.equals(lastMessagesSearchString)) {
             forceLoadingMessages = false;
         }
-        if (query.equals(lastMessagesSearchString) && lastMessagesSearchFilterFlags == currentMessagesFilter.flags && !searchResultMessages.isEmpty() && lastMessagesSearchId == lastSearchId) {
-            MessageObject lastMessage = searchResultMessages.get(searchResultMessages.size() - 1);
-            req.offset_id = lastMessage.getId();
+        if (query.equals(lastMessagesSearchString) && lastMessagesSearchFilterFlags == currentMessagesFilter.flags && hiddenPages.last() != null && lastMessagesSearchId == lastSearchId) {
+            TLRPC.Message lastMessage = hiddenPages.last();
+            req.offset_id = lastMessage.id;
             req.offset_rate = nextSearchRate;
-            long id = MessageObject.getPeerId(lastMessage.messageOwner.peer_id);
+            long id = MessageObject.getPeerId(lastMessage.peer_id);
             req.offset_peer = MessagesController.getInstance(currentAccount).getInputPeer(id);
         } else {
+            hiddenPages.reset();
             req.offset_rate = 0;
             req.offset_id = 0;
             req.offset_peer = new TLGen_InputPeer_inputPeerEmpty();
@@ -612,6 +619,7 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
                 }
             }
             Runnable done = () -> {
+                boolean nextPage = false;
                 if (currentReqId == lastReqId && (searchId <= 0 || searchId == lastSearchId)) {
                     waitingResponseCount--;
                     if (error == null) {
@@ -624,10 +632,15 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
                             searchResultMessages.clear();
                         }
                         nextSearchRate = res.next_rate;
+                        int shownBefore = searchResultMessages.size();
+                        int hiddenCount = 0;
                         for (int a = 0; a < res.messages.size(); a++) {
                             TLRPC.Message message = res.messages.get(a);
                             long did = MessageObject.getDialogId(message);
-                            if (com.radolyn.ayugram.lock.ChatLocks.closed(currentAccount, did)) continue;
+                            if (com.radolyn.ayugram.lock.ChatLocks.closed(currentAccount, did)) {
+                                hiddenCount++;
+                                continue;
+                            }
                             int maxId = MessagesController.getInstance(currentAccount).deletedHistory.get(did);
                             if (maxId != 0 && message.id <= maxId) {
                                 continue;
@@ -656,6 +669,10 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
                         }
                         searchWas = true;
                         messagesSearchEndReached = res.messages.size() != 20;
+                        nextPage = hiddenPages.next(res.messages, searchResultMessages.size() - shownBefore, hiddenCount, !messagesSearchEndReached);
+                        if (nextPage) {
+                            waitingResponseCount++; // still searching
+                        }
                         if (searchId > 0) {
                             lastMessagesSearchId = searchId;
                             if (lastLocalSearchId != searchId) {
@@ -677,9 +694,14 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
                             messagesEmptyLayout.setQuery(lastMessagesSearchString);
                         }
                         notifyDataSetChanged();
+                    } else if (req.offset_id != 0 && delegate != null) {
+                        delegate.searchStateChanged(waitingResponseCount > 0, true);
                     }
                 }
                 reqId = 0;
+                if (nextPage) {
+                    searchMessagesInternal(query, searchId);
+                }
             };
             if (dialogIdsToGetMaxRead.isEmpty()) {
                 AndroidUtilities.runOnUIThread(done);
